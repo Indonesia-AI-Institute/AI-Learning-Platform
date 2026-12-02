@@ -1,11 +1,11 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import { chartTheme } from "@/lib/chart-theme";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { analyticsService, PromptClassificationRow } from "@/services/analytics.service";
 import { StatCard } from "@/components/dashboard/StatCard";
 import { formatDuration } from "@/components/dashboard/StudentDashboard";
-import { MessageSquare, Zap, Clock, TrendingUp } from "lucide-react";
 import {
   BarChart,
   Bar,
@@ -14,21 +14,20 @@ import {
   CartesianGrid,
   Tooltip,
   ResponsiveContainer,
-  Cell,
 } from "recharts";
 
 type PromptTypeKey = Exclude<keyof PromptClassificationRow, "student_id" | "student_name" | "total_prompts">;
 
-const PROMPT_TYPES: { key: PromptTypeKey; label: string; color: string }[] = [
-  { key: "direct_answer_pct", label: "Direct Answer", color: "#6366f1" },
-  { key: "explanation_pct", label: "Explanation", color: "#8b5cf6" },
-  { key: "step_by_step_pct", label: "Step-by-Step", color: "#a78bfa" },
-  { key: "example_pct", label: "Example", color: "#c4b5fd" },
-  { key: "rewrite_pct", label: "Rewrite", color: "#7c3aed" },
-  { key: "feedback_pct", label: "Feedback", color: "#5b21b6" },
-  { key: "summary_pct", label: "Summary", color: "#4c1d95" },
-  { key: "translation_pct", label: "Translation", color: "#ddd6fe" },
-  { key: "brainstorm_pct", label: "Brainstorm", color: "#ede9fe" },
+const PROMPT_TYPES: { key: PromptTypeKey; label: string }[] = [
+  { key: "direct_answer_pct", label: "Direct Answer" },
+  { key: "explanation_pct", label: "Explanation" },
+  { key: "step_by_step_pct", label: "Step-by-Step" },
+  { key: "example_pct", label: "Example" },
+  { key: "rewrite_pct", label: "Rewrite" },
+  { key: "feedback_pct", label: "Feedback" },
+  { key: "summary_pct", label: "Summary" },
+  { key: "translation_pct", label: "Translation" },
+  { key: "brainstorm_pct", label: "Brainstorm" },
 ];
 
 export default function MyAnalyticsPage() {
@@ -46,7 +45,6 @@ export default function MyAnalyticsPage() {
     ? PROMPT_TYPES.map((pt) => ({
         name: pt.label,
         value: classification[pt.key] ?? 0,
-        color: pt.color,
       })).filter((d) => d.value > 0)
     : [];
 
@@ -63,10 +61,10 @@ export default function MyAnalyticsPage() {
 
         {/* Stats */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <StatCard title="Total Sessions" value={loadingAnalytics ? "—" : (analytics?.total_sessions ?? 0)} description="Completed sessions" icon={MessageSquare} />
-          <StatCard title="Total Prompts" value={loadingAnalytics ? "—" : (analytics?.total_prompts ?? 0)} description="Messages sent" icon={TrendingUp} />
-          <StatCard title="Tokens Used" value={loadingAnalytics ? "—" : (analytics?.total_tokens ?? 0).toLocaleString()} description="LLM tokens" icon={Zap} />
-          <StatCard title="Learning Time" value={loadingAnalytics ? "—" : formatDuration(analytics?.total_duration_seconds ?? 0)} description="Active chat time" icon={Clock} />
+          <StatCard title="Total Sessions" value={loadingAnalytics ? "—" : (analytics?.total_sessions ?? 0)} description="Completed sessions" />
+          <StatCard title="Total Prompts" value={loadingAnalytics ? "—" : (analytics?.total_prompts ?? 0)} description="Messages sent" />
+          <StatCard title="Tokens Used" value={loadingAnalytics ? "—" : (analytics?.total_tokens ?? 0).toLocaleString()} description="LLM tokens" />
+          <StatCard title="Learning Time" value={loadingAnalytics ? "—" : formatDuration(analytics?.total_duration_seconds ?? 0)} description="Active chat time" />
         </div>
 
         {/* Prompt Classification */}
@@ -81,15 +79,11 @@ export default function MyAnalyticsPage() {
               </p>
               <ResponsiveContainer width="100%" height={240}>
                 <BarChart data={chartData} layout="vertical">
-                  <CartesianGrid strokeDasharray="3 3" horizontal={false} />
-                  <XAxis type="number" domain={[0, 100]} tickFormatter={(v) => `${v}%`} tick={{ fontSize: 11 }} />
-                  <YAxis type="category" dataKey="name" tick={{ fontSize: 11 }} width={90} />
-                  <Tooltip formatter={(value) => `${value}%`} />
-                  <Bar dataKey="value" radius={[0, 4, 4, 0]}>
-                    {chartData.map((entry, idx) => (
-                      <Cell key={idx} fill={entry.color} />
-                    ))}
-                  </Bar>
+                  <CartesianGrid stroke={chartTheme.grid} horizontal={false} />
+                  <XAxis type="number" domain={[0, 100]} tickFormatter={(v) => `${v}%`} tick={chartTheme.tick} axisLine={chartTheme.axisLine} tickLine={false} />
+                  <YAxis type="category" dataKey="name" tick={chartTheme.tick} width={90} axisLine={false} tickLine={false} />
+                  <Tooltip formatter={(value) => `${value}%`} {...chartTheme.tooltip} />
+                  <Bar dataKey="value" fill={chartTheme.series} radius={[0, 4, 4, 0]} name="Share" />
                 </BarChart>
               </ResponsiveContainer>
             </div>

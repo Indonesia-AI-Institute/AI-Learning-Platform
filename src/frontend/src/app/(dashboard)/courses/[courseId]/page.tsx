@@ -4,10 +4,12 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useParams, useRouter } from "next/navigation";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { managesCourses } from "@/lib/roles";
 import { courseService } from "@/services/course.service";
 import { classService } from "@/services/class.service";
 import { enrollmentService } from "@/services/enrollment.service";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { ArrowLeft, Plus, Users } from "lucide-react";
 
 export default function CourseDetailPage() {
@@ -15,7 +17,7 @@ export default function CourseDetailPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const { user } = useCurrentUser();
-  const isTeacher = user?.role === "teacher";
+  const isTeacher = managesCourses(user);
 
   const { data: course, isLoading: loadingCourse } = useQuery({
     queryKey: ["course", courseId],
@@ -58,7 +60,7 @@ export default function CourseDetailPage() {
           onClick={() => router.push("/courses")}
           className="text-muted-foreground -ml-2"
         >
-          <ArrowLeft className="w-4 h-4 mr-2" />
+          <ArrowLeft className="w-4 h-4" />
           Back to courses
         </Button>
 
@@ -70,13 +72,9 @@ export default function CourseDetailPage() {
             <div className="space-y-2">
               <div className="flex items-center gap-3">
                 <h2 className="text-2xl font-semibold">{course?.title}</h2>
-                <span className={`text-xs px-2 py-0.5 rounded-full ${
-                  course?.is_active
-                    ? "bg-green-100 text-green-700"
-                    : "bg-gray-100 text-gray-500"
-                }`}>
+                <Badge variant={course?.is_active ? "success" : "neutral"} dot={course?.is_active}>
                   {course?.is_active ? "Active" : "Inactive"}
-                </span>
+                </Badge>
               </div>
               {course?.description && (
                 <p className="text-muted-foreground text-sm">{course.description}</p>
@@ -88,7 +86,7 @@ export default function CourseDetailPage() {
               <div className="flex gap-2">
                 <Button
                   size="sm"
-                  variant="outline"
+                  variant="secondary"
                   onClick={() => router.push(`/courses/${courseId}/edit`)}
                 >
                   Edit course
@@ -97,7 +95,7 @@ export default function CourseDetailPage() {
                   size="sm"
                   onClick={() => router.push(`/classes/create?course_id=${courseId}`)}
                 >
-                  <Plus className="w-4 h-4 mr-2" />
+                  <Plus className="w-4 h-4" />
                   Add class
                 </Button>
               </div>
@@ -137,18 +135,14 @@ export default function CourseDetailPage() {
                         </div>
 
                         <div className="flex items-center gap-2 shrink-0 ml-4">
-                          <span className={`text-xs px-2 py-0.5 rounded-full ${
-                            cls.is_active
-                              ? "bg-green-100 text-green-700"
-                              : "bg-gray-100 text-gray-500"
-                          }`}>
-                            {cls.is_active ? "Active" : "Inactive"}
-                          </span>
+                          <Badge variant={cls.is_active ? "success" : "neutral"} dot={cls.is_active}>
+                  {cls.is_active ? "Active" : "Inactive"}
+                </Badge>
 
                           {isTeacher ? (
                             <Button
                               size="sm"
-                              variant="outline"
+                              variant="secondary"
                               onClick={() => router.push(`/classes/${cls.id}`)}
                             >
                               View
@@ -156,7 +150,7 @@ export default function CourseDetailPage() {
                           ) : isEnrolled ? (
                             <Button
                               size="sm"
-                              variant="outline"
+                              variant="secondary"
                               onClick={() => router.push(`/classes/${cls.id}`)}
                             >
                               Open

@@ -3,6 +3,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { authService } from "@/services/auth.service";
+import { accountCodePath, getAccountCode } from "@/lib/errors";
 import { LoginRequest, RegisterRequest } from "@/types/auth.types";
 
 export function useAuth() {
@@ -11,20 +12,25 @@ export function useAuth() {
 
   const loginMutation = useMutation({
     mutationFn: (data: LoginRequest) => authService.login(data),
-    onSuccess: () => {
+    onSuccess: (token) => {
       queryClient.invalidateQueries({ queryKey: ["currentUser"] });
-      router.push("/dashboard");
+      // An account an admin created or reset must get a password only its
+      // owner knows before anything else works.
+      router.push(token.must_change_password ? "/set-password" : "/dashboard");
       router.refresh();
+    },
+    onError: (error) => {
+      // Right password, but the account is pending, rejected or suspended:
+      // its own page explains what happens next.
+      const code = getAccountCode(error);
+      if (code) router.push(accountCodePath(code));
     },
   });
 
+  // A registration only requests an account: no session starts, so the
+  // caller shows the "request sent" state instead of navigating.
   const registerMutation = useMutation({
     mutationFn: (data: RegisterRequest) => authService.register(data),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["currentUser"] });
-      router.push("/dashboard");
-      router.refresh();
-    },
   });
 
   const logoutMutation = useMutation({
@@ -39,13 +45,15 @@ export function useAuth() {
   return {
     login: loginMutation.mutate,
     register: registerMutation.mutate,
+    resetRegister: registerMutation.reset,
     logout: logoutMutation.mutate,
 
     isLoginLoading: loginMutation.isPending,
     isRegisterLoading: registerMutation.isPending,
     isLogoutLoading: logoutMutation.isPending,
 
-    loginError: loginMutation.error,
+    // An account-status error is answered by navigating, not by a message.
+    loginError: getAccountCode(loginMutation.error) ? null : loginMutation.error,
     registerError: registerMutation.error,
   };
 }

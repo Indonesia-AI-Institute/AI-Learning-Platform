@@ -22,6 +22,18 @@ describe("proxy — route guard", () => {
     expect(response.headers.get("location")).toBeNull();
   });
 
+  for (const path of ["/account-status", "/setup"]) {
+    it(`lets ${path} through with no cookie`, () => {
+      const response = proxy(requestFor(path));
+      expect(response.headers.get("location")).toBeNull();
+    });
+  }
+
+  it("keeps /set-password protected: it needs the session of the user changing it", () => {
+    const response = proxy(requestFor("/set-password"));
+    expect(response.headers.get("location")).toBe("http://localhost:3000/login");
+  });
+
   it("lets /register through with no cookie", () => {
     const response = proxy(requestFor("/register"));
     expect(response.headers.get("location")).toBeNull();

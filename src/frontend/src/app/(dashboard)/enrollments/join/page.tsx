@@ -49,7 +49,7 @@ export default function JoinClassPage() {
           onClick={() => router.push("/classes")}
           className="text-muted-foreground -ml-2"
         >
-          <ArrowLeft className="w-4 h-4 mr-2" />
+          <ArrowLeft className="w-4 h-4" />
           Back to classes
         </Button>
 

@@ -97,7 +97,7 @@ function EditTaskForm({ task }: { task: Task }) {
           onClick={() => router.back()}
           className="text-muted-foreground -ml-2"
         >
-          <ArrowLeft className="w-4 h-4 mr-2" />
+          <ArrowLeft className="w-4 h-4" />
           Back
         </Button>
 
@@ -203,7 +203,7 @@ function EditTaskForm({ task }: { task: Task }) {
             >
               {updateMutation.isPending ? (
                 <span className="flex items-center gap-2">
-                  <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                  <span className="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin" />
                   Saving...
                 </span>
               ) : (
@@ -212,7 +212,7 @@ function EditTaskForm({ task }: { task: Task }) {
             </Button>
             <Button
               type="button"
-              variant="outline"
+              variant="secondary"
               onClick={() => router.back()}
               disabled={updateMutation.isPending}
             >
@@ -254,7 +254,7 @@ export default function EditTaskPage() {
             <AlertCircle className="w-5 h-5" />
             <p>Task not found.</p>
           </div>
-          <Button variant="outline" onClick={() => router.push("/tasks")}>
+          <Button variant="secondary" onClick={() => router.push("/tasks")}>
             Back to tasks
           </Button>
         </div>

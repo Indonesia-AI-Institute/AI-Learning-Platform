@@ -35,9 +35,83 @@ describe("LoginForm", () => {
     renderLoginForm();
     expect(screen.getByText("Welcome back")).toBeInTheDocument();
     expect(screen.getByLabelText(/email/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/password/i)).toBeInTheDocument();
+    expect(screen.getByLabelText("Password")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /sign in/i })).toBeInTheDocument();
   });
+
+  it("changes the wording with the role picker, defaulting to teacher", async () => {
+    const user = userEvent.setup();
+    const onRoleChange = mock<(role: string) => void>();
+    const Wrapper = withQueryClient();
+    render(
+      <Wrapper>
+        <LoginForm onRoleChange={onRoleChange} />
+      </Wrapper>
+    );
+
+    expect(screen.getByRole("button", { name: "Teacher" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Sign in as teacher" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Admin" }));
+    expect(onRoleChange).toHaveBeenCalledWith("admin");
+    expect(screen.getByRole("button", { name: "Admin" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Sign in as admin" })).toBeInTheDocument();
+    // Admins cannot request an account.
+    expect(screen.queryByRole("button", { name: "Request an account" })).not.toBeInTheDocument();
+  });
+
+  it("asks to open the request dialog for the chosen role", async () => {
+    const user = userEvent.setup();
+    const onRequestAccount = mock<(role: string) => void>();
+    const Wrapper = withQueryClient();
+    render(
+      <Wrapper>
+        <LoginForm onRequestAccount={onRequestAccount} />
+      </Wrapper>
+    );
+
+    await user.click(screen.getByRole("button", { name: "Student" }));
+    await user.click(screen.getByRole("button", { name: "Request an account" }));
+    expect(onRequestAccount).toHaveBeenCalledWith("student");
+  });
+
+  it("sends an account that must change its password to /set-password", async () => {
+    server.use(
+      http.post(LOGIN_URL, () =>
+        HttpResponse.json({ access_token: "x", token_type: "bearer", role: "teacher", must_change_password: true })
+      )
+    );
+    const user = userEvent.setup();
+    renderLoginForm();
+
+    await user.type(screen.getByLabelText(/email/i), "teacher@example.com");
+    await user.type(screen.getByLabelText("Password"), "temp-pass-1234");
+    await user.click(screen.getByRole("button", { name: /sign in/i }));
+
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/set-password"));
+  });
+
+  for (const state of ["pending", "rejected", "suspended"]) {
+    it(`sends an account that is ${state} to its status page, without an inline error`, async () => {
+      server.use(
+        http.post(LOGIN_URL, () =>
+          HttpResponse.json(
+            { detail: { code: `account_${state}`, message: "Not active." } },
+            { status: 403 }
+          )
+        )
+      );
+      const user = userEvent.setup();
+      renderLoginForm();
+
+      await user.type(screen.getByLabelText(/email/i), "someone@example.com");
+      await user.type(screen.getByLabelText("Password"), "password123");
+      await user.click(screen.getByRole("button", { name: /sign in/i }));
+
+      await waitFor(() => expect(push).toHaveBeenCalledWith(`/account-status?state=${state}`));
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+  }
 
   // NOTE: these two assert the functional outcome (client-side validation
   // blocks the request) rather than the exact rendered error text. The
@@ -55,7 +129,7 @@ describe("LoginForm", () => {
     renderLoginForm();
 
     await user.type(screen.getByLabelText(/email/i), "not-an-email");
-    await user.type(screen.getByLabelText(/password/i), "password123");
+    await user.type(screen.getByLabelText("Password"), "password123");
     await user.click(screen.getByRole("button", { name: /sign in/i }));
 
     await new Promise((r) => setTimeout(r, 300));
@@ -78,7 +152,7 @@ describe("LoginForm", () => {
     renderLoginForm();
 
     await user.type(screen.getByLabelText(/email/i), "student@example.com");
-    await user.type(screen.getByLabelText(/password/i), "password123");
+    await user.type(screen.getByLabelText("Password"), "password123");
     await user.click(screen.getByRole("button", { name: /sign in/i }));
 
     await waitFor(() => expect(push).toHaveBeenCalledWith("/dashboard"));
@@ -96,7 +170,7 @@ describe("LoginForm", () => {
     renderLoginForm();
 
     await user.type(screen.getByLabelText(/email/i), "student@example.com");
-    await user.type(screen.getByLabelText(/password/i), "wrongpassword");
+    await user.type(screen.getByLabelText("Password"), "wrongpassword");
     await user.click(screen.getByRole("button", { name: /sign in/i }));
 
     expect(await screen.findByText("Incorrect email or password")).toBeInTheDocument();
@@ -110,7 +184,7 @@ describe("LoginForm", () => {
     renderLoginForm();
 
     await user.type(screen.getByLabelText(/email/i), "student@example.com");
-    await user.type(screen.getByLabelText(/password/i), "password123");
+    await user.type(screen.getByLabelText("Password"), "password123");
     await user.click(screen.getByRole("button", { name: /sign in/i }));
 
     expect(await screen.findByText(/login failed\. please try again\./i)).toBeInTheDocument();
@@ -120,18 +194,13 @@ describe("LoginForm", () => {
     const user = userEvent.setup();
     renderLoginForm();
 
-    const passwordInput = screen.getByLabelText(/password/i) as HTMLInputElement;
+    const passwordInput = screen.getByLabelText("Password") as HTMLInputElement;
     expect(passwordInput.type).toBe("password");
 
-    // The eye icon toggle button has no accessible name, so it's found by
-    // its position relative to the password field's container.
-    const toggleButton = passwordInput.parentElement?.querySelector("button");
-    expect(toggleButton).toBeTruthy();
-
-    await user.click(toggleButton!);
+    await user.click(screen.getByRole("button", { name: "Show password" }));
     expect(passwordInput.type).toBe("text");
 
-    await user.click(toggleButton!);
+    await user.click(screen.getByRole("button", { name: "Hide password" }));
     expect(passwordInput.type).toBe("password");
   });
 
@@ -139,7 +208,7 @@ describe("LoginForm", () => {
     server.use(
       http.post(LOGIN_URL, async () => {
         await new Promise((r) => setTimeout(r, 100));
-        return HttpResponse.json({ access_token: "x", token_type: "bearer" });
+        return HttpResponse.json({ access_token: "x", token_type: "bearer", role: "student", must_change_password: false });
       })
     );
 
@@ -147,7 +216,7 @@ describe("LoginForm", () => {
     renderLoginForm();
 
     await user.type(screen.getByLabelText(/email/i), "student@example.com");
-    await user.type(screen.getByLabelText(/password/i), "password123");
+    await user.type(screen.getByLabelText("Password"), "password123");
     await user.click(screen.getByRole("button", { name: /sign in/i }));
 
     expect(screen.getByRole("button", { name: /signing in/i })).toBeDisabled();

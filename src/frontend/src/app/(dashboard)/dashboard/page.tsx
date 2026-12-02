@@ -1,6 +1,7 @@
 "use client";
 
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
+import { AdminDashboard } from "@/components/dashboard/AdminDashboard";
 import { StudentDashboard } from "@/components/dashboard/StudentDashboard";
 import { TeacherDashboard } from "@/components/dashboard/TeacherDashboard";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
@@ -20,7 +21,9 @@ export default function DashboardPage() {
 
   return (
     <DashboardLayout title="Dashboard">
-      {user.role === "teacher" ? (
+      {user.role === "admin" ? (
+        <AdminDashboard fullName={user.full_name} userId={user.id} />
+      ) : user.role === "teacher" ? (
         <TeacherDashboard fullName={user.full_name} />
       ) : (
         <StudentDashboard fullName={user.full_name} />

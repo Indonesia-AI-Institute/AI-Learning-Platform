@@ -1,5 +1,6 @@
 import axios from "axios";
 import { getApiUrl } from "./env";
+import { accountCodePath, getAccountCode } from "./errors";
 
 const api = axios.create({
   baseURL: getApiUrl() ?? "http://localhost:8000/api/v1",
@@ -29,14 +30,25 @@ export function __resetRedirectGuardForTests() {
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (
-      error.response?.status === 401 &&
-      typeof window !== "undefined" &&
-      !isRedirecting
-    ) {
+    if (typeof window === "undefined" || isRedirecting) {
+      return Promise.reject(error);
+    }
+    if (error.response?.status === 401) {
       if (!window.location.pathname.includes("/login")) {
         isRedirecting = true;
         window.location.href = "/login";
+      }
+      return Promise.reject(error);
+    }
+    // A signed-in user whose account was suspended since, or who must set
+    // a new password, gets a coded 403 from any route. Sign-in itself is
+    // left to the login form, which routes on the same codes.
+    const code = getAccountCode(error);
+    if (code && !String(error.config?.url ?? "").endsWith("/auth/login")) {
+      const target = accountCodePath(code);
+      if (!window.location.pathname.startsWith(target.split("?")[0])) {
+        isRedirecting = true;
+        window.location.href = target;
       }
     }
     return Promise.reject(error);

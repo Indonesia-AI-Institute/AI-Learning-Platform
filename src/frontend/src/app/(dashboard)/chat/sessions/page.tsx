@@ -3,6 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
+import { Badge } from "@/components/ui/badge";
 import { chatService } from "@/services/chat.service";
 import { MessageSquare } from "lucide-react";
 
@@ -44,29 +45,26 @@ export default function ChatSessionsPage() {
             {/* Active sessions */}
             {activeSessions.length > 0 && (
               <div className="space-y-2">
-                <p className="text-sm font-medium text-muted-foreground uppercase tracking-wide">
+                <p className="type-label">
                   Active
                 </p>
                 {activeSessions.map((session) => (
                   <div
                     key={session.id}
-                    className="flex items-center justify-between border rounded-lg p-4 hover:bg-muted/50 cursor-pointer transition-colors border-green-200 bg-green-50/50"
+                    className="flex items-center justify-between border rounded-lg bg-card p-4 hover:bg-muted/50 cursor-pointer transition-colors"
                     onClick={() => router.push(`/chat/${session.id}`)}
                   >
                     <div className="space-y-0.5">
-                      <div className="flex items-center gap-2">
-                        <span className="w-2 h-2 rounded-full bg-green-500 shrink-0" />
-                        <p className="font-medium text-sm">
-                          {session.title ?? "Untitled session"}
-                        </p>
-                      </div>
-                      <p className="text-xs text-muted-foreground pl-4">
+                      <p className="font-medium text-sm">
+                        {session.title ?? "Untitled session"}
+                      </p>
+                      <p className="text-xs text-muted-foreground">
                         Started {new Date(session.created_at).toLocaleDateString()}
                       </p>
                     </div>
-                    <span className="text-xs px-2 py-0.5 rounded-full bg-green-100 text-green-700">
+                    <Badge variant="success" dot>
                       Active
-                    </span>
+                    </Badge>
                   </div>
                 ))}
               </div>
@@ -75,13 +73,13 @@ export default function ChatSessionsPage() {
             {/* Ended sessions */}
             {endedSessions.length > 0 && (
               <div className="space-y-2">
-                <p className="text-sm font-medium text-muted-foreground uppercase tracking-wide">
+                <p className="type-label">
                   Ended
                 </p>
                 {endedSessions.map((session) => (
                   <div
                     key={session.id}
-                    className="flex items-center justify-between border rounded-lg p-4 hover:bg-muted/50 cursor-pointer transition-colors"
+                    className="flex items-center justify-between border rounded-lg bg-card p-4 hover:bg-muted/50 cursor-pointer transition-colors"
                     onClick={() => router.push(`/tasks/${session.task_id}`)}
                   >
                     <div className="space-y-0.5">
@@ -95,9 +93,9 @@ export default function ChatSessionsPage() {
                           : "—"}
                       </p>
                     </div>
-                    <span className="text-xs px-2 py-0.5 rounded-full bg-gray-100 text-gray-500">
+                    <Badge variant="neutral">
                       Ended
-                    </span>
+                    </Badge>
                   </div>
                 ))}
               </div>

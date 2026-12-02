@@ -6,6 +6,7 @@ import { useParams, useRouter } from "next/navigation";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { analyticsService, PromptClassificationRow } from "@/services/analytics.service";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { ArrowLeft, MessageSquare, ChevronDown, ChevronUp } from "lucide-react";
 import { cn } from "@/lib/utils";
 import ReactMarkdown from "react-markdown";
@@ -156,19 +157,12 @@ function SessionCard({ session }: { session: ChatSession }) {
       >
         <div className="space-y-0.5 flex-1 min-w-0">
           <div className="flex items-center gap-2">
-            <span className={cn(
-              "w-1.5 h-1.5 rounded-full shrink-0",
-              session.is_active ? "bg-green-500" : "bg-gray-400"
-            )} />
             <p className="text-sm font-medium truncate">
               {session.title ?? "Untitled session"}
             </p>
-            <span className={cn(
-              "text-xs px-1.5 py-0.5 rounded-full shrink-0",
-              session.is_active ? "bg-green-100 text-green-700" : "bg-gray-100 text-gray-500"
-            )}>
+            <Badge variant={session.is_active ? "success" : "neutral"} dot={session.is_active}>
               {session.is_active ? "Active" : "Ended"}
-            </span>
+            </Badge>
           </div>
           <p className="text-xs text-muted-foreground pl-3.5">
             {new Date(session.created_at).toLocaleString()}
@@ -246,7 +240,7 @@ export default function StudentAnalyticsDetailPage() {
             onClick={() => router.push("/analytics")}
             className="text-muted-foreground"
           >
-            <ArrowLeft className="w-4 h-4 mr-2" />
+            <ArrowLeft className="w-4 h-4" />
             Back to analytics
           </Button>
         </div>

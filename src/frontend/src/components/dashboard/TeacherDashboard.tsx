@@ -1,11 +1,11 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { Users, BookOpen, Link } from "lucide-react";
 import { StatCard } from "@/components/dashboard/StatCard";
 import { classService } from "@/services/class.service";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 
 export function TeacherDashboard({ fullName }: { fullName: string }) {
   const router = useRouter();
@@ -23,7 +23,7 @@ export function TeacherDashboard({ fullName }: { fullName: string }) {
 
       {/* Welcome */}
       <div>
-        <h2 className="text-2xl font-semibold">Welcome back, {fullName} 👋</h2>
+        <h2 className="text-2xl font-semibold">Welcome back, {fullName}</h2>
         <p className="text-muted-foreground mt-1">
           Manage your classes and monitor student AI activity.
         </p>
@@ -35,19 +35,16 @@ export function TeacherDashboard({ fullName }: { fullName: string }) {
           title="Total Classes"
           value={isLoading ? "—" : totalClasses}
           description="Classes you manage"
-          icon={Users}
         />
         <StatCard
           title="Active Classes"
           value={isLoading ? "—" : activeClasses}
           description="Currently active classes"
-          icon={BookOpen}
         />
         <StatCard
           title="Inactive Classes"
           value={isLoading ? "—" : totalClasses - activeClasses}
           description="Archived or inactive"
-          icon={Link}
         />
       </div>
 
@@ -57,28 +54,28 @@ export function TeacherDashboard({ fullName }: { fullName: string }) {
         <div className="flex flex-wrap gap-2">
           <Button
             size="sm"
-            variant="outline"
+            variant="secondary"
             onClick={() => router.push("/courses/create")}
           >
             Create course
           </Button>
           <Button
             size="sm"
-            variant="outline"
+            variant="secondary"
             onClick={() => router.push("/classes/create")}
           >
             Create class
           </Button>
           <Button
             size="sm"
-            variant="outline"
+            variant="secondary"
             onClick={() => router.push("/tasks/create")}
           >
             Create task
           </Button>
           <Button
             size="sm"
-            variant="outline"
+            variant="secondary"
             onClick={() => router.push("/analytics")}
           >
             View analytics
@@ -105,15 +102,9 @@ export function TeacherDashboard({ fullName }: { fullName: string }) {
                     </p>
                   )}
                 </div>
-                <span
-                  className={`text-xs px-2 py-0.5 rounded-full ${
-                    cls.is_active
-                      ? "bg-green-100 text-green-700"
-                      : "bg-gray-100 text-gray-500"
-                  }`}
-                >
+                <Badge variant={cls.is_active ? "success" : "neutral"} dot={cls.is_active}>
                   {cls.is_active ? "Active" : "Inactive"}
-                </span>
+                </Badge>
               </div>
             ))}
           </div>

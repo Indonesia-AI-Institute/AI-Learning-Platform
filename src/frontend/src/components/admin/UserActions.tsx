@@ -1,0 +1,150 @@
+"use client";
+
+import { useState } from "react";
+
+import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { TemporaryPasswordDialog } from "@/components/admin/TemporaryPasswordDialog";
+import { useUserAdmin } from "@/hooks/useUserAdmin";
+import { getErrorMessage } from "@/lib/errors";
+import type { StatusAction } from "@/services/admin.service";
+import type { UserWithPassword } from "@/types/admin.types";
+import type { User } from "@/types/auth.types";
+
+export type UserAction = StatusAction | "reset-password";
+
+// What an admin may do to an account in each status (the API enforces the
+// same transitions).
+export function actionsFor(user: User): UserAction[] {
+  switch (user.status) {
+    case "pending":
+      return ["approve", "reject"];
+    case "rejected":
+      return ["approve"];
+    case "active":
+      return ["suspend", "reset-password"];
+    case "suspended":
+      return ["reactivate", "reset-password"];
+  }
+}
+
+const LABELS: Record<UserAction, string> = {
+  approve: "Approve",
+  reject: "Reject",
+  suspend: "Suspend",
+  reactivate: "Reactivate",
+  "reset-password": "Reset password",
+};
+
+const VARIANTS: Record<UserAction, "default" | "secondary" | "destructive"> = {
+  approve: "default",
+  reactivate: "default",
+  reject: "destructive",
+  suspend: "destructive",
+  "reset-password": "secondary",
+};
+
+// Actions that lock someone out, or hand out a new password, ask first.
+function confirmation(user: User, action: UserAction) {
+  switch (action) {
+    case "reject":
+      return {
+        title: "Reject this request?",
+        description: `${user.full_name} will not be able to sign in. You can still approve the request later.`,
+        destructive: true,
+      };
+    case "suspend":
+      return {
+        title: `Suspend ${user.full_name}?`,
+        description: "They lose access at once, in every open session, until an admin reactivates the account.",
+        destructive: true,
+      };
+    case "reset-password":
+      return {
+        title: `Reset ${user.full_name}'s password?`,
+        description: "Their current password stops working. You get a temporary password to give them.",
+        destructive: false,
+      };
+    default:
+      return null;
+  }
+}
+
+// Runs account actions for a list of users: the confirmation, the call,
+// and the temporary password a reset returns. Render `dialogs` once.
+export function useUserActionFlow() {
+  const { changeStatus, resetPassword } = useUserAdmin();
+  const [confirming, setConfirming] = useState<{ user: User; action: UserAction } | null>(null);
+  const [reset, setReset] = useState<UserWithPassword | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  const perform = (user: User, action: UserAction) => {
+    setError(null);
+    setBusyId(user.id);
+    const done = { onSettled: () => { setBusyId(null); setConfirming(null); } };
+    const failed = (err: unknown) => setError(getErrorMessage(err, `Could not ${LABELS[action].toLowerCase()} ${user.full_name}.`));
+    if (action === "reset-password") {
+      resetPassword.mutate(user.id, { ...done, onSuccess: setReset, onError: failed });
+    } else {
+      changeStatus.mutate({ userId: user.id, action }, { ...done, onError: failed });
+    }
+  };
+
+  const run = (user: User, action: UserAction) => {
+    if (confirmation(user, action)) setConfirming({ user, action });
+    else perform(user, action);
+  };
+
+  const pending = changeStatus.isPending || resetPassword.isPending;
+  const c = confirming ? confirmation(confirming.user, confirming.action) : null;
+
+  const dialogs = (
+    <>
+      {confirming && c && (
+        <ConfirmDialog
+          open
+          onOpenChange={(open) => { if (!open && !pending) setConfirming(null); }}
+          title={c.title}
+          description={c.description}
+          confirmLabel={LABELS[confirming.action]}
+          destructive={c.destructive}
+          pending={pending}
+          onConfirm={() => perform(confirming.user, confirming.action)}
+        />
+      )}
+      <TemporaryPasswordDialog result={reset} reason="reset" onClose={() => setReset(null)} />
+    </>
+  );
+
+  return { run, busyId, error, clearError: () => setError(null), dialogs };
+}
+
+interface UserActionButtonsProps {
+  user: User;
+  currentUserId?: string;
+  busy: boolean;
+  onAction: (user: User, action: UserAction) => void;
+}
+
+export function UserActionButtons({ user, currentUserId, busy, onAction }: UserActionButtonsProps) {
+  if (user.id === currentUserId) {
+    return <span className="text-xs text-muted-foreground">You</span>;
+  }
+  return (
+    <div className="flex flex-wrap justify-end gap-1.5">
+      {actionsFor(user).map((action) => (
+        <Button
+          key={action}
+          size="sm"
+          variant={VARIANTS[action]}
+          disabled={busy}
+          onClick={() => onAction(user, action)}
+          aria-label={`${LABELS[action]} ${user.full_name}`}
+        >
+          {LABELS[action]}
+        </Button>
+      ))}
+    </div>
+  );
+}

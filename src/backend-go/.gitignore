@@ -1,0 +1,14 @@
+# Build output
+/bin/
+/backend-go
+*.test
+*.out
+
+# Never commit env files; configuration comes from the repo-root .env.be
+.env*
+
+# Editors and OS
+.vscode/
+.idea/
+*.swp
+.DS_Store

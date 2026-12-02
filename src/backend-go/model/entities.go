@@ -1,0 +1,248 @@
+package model
+
+import (
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+// These structs map the tables created by the Python backend's Alembic
+// migrations (src/backend/alembic). This service never creates or alters
+// them, so every column is listed explicitly and nothing relies on GORM
+// defaults: the schema has no database default for ids, flags, status or
+// token counts (SQLAlchemy supplied them in Python), so the code here does.
+
+// UserRole is stored as the enum member name (STUDENT/TEACHER/ADMIN), the
+// way SQLAlchemy's Enum type stores it; the API uses the lowercase value.
+type UserRole string
+
+const (
+	RoleStudent UserRole = "STUDENT"
+	RoleTeacher UserRole = "TEACHER"
+	RoleAdmin   UserRole = "ADMIN"
+)
+
+func (r UserRole) APIValue() string { return strings.ToLower(string(r)) }
+
+// RoleFromAPI converts "student"/"teacher"/"admin" to the stored form.
+func RoleFromAPI(v string) UserRole { return UserRole(strings.ToUpper(v)) }
+
+// UserStatus is an account's approval state. Only ACTIVE accounts can sign
+// in; a registration starts PENDING until an admin approves it.
+type UserStatus string
+
+const (
+	StatusPending   UserStatus = "PENDING"
+	StatusActive    UserStatus = "ACTIVE"
+	StatusRejected  UserStatus = "REJECTED"
+	StatusSuspended UserStatus = "SUSPENDED"
+)
+
+func (s UserStatus) APIValue() string { return strings.ToLower(string(s)) }
+
+func StatusFromAPI(v string) UserStatus { return UserStatus(strings.ToUpper(v)) }
+
+type MessageRole string
+
+const (
+	MessageRoleUser      MessageRole = "USER"
+	MessageRoleAssistant MessageRole = "ASSISTANT"
+	MessageRoleSystem    MessageRole = "SYSTEM"
+)
+
+func (r MessageRole) APIValue() string { return strings.ToLower(string(r)) }
+
+type MessageStatus string
+
+const (
+	MessageCompleted MessageStatus = "COMPLETED"
+	MessageStreaming MessageStatus = "STREAMING"
+	MessageAborted   MessageStatus = "ABORTED"
+)
+
+type User struct {
+	ID                 uuid.UUID `gorm:"type:uuid;primaryKey"`
+	FullName           string
+	Email              string
+	HashedPassword     string
+	Role               UserRole
+	Status             UserStatus
+	IDNumber           *string
+	MustChangePassword bool
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
+	IsDeleted          bool
+	DeletedAt          *time.Time
+}
+
+func (User) TableName() string { return "users" }
+
+func (u *User) IsAdmin() bool { return u.Role == RoleAdmin }
+
+// ManagesCourses is true for the roles that create and run courses,
+// classes and tasks: teachers (their own) and admins (everyone's).
+func (u *User) ManagesCourses() bool { return u.Role == RoleTeacher || u.Role == RoleAdmin }
+
+// Manages reports whether the user may manage a course: its teacher, or
+// any admin.
+func (u *User) Manages(c *Course) bool {
+	return c != nil && (u.Role == RoleAdmin || (u.Role == RoleTeacher && c.TeacherID == u.ID))
+}
+
+// TeacherScope is the teacher_id that queries over courses must be limited
+// to for this user, or nil when an admin may see every teacher's data.
+func (u *User) TeacherScope() *uuid.UUID {
+	if u.Role == RoleAdmin {
+		return nil
+	}
+	id := u.ID
+	return &id
+}
+
+type Course struct {
+	ID          uuid.UUID `gorm:"type:uuid;primaryKey"`
+	TeacherID   uuid.UUID `gorm:"type:uuid"`
+	Title       string
+	Description *string
+	IsActive    *bool
+	CreatedAt   *time.Time
+
+	Teacher *User `gorm:"foreignKey:TeacherID"`
+}
+
+func (Course) TableName() string { return "courses" }
+
+type Class struct {
+	ID          uuid.UUID `gorm:"type:uuid;primaryKey"`
+	CourseID    uuid.UUID `gorm:"type:uuid"`
+	Name        string
+	Description *string
+	IsActive    *bool
+	CreatedAt   *time.Time
+
+	Course *Course `gorm:"foreignKey:CourseID"`
+}
+
+func (Class) TableName() string { return "classes" }
+
+type Enrollment struct {
+	ID         uuid.UUID `gorm:"type:uuid;primaryKey"`
+	StudentID  uuid.UUID `gorm:"type:uuid"`
+	ClassID    uuid.UUID `gorm:"type:uuid"`
+	EnrolledAt *time.Time
+}
+
+func (Enrollment) TableName() string { return "enrollments" }
+
+type Task struct {
+	ID          uuid.UUID  `gorm:"type:uuid;primaryKey"`
+	CourseID    uuid.UUID  `gorm:"type:uuid"`
+	ClassID     *uuid.UUID `gorm:"type:uuid"`
+	Title       string
+	Description *string
+	DueDate     *time.Time
+	IsActive    bool
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+}
+
+func (Task) TableName() string { return "tasks" }
+
+type ChatSession struct {
+	ID        uuid.UUID `gorm:"type:uuid;primaryKey"`
+	StudentID uuid.UUID `gorm:"type:uuid"`
+	TaskID    uuid.UUID `gorm:"type:uuid"`
+	Title     *string
+	IsActive  bool
+	EndedAt   *time.Time
+	CreatedAt time.Time
+	UpdatedAt time.Time
+
+	Task *Task `gorm:"foreignKey:TaskID"`
+}
+
+func (ChatSession) TableName() string { return "chat_sessions" }
+
+type ChatHistory struct {
+	ID           uuid.UUID  `gorm:"type:uuid;primaryKey"`
+	SessionID    uuid.UUID  `gorm:"type:uuid"`
+	UserID       *uuid.UUID `gorm:"type:uuid"`
+	Role         MessageRole
+	Content      string
+	TokenCount   *int
+	MessageIndex *int
+	Status       MessageStatus
+	ModelName    *string
+	ProviderName *string
+	InputTokens  int
+	OutputTokens int
+	LatencyMs    int
+	// MessageMetadata is a JSON column; kept as text so it round-trips
+	// exactly as written.
+	MessageMetadata *string `gorm:"type:json"`
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+}
+
+func (ChatHistory) TableName() string { return "chat_histories" }
+
+type PromptClassification struct {
+	ID             uuid.UUID `gorm:"type:uuid;primaryKey"`
+	ChatHistoryID  uuid.UUID `gorm:"type:uuid"`
+	SessionID      uuid.UUID `gorm:"type:uuid"`
+	StudentID      uuid.UUID `gorm:"type:uuid"`
+	TaskID         uuid.UUID `gorm:"type:uuid"`
+	IsDirectAnswer bool
+	IsExplanation  bool
+	IsStepByStep   bool
+	IsExample      bool
+	IsRewrite      bool
+	IsFeedback     bool
+	IsSummary      bool
+	IsTranslation  bool
+	IsBrainstorm   bool
+	CreatedAt      *time.Time
+}
+
+func (PromptClassification) TableName() string { return "prompt_classifications" }
+
+type SessionAnalytics struct {
+	ID                     uuid.UUID `gorm:"type:uuid;primaryKey"`
+	ChatSessionID          uuid.UUID `gorm:"type:uuid"`
+	UserID                 uuid.UUID `gorm:"type:uuid"`
+	TaskID                 uuid.UUID `gorm:"type:uuid"`
+	PromptTokens           int
+	CompletionTokens       int
+	TotalTokens            int
+	FinishReason           *string
+	TotalPrompts           int
+	AvgPromptLength        float64
+	SessionDurationSeconds int
+	CreatedAt              *time.Time
+	UpdatedAt              *time.Time
+}
+
+func (SessionAnalytics) TableName() string { return "session_analytics" }
+
+// TokenBlacklist.revoked_at is "timestamp without time zone" holding UTC.
+type TokenBlacklist struct {
+	ID        uuid.UUID `gorm:"type:uuid;primaryKey"`
+	Token     string
+	RevokedAt *time.Time `gorm:"type:timestamp"`
+}
+
+func (TokenBlacklist) TableName() string { return "token_blacklist" }
+
+// ClassificationFlags are the nine prompt categories.
+type ClassificationFlags struct {
+	DirectAnswer bool
+	Explanation  bool
+	StepByStep   bool
+	Example      bool
+	Rewrite      bool
+	Feedback     bool
+	Summary      bool
+	Translation  bool
+	Brainstorm   bool
+}

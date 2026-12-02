@@ -1,0 +1,325 @@
+{
+  "prefix": "/api/v1",
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/health",
+      "handler": "Health.Health"
+    },
+    {
+      "method": "GET",
+      "path": "/health/ready",
+      "handler": "Health.Ready"
+    },
+    {
+      "method": "GET",
+      "path": "/health/live",
+      "handler": "Health.Live"
+    },
+    {
+      "method": "POST",
+      "path": "/auth/register",
+      "handler": "Auth.Register"
+    },
+    {
+      "method": "POST",
+      "path": "/auth/login",
+      "handler": "Auth.Login"
+    },
+    {
+      "method": "POST",
+      "path": "/auth/logout",
+      "handler": "Auth.Logout"
+    },
+    {
+      "method": "GET",
+      "path": "/auth/me",
+      "handler": "Auth.Me"
+    },
+    {
+      "method": "POST",
+      "path": "/auth/change-password",
+      "handler": "Auth.ChangePassword"
+    },
+    {
+      "method": "POST",
+      "path": "/courses/create/",
+      "handler": "Course.Create"
+    },
+    {
+      "method": "GET",
+      "path": "/courses/all",
+      "handler": "Course.ListActive"
+    },
+    {
+      "method": "GET",
+      "path": "/courses/",
+      "handler": "Course.ListMine"
+    },
+    {
+      "method": "GET",
+      "path": "/courses/:course_id",
+      "handler": "Course.Detail"
+    },
+    {
+      "method": "PUT",
+      "path": "/courses/:course_id",
+      "handler": "Course.Update"
+    },
+    {
+      "method": "DELETE",
+      "path": "/courses/:course_id",
+      "handler": "Course.Delete"
+    },
+    {
+      "method": "POST",
+      "path": "/classes/",
+      "handler": "Class.Create"
+    },
+    {
+      "method": "GET",
+      "path": "/classes/course/:course_id",
+      "handler": "Class.ListByCourse"
+    },
+    {
+      "method": "GET",
+      "path": "/classes/",
+      "handler": "Class.ListMine"
+    },
+    {
+      "method": "GET",
+      "path": "/classes/:class_id",
+      "handler": "Class.Detail"
+    },
+    {
+      "method": "PUT",
+      "path": "/classes/:class_id",
+      "handler": "Class.Update"
+    },
+    {
+      "method": "DELETE",
+      "path": "/classes/:class_id",
+      "handler": "Class.Delete"
+    },
+    {
+      "method": "POST",
+      "path": "/tasks/course/:course_id",
+      "handler": "Task.Create"
+    },
+    {
+      "method": "GET",
+      "path": "/tasks/course/:course_id",
+      "handler": "Task.ListByCourse"
+    },
+    {
+      "method": "GET",
+      "path": "/tasks/class/:class_id",
+      "handler": "Task.ListByClass"
+    },
+    {
+      "method": "GET",
+      "path": "/tasks/:task_id",
+      "handler": "Task.Detail"
+    },
+    {
+      "method": "PUT",
+      "path": "/tasks/:task_id",
+      "handler": "Task.Update"
+    },
+    {
+      "method": "DELETE",
+      "path": "/tasks/:task_id",
+      "handler": "Task.Delete"
+    },
+    {
+      "method": "POST",
+      "path": "/enrollments/",
+      "handler": "Enrollment.Enroll"
+    },
+    {
+      "method": "DELETE",
+      "path": "/enrollments/:enrollment_id",
+      "handler": "Enrollment.Unenroll"
+    },
+    {
+      "method": "GET",
+      "path": "/enrollments/me",
+      "handler": "Enrollment.ListMine"
+    },
+    {
+      "method": "GET",
+      "path": "/enrollments/class/:class_id",
+      "handler": "Enrollment.ListByClass"
+    },
+    {
+      "method": "POST",
+      "path": "/chat/direct/stream",
+      "handler": "Chat.DirectStream"
+    },
+    {
+      "method": "POST",
+      "path": "/chat/direct/generate",
+      "handler": "Chat.DirectGenerate"
+    },
+    {
+      "method": "POST",
+      "path": "/chat/sessions/task/:task_id",
+      "handler": "Chat.CreateSession"
+    },
+    {
+      "method": "GET",
+      "path": "/chat/sessions/my",
+      "handler": "Chat.MySessions"
+    },
+    {
+      "method": "GET",
+      "path": "/chat/sessions/task/:task_id",
+      "handler": "Chat.SessionsByTask"
+    },
+    {
+      "method": "GET",
+      "path": "/chat/sessions/:session_id",
+      "handler": "Chat.SessionDetail"
+    },
+    {
+      "method": "POST",
+      "path": "/chat/sessions/:session_id/stream",
+      "handler": "Chat.StreamSession"
+    },
+    {
+      "method": "POST",
+      "path": "/chat/sessions/:session_id/end",
+      "handler": "Chat.EndSession"
+    },
+    {
+      "method": "POST",
+      "path": "/chat/sessions/:session_id/resume",
+      "handler": "Chat.ResumeSession"
+    },
+    {
+      "method": "POST",
+      "path": "/chat/sessions/:session_id/auto-end",
+      "handler": "Chat.AutoEndSession"
+    },
+    {
+      "method": "DELETE",
+      "path": "/chat/sessions/:session_id",
+      "handler": "Chat.DeleteSession"
+    },
+    {
+      "method": "GET",
+      "path": "/chat/sessions/:session_id/history",
+      "handler": "Chat.History"
+    },
+    {
+      "method": "GET",
+      "path": "/chat/teacher/student/:student_id/sessions",
+      "handler": "Chat.TeacherStudentSessions"
+    },
+    {
+      "method": "GET",
+      "path": "/chat/teacher/sessions/:session_id/history",
+      "handler": "Chat.TeacherHistory"
+    },
+    {
+      "method": "GET",
+      "path": "/analytics/me",
+      "handler": "Analytics.Me"
+    },
+    {
+      "method": "GET",
+      "path": "/analytics/me/classifications",
+      "handler": "Analytics.MyClassifications"
+    },
+    {
+      "method": "GET",
+      "path": "/analytics/class/:class_id",
+      "handler": "Analytics.Class"
+    },
+    {
+      "method": "GET",
+      "path": "/analytics/class/:class_id/classifications",
+      "handler": "Analytics.ClassClassifications"
+    },
+    {
+      "method": "GET",
+      "path": "/analytics/course/:course_id/classifications",
+      "handler": "Analytics.CourseClassifications"
+    },
+    {
+      "method": "GET",
+      "path": "/analytics/task/:task_id",
+      "handler": "Analytics.Task"
+    },
+    {
+      "method": "GET",
+      "path": "/analytics/task/:task_id/classifications",
+      "handler": "Analytics.TaskClassifications"
+    },
+    {
+      "method": "GET",
+      "path": "/analytics/student/:student_id/classifications",
+      "handler": "Analytics.StudentClassifications"
+    },
+    {
+      "method": "GET",
+      "path": "/analytics/sessions/:session_id",
+      "handler": "Analytics.Session"
+    },
+    {
+      "method": "GET",
+      "path": "/setup/status",
+      "handler": "Setup.Status"
+    },
+    {
+      "method": "POST",
+      "path": "/setup/verify",
+      "handler": "Setup.Verify"
+    },
+    {
+      "method": "POST",
+      "path": "/setup/admin",
+      "handler": "Setup.CreateAdmin"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/users",
+      "handler": "Admin.ListUsers"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/users/summary",
+      "handler": "Admin.Summary"
+    },
+    {
+      "method": "POST",
+      "path": "/admin/users",
+      "handler": "Admin.CreateUser"
+    },
+    {
+      "method": "POST",
+      "path": "/admin/users/:user_id/approve",
+      "handler": "Admin.Approve"
+    },
+    {
+      "method": "POST",
+      "path": "/admin/users/:user_id/reject",
+      "handler": "Admin.Reject"
+    },
+    {
+      "method": "POST",
+      "path": "/admin/users/:user_id/suspend",
+      "handler": "Admin.Suspend"
+    },
+    {
+      "method": "POST",
+      "path": "/admin/users/:user_id/reactivate",
+      "handler": "Admin.Reactivate"
+    },
+    {
+      "method": "POST",
+      "path": "/admin/users/:user_id/reset-password",
+      "handler": "Admin.ResetPassword"
+    }
+  ]
+}

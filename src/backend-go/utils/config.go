@@ -1,0 +1,257 @@
+package utils
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	"github.com/joho/godotenv"
+	"github.com/spf13/viper"
+)
+
+// Config uses the same environment variable names as the Python backend's
+// Settings (src/backend/core/config.py), so one .env.be configures both.
+// Settings the Python code declares but never reads (DEBUG, ENABLE_RAG,
+// ENABLE_STREAMING, STREAM_*, ...) are deliberately absent.
+type Config struct {
+	Environment  string
+	Host         string
+	Port         string
+	DatabaseURL  string
+	SecretKey    string
+	CORSOrigins  []string
+	CookieDomain string
+	LogLevel     string
+	// SetupCode unlocks first-run setup (creating the first admin). Empty
+	// means one is generated at startup and logged. Go backend only.
+	SetupCode string
+
+	LLMProvider       string
+	LLMModel          string
+	LLMTemperature    float64
+	LLMMaxTokens      int
+	LLMTimeoutSeconds int
+
+	OpenAIAPIKey  string
+	OpenAIAPIBase string
+
+	OpenRouterAPIKey          string
+	OpenRouterAPIBase         string
+	OpenRouterProviderOrder   []string
+	OpenRouterAllowFallbacks  bool
+	OpenRouterRequireProvider bool
+
+	GeminiAPIKey  string
+	GeminiAPIBase string
+
+	AnthropicAPIKey string
+
+	CustomLLMAPIKey  string
+	CustomLLMBaseURL string
+
+	EnableBanlistFilter bool
+	BannedKeywords      []string
+}
+
+func (c *Config) IsProduction() bool { return c.Environment == "production" }
+
+var envKeys = []string{
+	"ENVIRONMENT", "HOST", "PORT", "DATABASE_URL", "SECRET_KEY", "CORS_ORIGINS",
+	"COOKIE_DOMAIN", "LOG_LEVEL", "SETUP_CODE",
+	"DEFAULT_LLM_PROVIDER", "DEFAULT_LLM_MODEL", "DEFAULT_TEMPERATURE", "DEFAULT_MAX_TOKENS",
+	"DEFAULT_TIMEOUT",
+	"OPENAI_API_KEY", "OPENAI_API_BASE",
+	"OPENROUTER_API_KEY", "OPENROUTER_API_BASE", "OPENROUTER_PROVIDER_ORDER",
+	"OPENROUTER_ALLOW_FALLBACKS", "OPENROUTER_REQUIRE_PROVIDER",
+	"GEMINI_API_KEY", "GEMINI_API_BASE", "ANTHROPIC_API_KEY",
+	"CUSTOM_LLM_API_KEY", "CUSTOM_LLM_BASE_URL",
+	"ENABLE_BANLIST_FILTER", "BANNED_KEYWORDS",
+}
+
+// LoadConfig reads the process environment, after loading .env.be from the
+// repository root the same way the Python backend does. Variables already
+// set in the environment win over the file.
+func LoadConfig() (*Config, error) {
+	loadEnvFile()
+
+	v := viper.New()
+
+	defaults := map[string]any{
+		"ENVIRONMENT":                 "development",
+		"HOST":                        "0.0.0.0",
+		"PORT":                        "8000",
+		"LOG_LEVEL":                   "INFO",
+		"DEFAULT_LLM_PROVIDER":        "openai",
+		"DEFAULT_LLM_MODEL":           "gpt-4o",
+		"DEFAULT_TEMPERATURE":         "0.7",
+		"DEFAULT_MAX_TOKENS":          "2048",
+		"DEFAULT_TIMEOUT":             "60",
+		"OPENAI_API_BASE":             "https://api.openai.com/v1",
+		"OPENROUTER_API_BASE":         "https://openrouter.ai/api/v1",
+		"OPENROUTER_ALLOW_FALLBACKS":  "true",
+		"OPENROUTER_REQUIRE_PROVIDER": "false",
+		"GEMINI_API_BASE":             "https://generativelanguage.googleapis.com/v1beta/openai",
+		"ENABLE_BANLIST_FILTER":       "true",
+		"BANNED_KEYWORDS":             `["illegal", "exploit", "bypass"]`,
+	}
+	for k, val := range defaults {
+		v.SetDefault(k, val)
+	}
+	for _, k := range envKeys {
+		if err := v.BindEnv(k); err != nil {
+			return nil, err
+		}
+	}
+
+	str := func(k string) string { return strings.TrimSpace(v.GetString(k)) }
+	cfg := &Config{
+		Environment:       str("ENVIRONMENT"),
+		Host:              str("HOST"),
+		Port:              str("PORT"),
+		DatabaseURL:       str("DATABASE_URL"),
+		SecretKey:         v.GetString("SECRET_KEY"),
+		CookieDomain:      str("COOKIE_DOMAIN"),
+		LogLevel:          str("LOG_LEVEL"),
+		SetupCode:         str("SETUP_CODE"),
+		LLMProvider:       strings.ToLower(str("DEFAULT_LLM_PROVIDER")),
+		LLMModel:          str("DEFAULT_LLM_MODEL"),
+		OpenAIAPIKey:      str("OPENAI_API_KEY"),
+		OpenAIAPIBase:     str("OPENAI_API_BASE"),
+		OpenRouterAPIKey:  str("OPENROUTER_API_KEY"),
+		OpenRouterAPIBase: str("OPENROUTER_API_BASE"),
+		GeminiAPIKey:      str("GEMINI_API_KEY"),
+		GeminiAPIBase:     str("GEMINI_API_BASE"),
+		AnthropicAPIKey:   str("ANTHROPIC_API_KEY"),
+		CustomLLMAPIKey:   str("CUSTOM_LLM_API_KEY"),
+		CustomLLMBaseURL:  str("CUSTOM_LLM_BASE_URL"),
+	}
+
+	var errs []error
+	collect := func(err error) {
+		if err != nil {
+			errs = append(errs, err)
+		}
+	}
+	var err error
+	cfg.LLMTemperature, err = strconv.ParseFloat(str("DEFAULT_TEMPERATURE"), 64)
+	collect(wrapField("DEFAULT_TEMPERATURE", err))
+	cfg.LLMMaxTokens, err = strconv.Atoi(str("DEFAULT_MAX_TOKENS"))
+	collect(wrapField("DEFAULT_MAX_TOKENS", err))
+	cfg.LLMTimeoutSeconds, err = strconv.Atoi(str("DEFAULT_TIMEOUT"))
+	collect(wrapField("DEFAULT_TIMEOUT", err))
+	cfg.OpenRouterAllowFallbacks, err = parseBool(str("OPENROUTER_ALLOW_FALLBACKS"))
+	collect(wrapField("OPENROUTER_ALLOW_FALLBACKS", err))
+	cfg.OpenRouterRequireProvider, err = parseBool(str("OPENROUTER_REQUIRE_PROVIDER"))
+	collect(wrapField("OPENROUTER_REQUIRE_PROVIDER", err))
+	cfg.EnableBanlistFilter, err = parseBool(str("ENABLE_BANLIST_FILTER"))
+	collect(wrapField("ENABLE_BANLIST_FILTER", err))
+	cfg.BannedKeywords, err = parseJSONList(str("BANNED_KEYWORDS"))
+	collect(wrapField("BANNED_KEYWORDS", err))
+	cfg.CORSOrigins, err = parseJSONList(str("CORS_ORIGINS"))
+	collect(wrapField("CORS_ORIGINS", err))
+	cfg.OpenRouterProviderOrder = splitCSV(str("OPENROUTER_PROVIDER_ORDER"))
+
+	collect(cfg.validate())
+	if len(errs) > 0 {
+		return nil, errors.Join(errs...)
+	}
+	return cfg, nil
+}
+
+// validate mirrors the Python backend's Critical Rule 6: SECRET_KEY and
+// CORS_ORIGINS have no usable default, so a deployment that forgets them
+// fails at startup instead of signing tokens with an empty key or opening
+// CORS to every origin.
+func (c *Config) validate() error {
+	var errs []error
+	if len(c.SecretKey) < 32 {
+		errs = append(errs, errors.New("SECRET_KEY must be a random string of at least 32 characters "+
+			"(it signs every JWT) — set it in .env.be, see .env.be.example"))
+	}
+	if c.DatabaseURL == "" {
+		errs = append(errs, errors.New("DATABASE_URL is required"))
+	}
+	if c.CORSOrigins == nil {
+		errs = append(errs, errors.New(`CORS_ORIGINS is required, e.g. CORS_ORIGINS=["http://localhost:3000"]`))
+	}
+	return errors.Join(errs...)
+}
+
+// loadEnvFile looks for the same files, in the same order, as the Python
+// backend's load_env_file(): .env.be then .env at the repository root (the
+// first directory upward containing .git), then .env in the working
+// directory. Only the first one found is loaded.
+func loadEnvFile() {
+	cwd, err := os.Getwd()
+	if err != nil {
+		return
+	}
+	root := cwd
+	for dir := cwd; ; dir = filepath.Dir(dir) {
+		if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
+			root = dir
+			break
+		}
+		if filepath.Dir(dir) == dir {
+			break
+		}
+	}
+	for _, p := range []string{
+		filepath.Join(root, ".env.be"),
+		filepath.Join(root, ".env"),
+		filepath.Join(cwd, ".env"),
+	} {
+		if _, err := os.Stat(p); err == nil {
+			_ = godotenv.Load(p)
+			return
+		}
+	}
+}
+
+func wrapField(name string, err error) error {
+	if err == nil {
+		return nil
+	}
+	return fmt.Errorf("%s: %w", name, err)
+}
+
+// parseBool accepts what pydantic accepts for a bool setting.
+func parseBool(s string) (bool, error) {
+	switch strings.ToLower(s) {
+	case "1", "true", "t", "yes", "y", "on":
+		return true, nil
+	case "0", "false", "f", "no", "n", "off":
+		return false, nil
+	}
+	return false, fmt.Errorf("invalid boolean %q", s)
+}
+
+// parseJSONList decodes a list setting the way pydantic-settings does: as a
+// JSON array. An empty value means "not set" (nil).
+func parseJSONList(s string) ([]string, error) {
+	if s == "" {
+		return nil, nil
+	}
+	var out []string
+	if err := json.Unmarshal([]byte(s), &out); err != nil {
+		return nil, fmt.Errorf(`must be a JSON array of strings, e.g. ["a", "b"]: %w`, err)
+	}
+	if out == nil {
+		out = []string{}
+	}
+	return out, nil
+}
+
+func splitCSV(s string) []string {
+	var out []string
+	for _, p := range strings.Split(s, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}

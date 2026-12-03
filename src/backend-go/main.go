@@ -157,7 +157,7 @@ func newServer(cfg *utils.Config, db *gorm.DB) (*echo.Echo, error) {
 	if err != nil {
 		return nil, err
 	}
-	userAdminService := service.NewUserAdminService(userRepo, courseRepo, classRepo)
+	userAdminService := service.NewUserAdminService(userRepo, courseRepo, classRepo, analyticsService)
 	// [SERVICES-INIT]
 
 	healthHandler := handler.NewHealthHandler()

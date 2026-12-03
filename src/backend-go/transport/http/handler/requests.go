@@ -114,6 +114,44 @@ func parseAdminCreateUser(errs *utils.Errors, raw any) service.RegisterInput {
 	return service.RegisterInput{FullName: *name, Email: *email, Role: model.RoleFromAPI(*role), IDNumber: idNumber}
 }
 
+// csvMaxLen bounds the CSV text one import may carry. The row cap in
+// service.ParseImportCSV is the real limit; this only stops a request
+// from spending memory on text that cannot be a 500-row file of names,
+// addresses, ID numbers and roles (that is some tens of kilobytes).
+const csvMaxLen = 1 << 20
+
+// parseAdminImport reads a bulk user import. The CSV arrives as a string
+// in the JSON body, not as a file upload: the browser reads the file
+// with File.text() and posts it, which keeps the import on the same body
+// pipeline (and the same pydantic-shaped errors) as every other route.
+func parseAdminImport(errs *utils.Errors, raw any) string {
+	obj, ok := errs.BodyObject(raw)
+	if !ok {
+		return ""
+	}
+	csv, _ := errs.Str(obj, body, "csv", utils.StrRule{Field: required, MinLen: 1, MaxLen: csvMaxLen,
+		After: notEmpty("A CSV file is required.")})
+	if errs.Len() > 0 {
+		return ""
+	}
+	return *csv
+}
+
+// parseAdminChangeRole reads the new role of an existing account. All
+// three roles are allowed, unlike a registration (which never makes an
+// admin): here an admin is choosing it deliberately.
+func parseAdminChangeRole(errs *utils.Errors, raw any) model.UserRole {
+	obj, ok := errs.BodyObject(raw)
+	if !ok {
+		return ""
+	}
+	role, _ := errs.Enum(obj, body, "role", required, roleValues...)
+	if role == nil {
+		return ""
+	}
+	return model.RoleFromAPI(*role)
+}
+
 func parseLogin(errs *utils.Errors, raw any) (email, password string) {
 	obj, ok := errs.BodyObject(raw)
 	if !ok {

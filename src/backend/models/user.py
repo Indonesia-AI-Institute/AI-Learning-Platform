@@ -1,7 +1,8 @@
 import enum
 
 from backend.models.base import BaseModel, SoftDeleteMixin
-from sqlalchemy import Boolean, Column, Enum, String, false
+from sqlalchemy import Boolean, Column, DateTime, Enum, ForeignKey, String, false
+from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship
 
 
@@ -54,6 +55,19 @@ class User(BaseModel, SoftDeleteMixin):
     id_number = Column(String(64), nullable=True)
 
     must_change_password = Column(Boolean, nullable=False, server_default=false())
+
+    # Audit trail for the last approve/reject/suspend/reactivate on this
+    # account: which admin did it, and when. Written by the Go backend
+    # (src/backend-go), which owns account approval; this API only declares
+    # them so autogenerate doesn't try to drop them. SET NULL rather than
+    # CASCADE — deleting an admin must not delete the accounts they approved.
+    status_changed_by = Column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True
+    )
+
+    status_changed_at = Column(DateTime(timezone=True), nullable=True)
 
     # Teacher → courses
     course = relationship(

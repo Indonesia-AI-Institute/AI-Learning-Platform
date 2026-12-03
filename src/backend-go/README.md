@@ -163,16 +163,46 @@ existing account as `active`.
 | `POST /auth/change-password` | signed in | `current_password`, `new_password`; clears `must_change_password` |
 | `GET /admin/users` | admin | filters `status`, `role`, `q` (name, email, ID), `skip`, `limit` |
 | `GET /admin/users/summary` | admin | counts by status, active counts by role, courses, classes |
+| `GET /admin/users/{id}` | admin | one account with its classes, last status change (and who made it), session and prompt totals, and the (always null) literacy scores |
 | `POST /admin/users` | admin | creates an active account of any role; returns a one-time `temporary_password` |
 | `POST /admin/users/{id}/approve` | admin | pending or rejected → active |
 | `POST /admin/users/{id}/reject` | admin | pending → rejected |
 | `POST /admin/users/{id}/suspend` | admin | active → suspended |
 | `POST /admin/users/{id}/reactivate` | admin | suspended → active |
 | `POST /admin/users/{id}/reset-password` | admin | new one-time `temporary_password`; the user must change it |
+| `PATCH /admin/users/{id}/role` | admin | `role`; guarded (see below), no status change and no audit columns |
+| `POST /admin/users/import/validate` | admin | dry run of a CSV import (`csv`): the verdict on every row, nothing created |
+| `POST /admin/users/import` | admin | creates the rows that pass; `created`, `skipped`, one-time `passwords`, and the same per-row verdicts |
 
 An admin cannot reject, suspend or reset themselves, and the last active
 admin cannot be suspended (`409`). A transition from the wrong status is a
 `409`, an unknown user a `404`.
+
+A bulk import takes the CSV as a string in the JSON body (`csv`), not as
+a file upload: the browser reads the file with `File.text()` and posts it,
+so an import is validated by the same body pipeline, and reports the same
+pydantic-shaped errors, as every other route. The columns are
+`full_name,email,id,role` (case and surrounding spaces in the header do
+not matter, a UTF-8 BOM and CRLF endings are tolerated) and the role is
+`teacher` or `student` — bulk creation of admins is not offered. At most
+500 data rows, enforced on the server; a longer file is rejected whole,
+never truncated. A file that cannot be read at all (no rows, a missing
+column, over the cap) is a `400`; anything else is one row's `problem`
+and leaves the other rows importable. Each created account is active with
+a generated password it must change at first sign-in, exactly as
+`POST /admin/users` makes one; those passwords are in the import response
+and nowhere else — no route re-serves them. Nothing is rolled back: if an
+insert fails partway, the accounts already created stand, the import
+stops there, and every row says what became of it (`created + skipped` is
+always the number of rows).
+
+A role change runs under the same advisory lock as a status change and is
+refused with a `409` when it would demote the caller themselves, take the
+last active admin out of the admin role, make a course-owning teacher a
+student, or move an enrolled student to another role; the message says how
+many courses or classes stand in the way. Asking for the role the account
+already has writes nothing and answers `200`. Teacher → admin is allowed
+even with courses: an admin manages every course.
 
 ## Adding a route
 

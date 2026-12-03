@@ -292,6 +292,11 @@
       "handler": "Admin.Summary"
     },
     {
+      "method": "GET",
+      "path": "/admin/users/:user_id",
+      "handler": "Admin.GetUser"
+    },
+    {
       "method": "POST",
       "path": "/admin/users",
       "handler": "Admin.CreateUser"
@@ -320,6 +325,21 @@
       "method": "POST",
       "path": "/admin/users/:user_id/reset-password",
       "handler": "Admin.ResetPassword"
+    },
+    {
+      "method": "PATCH",
+      "path": "/admin/users/:user_id/role",
+      "handler": "Admin.ChangeRole"
+    },
+    {
+      "method": "POST",
+      "path": "/admin/users/import/validate",
+      "handler": "Admin.ImportValidate"
+    },
+    {
+      "method": "POST",
+      "path": "/admin/users/import",
+      "handler": "Admin.Import"
     }
   ]
 }

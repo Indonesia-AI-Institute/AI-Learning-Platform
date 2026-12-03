@@ -1,6 +1,99 @@
 # CHANGELOG
 
 
+## v1.4.0 (2026-12-03)
+
+### Documentation
+
+- Record the Go API and that account approval runs on it only
+  ([`0f55039`](https://github.com/Indonesia-AI-Institute/AI-Learning-Platform/commit/0f55039607e2452dbd03a6491f5f9c1ec5b10173))
+
+Adds src/backend-go and the docker-compose.go.yml overlay to the repo layout, and replaces the
+  "teacher self-registration has no gate" deferred gap: approval now exists, enforced by the Go API
+  only, so the web app must run against it until approval is ported to Python or the Python API is
+  retired.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+### Features
+
+- **backend-go**: Add a Go port of the API with admin approval of accounts
+  ([`34a26e7`](https://github.com/Indonesia-AI-Institute/AI-Learning-Platform/commit/34a26e7cdd414f77de48848f401a9b560c0bd6d3))
+
+A Go implementation of the API on the hexa-go layout (Echo, GORM, zerolog, viper), interchangeable
+  with the Python backend on the same database: same routes, pydantic-shaped validation errors,
+  cookies and SSE format. tests/parity runs one scenario against both backends on a throwaway
+  database and requires identical responses apart from the deliberate differences listed in the
+  README.
+
+On top of the port, accounts get an admin role and approval (Go only):
+
+- registration creates a pending account with the school ID, and no session; sign-in and every
+  authenticated request refuse a pending, rejected or suspended account with a coded 403
+  (account_pending|rejected|suspended) the web app routes on - first-run setup: whoever holds
+  SETUP_CODE (or the code logged at start) creates the first admin; setup closes once an admin
+  exists - /admin/users: list, summary, create (one-time temporary password), approve, reject,
+  suspend, reactivate, reset password; an account with a temporary password gets 403
+  password_change_required until it calls POST /auth/change-password - admins get the teacher view
+  of every course, class, task, enrollment list and analytics page; creating a course as admin names
+  the teacher - status changes and first-admin creation share an advisory lock, so two admins cannot
+  suspend each other into having none, and two setup calls cannot both create an admin
+
+docker-compose.go.yml is an opt-in dev overlay that runs this API on :8001 and points the frontend
+  at it.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+- **db**: Add admin role, account status and forced password change
+  ([`a8beca0`](https://github.com/Indonesia-AI-Institute/AI-Learning-Platform/commit/a8beca0d2fcc2582d2fd9f5f6c585e715ac200d6))
+
+Alembic owns the schema both backends share, so the columns account approval needs land here even
+  though only the Go API enforces them:
+
+- user_role_enum gains ADMIN - users.status (PENDING/ACTIVE/REJECTED/SUSPENDED): existing rows are
+  backfilled ACTIVE, new rows default to PENDING, so an insert path that forgets the status still
+  needs an approval - users.id_number, the school-issued ID an admin checks -
+  users.must_change_password, set when an admin creates or resets an account
+
+The downgrade refuses while admin accounts exist and rebuilds the role enum without ADMIN.
+
+The Python model declares the columns, and RegisterRequest.role is pinned to student/teacher through
+  its own enum, so nobody registers as an admin here and the 422 text stays identical to before. The
+  Python API does not enforce approval or status (documented in its CLAUDE.md).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+- **frontend**: Adopt the design system and add admin account approval
+  ([`81a389e`](https://github.com/Indonesia-AI-Institute/AI-Learning-Platform/commit/81a389eae0753e92ce8a9d3ef07840540aac5c69))
+
+Design system: the Foundations tokens (plum accent, warm neutrals, status colors, Figtree /
+  Bricolage Grotesque / IBM Plex Mono via next/font) and the reusable components (button, badge,
+  alert, table with pagination, tabs, confirm dialog, code block, empty state) applied across every
+  page, the sidebar and chat.
+
+Accounts, built from the sign-in, account-status, set-password and first-run setup designs:
+
+- /login: role picker (wording and showcase panel per role) and the "Request an account" dialog with
+  its sent state; /register opens it - registration is a request: school ID required, no session,
+  the account waits for an admin - /account-status?state=pending|rejected|suspended, where a refused
+  sign-in lands, and where the API interceptor sends a session that an admin suspended meanwhile;
+  "Back to sign in" clears the cookie - /set-password for an admin-issued temporary password, with a
+  live requirements checklist; the interceptor sends any password_change_required 403 there -
+  /setup: first-run wizard (setup code, admin account, done); /login redirects to it while no admin
+  exists - admin dashboard (counts, pending registrations with approve/reject) and /admin/users
+  (status tabs with counts, search, role filter, approve, reject, suspend, reactivate, reset
+  password, add user with a one-time temporary password), plus an admin menu with a pending badge -
+  admins get the teacher view everywhere (lib/roles managesCourses) and pick the teacher when
+  creating a course
+
+Fixed along the way: the users page read ?status= through useSearchParams inside a Suspense
+  boundary, which hydrated after the sidebar; when the sidebar's summary query had already finished,
+  the tab counts rendered on the client but not in the server HTML (hydration mismatch). The server
+  page now reads searchParams and passes the tab in.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+
 ## v1.3.0 (2026-09-24)
 
 ### Features

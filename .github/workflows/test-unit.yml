@@ -28,6 +28,28 @@ jobs:
       - name: Run pytest
         run: PYTHONPATH="$(pwd)/src" uv run --project src/backend pytest src/backend/tests/unit -q
 
+  test-backend-go-unit:
+    name: Backend Go Tests (go test, unit)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: src/backend-go/go.mod # pinned, matches src/backend-go/Dockerfile
+          cache-dependency-path: src/backend-go/go.sum
+
+      - name: Run go vet
+        working-directory: src/backend-go
+        run: go vet ./...
+
+      - name: Run go test
+        working-directory: src/backend-go
+        run: go test ./... -count=1
+
   test-frontend-unit:
     name: Frontend Tests (bun test, unit)
     runs-on: ubuntu-latest

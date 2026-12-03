@@ -1,8 +1,8 @@
 name: PR Validate
 
 # On every PR into main: unit + integration tests, then a real Docker
-# build of both images (no push — that happens in release.yml) only if
-# both test jobs pass.
+# build of all three images (no push — that happens in release.yml) only
+# if both test jobs pass.
 
 on:
   pull_request:
@@ -59,6 +59,41 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha,scope=api
           cache-to: type=gha,mode=max,scope=api
+
+  test-build-api-go:
+    name: Test Build API Go Image
+    runs-on: ubuntu-latest
+    needs: [test-unit, test-integration]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Extract Docker metadata (API Go)
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.IMAGE_BASE }}-api-go
+          tags: |
+            type=ref,event=pr
+
+      - name: Build API Go image
+        uses: docker/build-push-action@v5
+        with:
+          context: ./src/backend-go
+          file: ./src/backend-go/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: false
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=api-go
+          cache-to: type=gha,mode=max,scope=api-go
 
   test-build-frontend:
     name: Test Build Frontend Image

@@ -194,8 +194,11 @@ don't "fix" them without a product decision:
   the repo public or upgrading the org's plan is a real decision for
   whoever owns that call, not something to do unilaterally — once either
   happens, the required checks would be `pr-validate.yml`'s `test-unit`
-  and `test-integration` (each surfacing a Python-backend, a Go-backend and
-  a frontend check), plus `test-build-api`, `test-build-api-go` and
+  (surfacing a Python-backend, a Go-backend and a frontend check) and
+  `test-integration` (a Python-backend and a frontend check — the Go
+  API has no integration job; its parity suite, `make parity` in
+  `src/backend-go`, needs Docker and both backends and runs only
+  locally), plus `test-build-api`, `test-build-api-go` and
   `test-build-frontend`.
 - **No automated deployment.** `.github/workflows/deploy.yml` (SSH to a
   production host, pull the latest images, restart via `deploy.sh`) was

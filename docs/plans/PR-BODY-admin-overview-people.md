@@ -92,6 +92,10 @@ advisory only; email is index-backed and safe.
 - [x] Alembic `upgrade head → downgrade -1 → upgrade head` round-trips cleanly
 - [x] The new "select reverts on refusal" test was **mutation-checked**: it fails
       with the fix removed, passes with it
+- [x] `cd src/backend-go && make parity` → `TestGoAuth` pass, `TestParity`
+      pass: **156 steps identical, 17 deliberate differences checked**. Required
+      by `backend-go/CLAUDE.md` Rule 1, since `6b558ad` changed the shared
+      `repository.ChangeStatus`. Run locally only: CI has no Go integration job.
 
 **Live API, against a real database**
 
@@ -125,10 +129,6 @@ advisory only; email is index-backed and safe.
 
 **Not done — call before merge**
 
-- [ ] `make parity` — commit `6b558ad` changed `repository.ChangeStatus`, which
-      is shared code, and `backend-go/CLAUDE.md` Rule 1 requires parity green
-      after touching anything the Python API also serves. It needs Postgres plus
-      both backends.
 - [ ] Python `pytest` was run only inside the API container (no `uv` on the dev
       machine). Note `tests/unit/test_config.py::test_default_values_for_optional_settings`
       fails locally for **anyone with a populated `.env.be`**, because

@@ -10,7 +10,7 @@ import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { CreateUserDialog } from "@/components/admin/CreateUserDialog";
 import { CsvImportDialog } from "@/components/admin/CsvImportDialog";
 import { TemporaryPasswordDialog } from "@/components/admin/TemporaryPasswordDialog";
-import { UserActionButtons, useUserActionFlow } from "@/components/admin/UserActions";
+import { UserActionMenu, useUserActionFlow } from "@/components/admin/UserActions";
 import { UserStatusBadge } from "@/components/admin/UserStatusBadge";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -55,6 +55,13 @@ function classesLabel(u: AdminUserRow): string {
   const shown = second ? `${first}, ${second}` : first;
   return rest.length > 0 ? `${shown} +${rest.length}` : shown;
 }
+
+// The Actions column stays pinned to the right edge of the table's scroll
+// area, so Manage and the row menu are reachable at any width; the other
+// columns scroll beneath it when the table is wider than its container
+// (narrow screens, or the sidebar expanded at 1024px). Pinned cells need an
+// opaque background, or the scrolled columns show through.
+const PINNED = "sticky right-0 border-l border-border";
 
 function isStatusTab(v: string | null): v is StatusTab {
   return TABS.some((t) => t.value === v);
@@ -203,16 +210,16 @@ export function AdminUsersScreen({ initialStatus }: { initialStatus: string | nu
                   <TableHead>Status</TableHead>
                   <TableHead>{tab === "pending" ? "Requested" : "Joined"}</TableHead>
                   <TableHead>Last active</TableHead>
-                  <TableHead className="text-right">Actions</TableHead>
+                  <TableHead className={`${PINNED} z-[2] text-right`}>Actions</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {rows.map((u) => (
-                  <TableRow key={u.id}>
+                  <TableRow key={u.id} className="group">
                     <TableCell>
-                      {/* Capped so a long email cannot widen the table past
-                          the Actions column — see the Classes cell below. */}
-                      <div className="flex max-w-[230px] flex-col">
+                      {/* Capped so a long email cannot widen the table — see
+                          the Classes cell below. */}
+                      <div className="flex max-w-[190px] flex-col">
                         <span className="truncate font-semibold text-foreground">{u.full_name}</span>
                         <span className="truncate text-xs text-muted-foreground" title={u.email}>
                           {u.email}
@@ -223,7 +230,7 @@ export function AdminUsersScreen({ initialStatus }: { initialStatus: string | nu
                     {/* Capped: a student's class list is unbounded (6 is already
                         real in dev data) and uncapped it pushed the Actions
                         column off-screen at every desktop width. */}
-                    <TableCell className="max-w-[180px] truncate" title={classesLabel(u)}>
+                    <TableCell className="max-w-[140px] truncate" title={classesLabel(u)}>
                       {classesLabel(u)}
                     </TableCell>
                     <TableCell className="font-mono text-xs">{u.id_number ?? "—"}</TableCell>
@@ -238,22 +245,22 @@ export function AdminUsersScreen({ initialStatus }: { initialStatus: string | nu
                     <TableCell className="whitespace-nowrap">
                       {new Date(u.created_at).toLocaleDateString()}
                     </TableCell>
-                    <TableCell className="whitespace-nowrap">
+                    <TableCell>
                       {u.last_active ? (
-                        new Date(u.last_active).toLocaleDateString()
+                        <span className="whitespace-nowrap">{new Date(u.last_active).toLocaleDateString()}</span>
                       ) : (
                         <span className="text-muted-foreground">No chat activity</span>
                       )}
                     </TableCell>
-                    <TableCell className="text-right">
-                      <div className="flex items-center justify-end gap-3">
+                    <TableCell className={`${PINNED} bg-card text-right group-hover:bg-background`}>
+                      <div className="flex items-center justify-end gap-2">
                         <Link
                           href={`/admin/users/${u.id}`}
                           className="font-semibold whitespace-nowrap text-primary underline"
                         >
                           Manage
                         </Link>
-                        <UserActionButtons
+                        <UserActionMenu
                           user={u}
                           currentUserId={me?.id}
                           busy={flow.busyId === u.id}

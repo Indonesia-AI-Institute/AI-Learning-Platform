@@ -1,5 +1,6 @@
 import { describe, it, expect, mock } from "bun:test";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { server } from "../mocks/server";
 import { TEST_STUDENT } from "../mocks/handlers";
@@ -124,5 +125,81 @@ describe("AdminUsersScreen classes and activity columns", () => {
 
     const link = await screen.findByRole("link", { name: /manage/i });
     expect(link).toHaveAttribute("href", "/admin/users/user-42");
+  });
+});
+
+// The row's status actions live in a per-row menu rather than as buttons, so
+// the Actions column stays one narrow width whatever the account's status:
+// two stacked buttons per row pushed it out of the table's visible area at
+// 1280px (measured in a real browser; happy-dom has no layout to catch it).
+describe("AdminUsersScreen row actions menu", () => {
+  async function openMenu(name: string) {
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: `Actions for ${name}` }));
+    return { user, menu: await screen.findByRole("menu") };
+  }
+
+  const cases: [string, string[]][] = [
+    ["pending", ["Approve", "Reject"]],
+    ["active", ["Suspend", "Reset password"]],
+    ["suspended", ["Reactivate", "Reset password"]],
+    ["rejected", ["Approve"]],
+  ];
+
+  for (const [status, expected] of cases) {
+    it(`offers ${expected.join(" and ")} for a ${status} account`, async () => {
+      renderScreen([makeRow({ full_name: "Row User", status })]);
+      const { menu } = await openMenu("Row User");
+      const items = within(menu).getAllByRole("menuitem").map((el) => el.textContent?.trim());
+      expect(items).toEqual(expected);
+    });
+  }
+
+  it("keeps the status actions out of the row itself", async () => {
+    renderScreen([makeRow({ full_name: "Row User", status: "active" })]);
+    await screen.findByRole("button", { name: "Actions for Row User" });
+    expect(screen.queryByRole("button", { name: /suspend/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /reset password/i })).toBeNull();
+  });
+
+  it("approves straight from the menu", async () => {
+    let called = "";
+    server.use(
+      http.post(`${USERS_URL}/user-7/approve`, ({ request }) => {
+        called = new URL(request.url).pathname;
+        return HttpResponse.json(makeRow({ id: "user-7", status: "active" }));
+      })
+    );
+    renderScreen([makeRow({ id: "user-7", full_name: "Pending Pat", status: "pending" })]);
+    const { user, menu } = await openMenu("Pending Pat");
+    await user.click(within(menu).getByRole("menuitem", { name: "Approve" }));
+    await screen.findByText("Pending Pat");
+    await new Promise((r) => setTimeout(r, 50));
+    expect(called).toBe("/api/v1/admin/users/user-7/approve");
+  });
+
+  it("asks before suspending, then suspends", async () => {
+    let calls = 0;
+    server.use(
+      http.post(`${USERS_URL}/user-8/suspend`, () => {
+        calls += 1;
+        return HttpResponse.json(makeRow({ id: "user-8", status: "suspended" }));
+      })
+    );
+    renderScreen([makeRow({ id: "user-8", full_name: "Active Ann", status: "active" })]);
+    const { user, menu } = await openMenu("Active Ann");
+    await user.click(within(menu).getByRole("menuitem", { name: "Suspend" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(calls).toBe(0);
+    await user.click(within(dialog).getByRole("button", { name: "Suspend" }));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(calls).toBe(1);
+  });
+
+  it("offers no actions on the admin's own row", async () => {
+    renderScreen([makeRow({ id: TEST_ADMIN.id, full_name: TEST_ADMIN.full_name, role: "admin", status: "active" })]);
+    expect(await screen.findByText("You")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: `Actions for ${TEST_ADMIN.full_name}` })).toBeNull();
+    expect(screen.getByRole("link", { name: /manage/i })).toBeInTheDocument();
   });
 });

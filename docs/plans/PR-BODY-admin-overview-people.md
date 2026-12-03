@@ -18,8 +18,8 @@ import. One Alembic revision (`1195ce546d23`) adds `users.status_changed_by` /
 
 **Frontend (`src/frontend`).** Two columns and a Manage link on the existing
 users table, a new user-detail page, and the CSV import wizard. The table's
-tabs, search, role filter, pagination and status actions already existed and
-were left alone.
+tabs, search, role filter and pagination already existed and were left alone;
+its per-row status buttons moved into a row menu to make room (see below).
 
 ### Bugs found and fixed along the way
 
@@ -28,10 +28,18 @@ were left alone.
   sat at x=1488, so Manage, Approve, Reject, Suspend and Reset password were all
   unreachable at 1440px, 1280px and 1024px. **195 passing tests, `tsc`, ESLint
   and the production build all went green with this broken**, because happy-dom
-  has no layout engine. Caught by a screenshot; width-capping two cells
-  brought Manage back on screen at 1440px. **Only partly fixed — see "Not
-  done" below:** re-measured on `314d0be`, the All/Active tabs still clip the
-  Actions column at 1440px and need horizontal scrolling at 1280px.
+  has no layout engine. Caught by a screenshot. A first fix (width-capping
+  two cells) was **not enough** — re-measured, the All tab was still 1175px in
+  a 994px container at 1280px, because active and suspended rows stack two
+  buttons. Fixed in `11d1f40`:
+  - the row's status actions (approve, reject, suspend, reactivate, reset
+    password) live in a per-row **⋯ menu**, so the Actions column is one
+    narrow width whatever the status. Manage stays a link; the detail page
+    and the overview keep their inline buttons, where there is room;
+  - the Actions column is **pinned** to the right edge of the table's scroll
+    area, so where the table still has to scroll (1024px) Manage and the
+    menu stay on screen;
+  - Name and Classes are capped tighter and "No chat activity" may wrap.
 - **`seed.py` could not produce a usable database for the Go API.** It never set
   `status`, so every seeded account fell to the `PENDING` server default and was
   refused at sign-in with a coded 403 — it only worked against the Python API,
@@ -93,15 +101,32 @@ endpoint, so taking them changed nothing in the database.
 
 ![Overview](https://github.com/Indonesia-AI-Institute/AI-Learning-Platform/blob/pr-assets/admin-overview-people/admin/01-overview.png?raw=true)
 
-**Users, All tab, 1440px** — the new Classes / Last active columns and Manage
-link; note the Actions column touching the right edge
+**Users table, after the fix (`11d1f40`)** — All tab at 1440, 1280 and 1024px.
+No horizontal scroll at 1440 or 1280; at 1024 the other columns scroll under
+the pinned Actions column
 
-![Users at 1440px](https://github.com/Indonesia-AI-Institute/AI-Learning-Platform/blob/pr-assets/admin-overview-people/admin/02-users-1440.png?raw=true)
+![Users at 1440px, fixed](https://github.com/Indonesia-AI-Institute/AI-Learning-Platform/blob/pr-assets/admin-overview-people/admin/08-after-all-1440.png?raw=true)
 
-**Users, All tab, 1280px** — the open layout problem: Manage is cut to "Ma" and
-the action buttons are outside the table's visible area
+![Users at 1280px, fixed](https://github.com/Indonesia-AI-Institute/AI-Learning-Platform/blob/pr-assets/admin-overview-people/admin/08-after-all-1280.png?raw=true)
 
-![Users at 1280px](https://github.com/Indonesia-AI-Institute/AI-Learning-Platform/blob/pr-assets/admin-overview-people/admin/03-users-1280.png?raw=true)
+![Users at 1024px, fixed](https://github.com/Indonesia-AI-Institute/AI-Learning-Platform/blob/pr-assets/admin-overview-people/admin/08-after-all-1024.png?raw=true)
+
+The row menu (an active account), and Suspend still asking first:
+
+![Row menu open](https://github.com/Indonesia-AI-Institute/AI-Learning-Platform/blob/pr-assets/admin-overview-people/admin/08-after-menu-open-1280.png?raw=true)
+
+![Suspend confirmation from the menu](https://github.com/Indonesia-AI-Institute/AI-Learning-Platform/blob/pr-assets/admin-overview-people/admin/08-after-suspend-confirm-1280.png?raw=true)
+
+<details><summary>Before the fix: All tab at 1440px and 1280px</summary>
+
+At 1440px the Actions column runs past the container's right edge; at 1280px
+Manage is cut to "Ma" and every action button is outside the visible area.
+
+![Users at 1440px, before](https://github.com/Indonesia-AI-Institute/AI-Learning-Platform/blob/pr-assets/admin-overview-people/admin/02-users-1440.png?raw=true)
+
+![Users at 1280px, before](https://github.com/Indonesia-AI-Institute/AI-Learning-Platform/blob/pr-assets/admin-overview-people/admin/03-users-1280.png?raw=true)
+
+</details>
 
 **User detail** — account, guarded role change, password and access, learning
 activity
@@ -129,6 +154,8 @@ named, button reads "Import 2 users"
 - [x] `cd src/backend-go && go vet ./...` → clean · `gofmt -l .` → no files
 - [x] `go test ./... -count=1` → **97 passed in 11 packages**, 0 failed
 - [x] `cd src/frontend && bun test` → **211 pass, 0 fail**, 427 `expect()` calls, 24 files
+      (on `11d1f40`: **219 pass, 0 fail**, 439 `expect()` calls — see the
+      layout fix below)
 - [x] `bunx tsc --noEmit` → no errors
 - [x] `bun run lint` → **0 errors**, 8 warnings (`main`'s baseline)
 - [x] Go API and frontend Docker images rebuilt from the branch
@@ -146,6 +173,30 @@ named, button reads "Import 2 users"
       the verdicts above; afterwards none of the CSV's rows exist in the database
 - [x] the only console error in the whole run is the browser's own log line for
       that expected 409
+
+**Users-table layout fix (`11d1f40`), verified 2026-12-04**
+
+- [x] 7 new integration tests for the row menu (items per status ×4, actions
+      kept out of the row, approve from the menu, suspend asks first), plus the
+      own-row "You" case. The 7 were **written first and failed** against the
+      old buttons, then pass
+- [x] `bun test` → **219 pass, 0 fail** · `tsc` → no errors · lint → 0 errors,
+      8 warnings (baseline) · frontend image rebuilt (production build) → healthy
+- [x] measured in Chrome on the rebuilt image, table width / container width,
+      and where the last control in the Actions column ends against the
+      container's right edge:
+
+      | tab     | 1440px                 | 1280px                | 1024px                      |
+      |---------|------------------------|-----------------------|-----------------------------|
+      | before  | All: 1175 / 1154 ✗     | All: 1175 / 994 ✗     | All: 1175 / 738 ✗           |
+      | All     | 1154 / 1154 ✓          | 994 / 994 ✓           | scrolls; controls end 975 < 992 ✓ |
+      | Active  | 1154 / 1154 ✓          | 994 / 994 ✓           | scrolls; controls end 975 < 992 ✓ |
+      | Waiting | 1154 / 1154 ✓          | 994 / 994 ✓           | scrolls; controls end 975 < 992 ✓ |
+
+- [x] menu driven in Chrome: an active row offers *Suspend, Reset password*, a
+      pending row *Approve, Reject*; Suspend opens the same confirmation as
+      before and Cancel sends **no request** (no non-GET request in the run);
+      no page errors
 
 **From development, before this re-verification**
 
@@ -178,10 +229,8 @@ Live API, against a real database:
 In a real browser (Playwright + Chrome, containers rebuilt):
 
 - [x] signed in as an admin and walked all three screens
-- [x] users table measured at 1440px — Manage visible (right edge x=1380);
-      on the All/Active tabs the stacked Suspend / Reset password buttons touch
-      the container's right edge and the "Actions" header is cut. **At 1280px
-      this fails** — see "Not done" below
+- [x] users table measured at 1440 / 1280 / 1024px — superseded by the
+      layout fix above, which found the first fix incomplete
 - [x] a 409 renders verbatim on screen **and** the Account card still shows the
       unchanged role, proving the write was refused rather than merely reported
 - [x] CSV wizard driven end to end with a 3-row file (2 valid, 1 clashing
@@ -193,15 +242,6 @@ In a real browser (Playwright + Chrome, containers rebuilt):
 - [x] no page errors in the console
 
 **Not done — call before merge**
-
-- [ ] **Users table at 1280px: Manage and every action button sit outside the
-      table's visible area** on the All/Active tabs (the first Manage link's
-      right edge is at x=1380 in a 1280px viewport; it renders as "Ma…"), so an
-      admin has to scroll the table sideways to approve, suspend or reset. The
-      Waiting-for-approval tab fits, because its rows carry one button pair.
-      The width-capping fix above was not enough; this needs a layout change
-      (e.g. fold the actions into a row menu, or drop a column below a
-      breakpoint) and a re-measure at 1440 / 1280.
 
 - [ ] Python `pytest` was run only inside the API container (no `uv` on the dev
       machine). Note `tests/unit/test_config.py::test_default_values_for_optional_settings`

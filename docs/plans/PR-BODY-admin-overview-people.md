@@ -28,8 +28,10 @@ were left alone.
   sat at x=1488, so Manage, Approve, Reject, Suspend and Reset password were all
   unreachable at 1440px, 1280px and 1024px. **195 passing tests, `tsc`, ESLint
   and the production build all went green with this broken**, because happy-dom
-  has no layout engine. Caught by a screenshot, fixed by width-capping two
-  cells.
+  has no layout engine. Caught by a screenshot; width-capping two cells
+  brought Manage back on screen at 1440px. **Only partly fixed — see "Not
+  done" below:** re-measured on `314d0be`, the All/Active tabs still clip the
+  Actions column at 1440px and need horizontal scrolling at 1280px.
 - **`seed.py` could not produce a usable database for the Go API.** It never set
   `status`, so every seeded account fell to the `PENDING` server default and was
   refused at sign-in with a coded 403 — it only worked against the Python API,
@@ -79,9 +81,75 @@ the cap, **lower the cap** (~150 rows ≈ 12s) rather than lengthening timeouts.
 Related: `users.id_number` has no unique index, so its duplicate check is
 advisory only; email is index-backed and safe.
 
+## Screenshots
+
+Taken on 2026-12-04 from the dev stack with the Go overlay, both images rebuilt
+from `314d0be`, Chrome headless via Playwright at 1440×900 (one at 1280×900).
+Signed in as a temporary admin created for the run and deleted afterwards. The
+role change was refused by the server and the CSV run used only the dry-run
+endpoint, so taking them changed nothing in the database.
+
+**Overview** — stat tiles and the pending registration
+
+![Overview](https://github.com/Indonesia-AI-Institute/AI-Learning-Platform/blob/pr-assets/admin-overview-people/admin/01-overview.png?raw=true)
+
+**Users, All tab, 1440px** — the new Classes / Last active columns and Manage
+link; note the Actions column touching the right edge
+
+![Users at 1440px](https://github.com/Indonesia-AI-Institute/AI-Learning-Platform/blob/pr-assets/admin-overview-people/admin/02-users-1440.png?raw=true)
+
+**Users, All tab, 1280px** — the open layout problem: Manage is cut to "Ma" and
+the action buttons are outside the table's visible area
+
+![Users at 1280px](https://github.com/Indonesia-AI-Institute/AI-Learning-Platform/blob/pr-assets/admin-overview-people/admin/03-users-1280.png?raw=true)
+
+**User detail** — account, guarded role change, password and access, learning
+activity
+
+![User detail](https://github.com/Indonesia-AI-Institute/AI-Learning-Platform/blob/pr-assets/admin-overview-people/admin/04-user-detail.png?raw=true)
+
+**Role change** — confirmation, then the server's 409 shown verbatim, with the
+select back on the account's real role ("Teacher")
+
+![Role change confirmation](https://github.com/Indonesia-AI-Institute/AI-Learning-Platform/blob/pr-assets/admin-overview-people/admin/05a-role-change-confirm.png?raw=true)
+
+![Role change refused](https://github.com/Indonesia-AI-Institute/AI-Learning-Platform/blob/pr-assets/admin-overview-people/admin/05-role-change-refused.png?raw=true)
+
+**CSV import** — step 1, then the dry-run preview: 2 ready, 1 clashing email
+named, button reads "Import 2 users"
+
+![CSV import, step 1](https://github.com/Indonesia-AI-Institute/AI-Learning-Platform/blob/pr-assets/admin-overview-people/admin/06-csv-step1.png?raw=true)
+
+![CSV import, preview](https://github.com/Indonesia-AI-Institute/AI-Learning-Platform/blob/pr-assets/admin-overview-people/admin/07-csv-preview.png?raw=true)
+
 ## Test plan
 
-**Automated — all green**
+**Re-verified on `314d0be` (2026-12-04), outputs read from the runs**
+
+- [x] `cd src/backend-go && go vet ./...` → clean · `gofmt -l .` → no files
+- [x] `go test ./... -count=1` → **97 passed in 11 packages**, 0 failed
+- [x] `cd src/frontend && bun test` → **211 pass, 0 fail**, 427 `expect()` calls, 24 files
+- [x] `bunx tsc --noEmit` → no errors
+- [x] `bun run lint` → **0 errors**, 8 warnings (`main`'s baseline)
+- [x] Go API and frontend Docker images rebuilt from the branch
+      (`docker compose -f docker-compose.yml -f docker-compose.go.yml up -d --build`,
+      which runs the frontend's production build) → both containers healthy
+- [x] `cd src/backend-go && make parity` → `TestGoAuth` pass, `TestParity`
+      pass: **156 steps identical, 17 deliberate differences checked** (required by
+      `backend-go/CLAUDE.md` Rule 1, since `6b558ad` changed the shared
+      `repository.ChangeStatus`; local only — CI has no Go integration job)
+- [x] in the browser: `PATCH /admin/users/{id}/role` for a teacher who owns 7
+      courses → **409** `{"detail":"This user still owns 7 courses. Reassign or
+      delete them before changing the role."}`; afterwards the database still
+      has that account as `TEACHER`
+- [x] in the browser: `POST /admin/users/import/validate` → 200, preview shows
+      the verdicts above; afterwards none of the CSV's rows exist in the database
+- [x] the only console error in the whole run is the browser's own log line for
+      that expected 409
+
+**From development, before this re-verification**
+
+Automated:
 
 - [x] `cd src/backend-go && go test ./... -count=1` → **97 pass**, 11 packages (was 73)
 - [x] `go vet ./...` → clean · `gofmt -l .` → clean · `go test -race` → clean
@@ -92,12 +160,8 @@ advisory only; email is index-backed and safe.
 - [x] Alembic `upgrade head → downgrade -1 → upgrade head` round-trips cleanly
 - [x] The new "select reverts on refusal" test was **mutation-checked**: it fails
       with the fix removed, passes with it
-- [x] `cd src/backend-go && make parity` → `TestGoAuth` pass, `TestParity`
-      pass: **156 steps identical, 17 deliberate differences checked**. Required
-      by `backend-go/CLAUDE.md` Rule 1, since `6b558ad` changed the shared
-      `repository.ChangeStatus`. Run locally only: CI has no Go integration job.
 
-**Live API, against a real database**
+Live API, against a real database:
 
 - [x] `class_count` / `class_names` / `last_active` return real values (one
       teacher 5 classes, one student 6 class names + a real timestamp; `null`
@@ -111,12 +175,13 @@ advisory only; email is index-backed and safe.
       - unknown role → **422**, pydantic-shaped
 - [x] full registration → `PENDING` (no token issued) → appears for approval
 
-**In a real browser (Playwright + Chrome, containers rebuilt)**
+In a real browser (Playwright + Chrome, containers rebuilt):
 
 - [x] signed in as an admin and walked all three screens
-- [x] users table measured at 1440 / 1280 / 1024px — Manage and the action
-      buttons visible at 1440 and 1280 after the fix (1024 falls back to the
-      container's horizontal scroll)
+- [x] users table measured at 1440px — Manage visible (right edge x=1380);
+      on the All/Active tabs the stacked Suspend / Reset password buttons touch
+      the container's right edge and the "Actions" header is cut. **At 1280px
+      this fails** — see "Not done" below
 - [x] a 409 renders verbatim on screen **and** the Account card still shows the
       unchanged role, proving the write was refused rather than merely reported
 - [x] CSV wizard driven end to end with a 3-row file (2 valid, 1 clashing
@@ -128,6 +193,15 @@ advisory only; email is index-backed and safe.
 - [x] no page errors in the console
 
 **Not done — call before merge**
+
+- [ ] **Users table at 1280px: Manage and every action button sit outside the
+      table's visible area** on the All/Active tabs (the first Manage link's
+      right edge is at x=1380 in a 1280px viewport; it renders as "Ma…"), so an
+      admin has to scroll the table sideways to approve, suspend or reset. The
+      Waiting-for-approval tab fits, because its rows carry one button pair.
+      The width-capping fix above was not enough; this needs a layout change
+      (e.g. fold the actions into a row menu, or drop a column below a
+      breakpoint) and a re-measure at 1440 / 1280.
 
 - [ ] Python `pytest` was run only inside the API container (no `uv` on the dev
       machine). Note `tests/unit/test_config.py::test_default_values_for_optional_settings`

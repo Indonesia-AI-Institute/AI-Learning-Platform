@@ -1,5 +1,11 @@
 import api from "@/lib/api";
-import { LoginRequest, RegisterRequest, TokenResponse } from "@/types/auth.types";
+import {
+  ChangePasswordRequest,
+  LoginRequest,
+  RegisterRequest,
+  TokenResponse,
+  User,
+} from "@/types/auth.types";
 
 export const authService = {
 
@@ -8,8 +14,14 @@ export const authService = {
     return response.data;
   },
 
-  register: async (data: RegisterRequest): Promise<TokenResponse> => {
-    const response = await api.post<TokenResponse>("/auth/register", data);
+  /** Requests an account. It stays pending, with no session, until an admin approves it. */
+  register: async (data: RegisterRequest): Promise<User> => {
+    const response = await api.post<User>("/auth/register", data);
+    return response.data;
+  },
+
+  changePassword: async (data: ChangePasswordRequest): Promise<User> => {
+    const response = await api.post<User>("/auth/change-password", data);
     return response.data;
   },
 

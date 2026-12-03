@@ -9,6 +9,7 @@ import { ChatMessage } from "@/components/chat/ChatMessage";
 import { StreamingMessage } from "@/components/chat/StreamingMessage";
 import { ChatInput } from "@/components/chat/ChatInput";
 import { Button } from "@/components/ui/button";
+import { Alert } from "@/components/ui/alert";
 import { ArrowLeft } from "lucide-react";
 
 export default function ChatRoomPage() {
@@ -131,12 +132,12 @@ export default function ChatRoomPage() {
 
   return (
     <div className="flex flex-col h-screen bg-background">
-      <div className="flex items-center gap-3 px-4 py-3 border-b bg-background shrink-0">
-        <Button variant="ghost" size="icon" onClick={() => router.back()}>
-          <ArrowLeft className="w-4 h-4" />
+      <div className="flex items-center gap-3 px-4 py-3 border-b bg-card shrink-0">
+        <Button variant="secondary" size="icon" onClick={() => router.back()} aria-label="Back">
+          <ArrowLeft />
         </Button>
         <div className="flex-1 min-w-0">
-          <p className="font-medium text-sm truncate">
+          <p className="type-section-title truncate">
             {session.title ?? "Untitled session"}
           </p>
           {resumeMutation.isPending && (
@@ -173,9 +174,7 @@ export default function ChatRoomPage() {
             <StreamingMessage content={streamingContent} />
           )}
 
-          {error && (
-            <p className="text-sm text-destructive text-center">{error}</p>
-          )}
+          {error && <Alert variant="error">{error}</Alert>}
 
           <div ref={bottomRef} />
         </div>

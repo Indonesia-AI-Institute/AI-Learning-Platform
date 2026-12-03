@@ -81,7 +81,7 @@ export default function CreateClassContent() {
           onClick={() => router.back()}
           className="text-muted-foreground -ml-2"
         >
-          <ArrowLeft className="w-4 h-4 mr-2" />
+          <ArrowLeft className="w-4 h-4" />
           Back
         </Button>
 

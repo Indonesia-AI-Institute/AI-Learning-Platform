@@ -55,7 +55,34 @@ describe("useAuth", () => {
     expect(result.current.loginError).toBeTruthy();
   });
 
-  it("register: on success, navigates to /dashboard", async () => {
+  it("login: an account that is not active goes to its status page, with no error to show", async () => {
+    server.use(
+      http.post(LOGIN_URL, () =>
+        HttpResponse.json(
+          { detail: { code: "account_pending", message: "Your account is waiting for admin approval." } },
+          { status: 403 }
+        )
+      )
+    );
+
+    const { result } = renderHook(() => useAuth(), { wrapper: withQueryClient() });
+
+    act(() => {
+      result.current.login({ email: "a@example.com", password: "password123" });
+    });
+
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/account-status?state=pending"));
+    expect(result.current.loginError).toBeNull();
+  });
+
+  it("register: on success, only requests the account (no navigation, no session)", async () => {
+    let sent: Record<string, unknown> | null = null;
+    server.use(
+      http.post(REGISTER_URL, async ({ request }) => {
+        sent = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json({ id: "u", status: "pending" }, { status: 201 });
+      })
+    );
     const { result } = renderHook(() => useAuth(), { wrapper: withQueryClient() });
 
     act(() => {
@@ -64,12 +91,14 @@ describe("useAuth", () => {
         email: "new@example.com",
         password: "password123",
         role: "student",
+        id_number: "2024-1132",
       });
     });
 
     await waitFor(() => expect(result.current.isRegisterLoading).toBe(false));
 
-    expect(push).toHaveBeenCalledWith("/dashboard");
+    expect(sent).toMatchObject({ id_number: "2024-1132", role: "student" });
+    expect(push).not.toHaveBeenCalled();
     expect(result.current.registerError).toBeNull();
   });
 
@@ -88,6 +117,7 @@ describe("useAuth", () => {
         email: "dupe@example.com",
         password: "password123",
         role: "student",
+        id_number: "2024-1132",
       });
     });
 

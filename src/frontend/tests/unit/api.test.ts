@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach, beforeAll } from "bun:test";
+import { describe, it, expect, afterEach, beforeAll, beforeEach } from "bun:test";
 import api, { __resetRedirectGuardForTests } from "@/lib/api";
 
 // axios doesn't expose its registered interceptors publicly; this is the
@@ -122,5 +122,66 @@ describe("api 401 redirect guard", () => {
     await expect(reject({ response: { status: 500 } })).rejects.toMatchObject({
       response: { status: 500 },
     });
+  });
+});
+
+describe("api account-status redirect", () => {
+  // Each test starts with the guard open; it is shared module state (see
+  // the 401 block above).
+  beforeEach(() => {
+    __resetRedirectGuardForTests();
+  });
+
+  afterEach(() => {
+    window.location = originalLocation;
+  });
+
+  function reject(error: unknown) {
+    const handler = (api.interceptors.response as unknown as AxiosInterceptorManagerInternal).handlers[0];
+    return handler.rejected(error);
+  }
+
+  // axios.isAxiosError() only checks this flag, so a plain object will do.
+  function coded(code: string, url = "/courses/") {
+    return {
+      isAxiosError: true,
+      config: { url },
+      response: { status: 403, data: { detail: { code, message: "m" } } },
+    };
+  }
+
+  it("sends a suspended session to its status page", async () => {
+    setLocation("/courses");
+    await expect(reject(coded("account_suspended"))).rejects.toBeDefined();
+    expect(window.location.href).toBe("/account-status?state=suspended");
+  });
+
+  it("sends a session that must change its password to /set-password", async () => {
+    setLocation("/dashboard");
+    await expect(reject(coded("password_change_required"))).rejects.toBeDefined();
+    expect(window.location.href).toBe("/set-password");
+  });
+
+  it("leaves a refused sign-in to the login form", async () => {
+    setLocation("/login");
+    window.location.href = "unchanged";
+    await expect(reject(coded("account_pending", "/auth/login"))).rejects.toBeDefined();
+    expect(window.location.href).toBe("unchanged");
+  });
+
+  it("does not redirect to the page it is already on", async () => {
+    setLocation("/set-password");
+    window.location.href = "unchanged";
+    await expect(reject(coded("password_change_required", "/courses/"))).rejects.toBeDefined();
+    expect(window.location.href).toBe("unchanged");
+  });
+
+  it("does not redirect on a 403 without an account code", async () => {
+    setLocation("/admin/users");
+    window.location.href = "unchanged";
+    await expect(
+      reject({ isAxiosError: true, config: { url: "/admin/users" }, response: { status: 403, data: { detail: "Requires admin role" } } })
+    ).rejects.toBeDefined();
+    expect(window.location.href).toBe("unchanged");
   });
 });

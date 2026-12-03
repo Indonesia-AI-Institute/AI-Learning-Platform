@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, mock } from "bun:test";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { server } from "../mocks/server";
@@ -16,151 +16,153 @@ const { RegisterForm } = await import("@/components/auth/RegisterForm");
 
 const REGISTER_URL = "http://localhost:8000/api/v1/auth/register";
 
-function renderRegisterForm() {
+function renderRegisterForm(props: Parameters<typeof RegisterForm>[0] = {}) {
   const Wrapper = withQueryClient();
   return render(
     <Wrapper>
-      <RegisterForm />
+      <RegisterForm {...props} />
     </Wrapper>
   );
 }
 
-describe("RegisterForm", () => {
+async function fill(user: ReturnType<typeof userEvent.setup>, overrides: Partial<Record<string, string>> = {}) {
+  const v = {
+    name: "Putu Ayu",
+    email: "putu@example.com",
+    id: "2024-1132",
+    password: "password123",
+    confirm: "password123",
+    ...overrides,
+  };
+  await user.type(screen.getByLabelText(/full name/i), v.name);
+  await user.type(screen.getByLabelText(/^email/i), v.email);
+  await user.type(screen.getByLabelText(/(student|teacher) id/i), v.id);
+  await user.type(screen.getByLabelText(/^password/i), v.password);
+  await user.type(screen.getByLabelText(/confirm password/i), v.confirm);
+}
+
+describe("RegisterForm (request an account)", () => {
   beforeEach(() => {
     push.mockClear();
     refresh.mockClear();
   });
 
-  it("renders all fields including the role selector, defaulting to student", () => {
+  it("renders every field, defaulting to a student request", () => {
     renderRegisterForm();
+    expect(screen.getByRole("heading", { name: "Request an account" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Student" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByLabelText(/full name/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/email/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/password/i)).toBeInTheDocument();
-    expect(screen.getByRole("combobox")).toHaveTextContent("Student");
+    expect(screen.getByLabelText(/^email/i)).toBeInTheDocument();
+    expect(screen.getByLabelText("Student ID")).toBeInTheDocument();
+    expect(screen.getByLabelText(/^password/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/confirm password/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Send student request" })).toBeInTheDocument();
   });
 
-  it("submits valid data and redirects to /dashboard on success", async () => {
+  it("switches the ID label and button to the teacher wording", async () => {
     const user = userEvent.setup();
     renderRegisterForm();
-
-    await user.type(screen.getByLabelText(/full name/i), "New Student");
-    await user.type(screen.getByLabelText(/email/i), "new.student@example.com");
-    await user.type(screen.getByLabelText(/password/i), "password123");
-    await user.click(screen.getByRole("button", { name: /create account/i }));
-
-    await waitFor(() => expect(push).toHaveBeenCalledWith("/dashboard"));
-    expect(refresh).toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Teacher" }));
+    expect(screen.getByLabelText("Teacher ID")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Send teacher request" })).toBeInTheDocument();
   });
 
-  it("lets a visitor register as a teacher via the role dropdown", async () => {
-    let capturedBody: { role?: string } | null = null;
+  it("sends the request with the ID and role (not the confirmation), then shows what happens next", async () => {
+    let sent: Record<string, unknown> | null = null;
     server.use(
       http.post(REGISTER_URL, async ({ request }) => {
-        capturedBody = await request.json();
-        return HttpResponse.json(
-          { access_token: "x", token_type: "bearer" },
-          { status: 201 }
-        );
+        sent = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json({ id: "u", status: "pending" }, { status: 201 });
       })
     );
-
     const user = userEvent.setup();
-    renderRegisterForm();
+    renderRegisterForm({ defaultRole: "teacher" });
 
-    await user.type(screen.getByLabelText(/full name/i), "New Teacher");
-    await user.type(screen.getByLabelText(/email/i), "new.teacher@example.com");
-    await user.type(screen.getByLabelText(/password/i), "password123");
+    await fill(user);
+    await user.click(screen.getByRole("button", { name: "Send teacher request" }));
 
-    await user.click(screen.getByRole("combobox"));
-    // Radix renders the item text twice (a hidden measurement copy plus
-    // the real, clickable option) — role="option" disambiguates to the
-    // real one.
-    await user.click(await screen.findByRole("option", { name: "Teacher" }));
-
-    await user.click(screen.getByRole("button", { name: /create account/i }));
-
-    await waitFor(() => expect(push).toHaveBeenCalledWith("/dashboard"));
-    // Documents existing, deliberately-unrestricted behavior: any visitor
-    // can self-register as a teacher — see CLAUDE.md's known gaps.
-    expect(capturedBody?.role).toBe("teacher");
-  });
-
-  it("blocks submission when the full name is too short", async () => {
-    const user = userEvent.setup();
-    renderRegisterForm();
-
-    await user.type(screen.getByLabelText(/full name/i), "A");
-    await user.type(screen.getByLabelText(/email/i), "valid@example.com");
-    await user.type(screen.getByLabelText(/password/i), "password123");
-    await user.click(screen.getByRole("button", { name: /create account/i }));
-
-    await new Promise((r) => setTimeout(r, 300));
+    expect(await screen.findByRole("heading", { name: "Request sent" })).toBeInTheDocument();
+    expect(sent).toEqual({
+      role: "teacher",
+      full_name: "Putu Ayu",
+      email: "putu@example.com",
+      id_number: "2024-1132",
+      password: "password123",
+    });
+    expect(screen.getByText("Waiting for admin approval")).toBeInTheDocument();
+    // No session starts, so nothing navigates.
     expect(push).not.toHaveBeenCalled();
   });
 
-  it("blocks submission when the password is too short", async () => {
+  it("blocks a request whose passwords differ, without calling the API", async () => {
+    let called = false;
+    server.use(
+      http.post(REGISTER_URL, () => {
+        called = true;
+        return HttpResponse.json({}, { status: 201 });
+      })
+    );
     const user = userEvent.setup();
     renderRegisterForm();
 
-    await user.type(screen.getByLabelText(/full name/i), "Valid Name");
-    await user.type(screen.getByLabelText(/email/i), "valid@example.com");
-    await user.type(screen.getByLabelText(/password/i), "short");
-    await user.click(screen.getByRole("button", { name: /create account/i }));
+    await fill(user, { confirm: "different123" });
+    await user.click(screen.getByRole("button", { name: "Send student request" }));
 
     await new Promise((r) => setTimeout(r, 300));
-    expect(push).not.toHaveBeenCalled();
+    expect(called).toBe(false);
+    expect(screen.queryByRole("heading", { name: "Request sent" })).not.toBeInTheDocument();
   });
 
-  it("blocks submission for an invalid email", async () => {
+  it("blocks a request without the school ID", async () => {
+    let called = false;
+    server.use(
+      http.post(REGISTER_URL, () => {
+        called = true;
+        return HttpResponse.json({}, { status: 201 });
+      })
+    );
     const user = userEvent.setup();
     renderRegisterForm();
 
-    await user.type(screen.getByLabelText(/full name/i), "Valid Name");
-    await user.type(screen.getByLabelText(/email/i), "not-an-email");
-    await user.type(screen.getByLabelText(/password/i), "password123");
-    await user.click(screen.getByRole("button", { name: /create account/i }));
+    await user.type(screen.getByLabelText(/full name/i), "Putu Ayu");
+    await user.type(screen.getByLabelText(/^email/i), "putu@example.com");
+    await user.type(screen.getByLabelText(/^password/i), "password123");
+    await user.type(screen.getByLabelText(/confirm password/i), "password123");
+    await user.click(screen.getByRole("button", { name: "Send student request" }));
 
     await new Promise((r) => setTimeout(r, 300));
-    expect(push).not.toHaveBeenCalled();
+    expect(called).toBe(false);
   });
 
-  it("shows the backend's error detail when registration fails (e.g. duplicate email)", async () => {
+  it("shows the backend's error, e.g. a duplicate email", async () => {
     server.use(
       http.post(REGISTER_URL, () =>
         HttpResponse.json({ detail: "Email already registered" }, { status: 400 })
       )
     );
-
     const user = userEvent.setup();
     renderRegisterForm();
 
-    await user.type(screen.getByLabelText(/full name/i), "Existing User");
-    await user.type(screen.getByLabelText(/email/i), "existing@example.com");
-    await user.type(screen.getByLabelText(/password/i), "password123");
-    await user.click(screen.getByRole("button", { name: /create account/i }));
+    await fill(user);
+    await user.click(screen.getByRole("button", { name: "Send student request" }));
 
     expect(await screen.findByText("Email already registered")).toBeInTheDocument();
-    expect(push).not.toHaveBeenCalled();
   });
 
-  it("disables the submit button while the request is in flight", async () => {
-    server.use(
-      http.post(REGISTER_URL, async () => {
-        await new Promise((r) => setTimeout(r, 100));
-        return HttpResponse.json({ access_token: "x", token_type: "bearer" }, { status: 201 });
-      })
-    );
-
+  it("starts a fresh request from the sent state, and goes back to sign in", async () => {
+    const onClose = mock<() => void>();
     const user = userEvent.setup();
-    renderRegisterForm();
+    renderRegisterForm({ onClose });
 
-    await user.type(screen.getByLabelText(/full name/i), "Valid Name");
-    await user.type(screen.getByLabelText(/email/i), "valid@example.com");
-    await user.type(screen.getByLabelText(/password/i), "password123");
-    await user.click(screen.getByRole("button", { name: /create account/i }));
+    await fill(user);
+    await user.click(screen.getByRole("button", { name: "Send student request" }));
+    await screen.findByRole("heading", { name: "Request sent" });
 
-    expect(screen.getByRole("button", { name: /creating account/i })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Back to sign in" }));
+    expect(onClose).toHaveBeenCalled();
 
-    await waitFor(() => expect(push).toHaveBeenCalled());
+    await user.click(screen.getByRole("button", { name: "Submit another request" }));
+    expect(screen.getByRole("heading", { name: "Request an account" })).toBeInTheDocument();
+    expect(screen.getByLabelText(/full name/i)).toHaveValue("");
   });
 });

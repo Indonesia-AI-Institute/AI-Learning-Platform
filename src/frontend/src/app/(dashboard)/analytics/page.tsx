@@ -10,6 +10,8 @@ import { taskService } from "@/services/task.service";
 import { analyticsService, PromptClassificationRow } from "@/services/analytics.service";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { chartTheme } from "@/lib/chart-theme";
+import { Alert } from "@/components/ui/alert";
 import { BarChart2, ChevronRight, Search, Eye } from "lucide-react";
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
@@ -75,11 +77,11 @@ function ClassificationTable({
         </p>
         <ResponsiveContainer width="100%" height={180}>
           <BarChart data={chartData}>
-            <CartesianGrid strokeDasharray="3 3" vertical={false} />
-            <XAxis dataKey="name" tick={{ fontSize: 11 }} />
-            <YAxis tickFormatter={(v) => `${v}%`} tick={{ fontSize: 11 }} />
-            <Tooltip formatter={(value) => `${value}%`} />
-            <Bar dataKey="avg" fill="#6366f1" radius={[4, 4, 0, 0]} name="Avg %" />
+            <CartesianGrid stroke={chartTheme.grid} vertical={false} />
+            <XAxis dataKey="name" tick={chartTheme.tick} axisLine={chartTheme.axisLine} tickLine={false} />
+            <YAxis tickFormatter={(v) => `${v}%`} tick={chartTheme.tick} axisLine={false} tickLine={false} />
+            <Tooltip formatter={(value) => `${value}%`} {...chartTheme.tooltip} />
+            <Bar dataKey="avg" fill={chartTheme.series} radius={[4, 4, 0, 0]} name="Avg %" />
           </BarChart>
         </ResponsiveContainer>
       </div>
@@ -249,11 +251,9 @@ export default function TeacherAnalyticsPage() {
 
         {/* Task filter note */}
         {filterLevel === "task" && !selectedClassId && (
-          <div className="rounded-lg border border-yellow-200 bg-yellow-50 p-3">
-            <p className="text-sm text-yellow-800">
-              Select a class first from the <strong>By Class</strong> tab, then switch back to By Task to filter tasks.
-            </p>
-          </div>
+          <Alert variant="warning">
+            Select a class first from the <strong>By Class</strong> tab, then switch back to By Task to filter tasks.
+          </Alert>
         )}
 
         <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">

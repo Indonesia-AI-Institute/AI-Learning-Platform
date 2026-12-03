@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { managesCourses } from "@/lib/roles";
 import { taskService } from "@/services/task.service";
 import { enrollmentService } from "@/services/enrollment.service";
 import { classService } from "@/services/class.service";
@@ -21,7 +22,7 @@ interface TaskWithClass extends Task {
 export default function TasksPage() {
   const router = useRouter();
   const { user } = useCurrentUser();
-  const isTeacher = user?.role === "teacher";
+  const isTeacher = managesCourses(user);
 
   const [search, setSearch] = useState("");
   const [filterClass, setFilterClass] = useState<string>("all");

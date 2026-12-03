@@ -1,7 +1,6 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { MessageSquare, Zap, Clock, TrendingUp } from "lucide-react";
 import { StatCard } from "@/components/dashboard/StatCard";
 import { analyticsService } from "@/services/analytics.service";
 
@@ -24,7 +23,7 @@ export function StudentDashboard({ fullName }: { fullName: string }) {
 
       {/* Welcome */}
       <div>
-        <h2 className="text-2xl font-semibold">Welcome back, {fullName} 👋</h2>
+        <h2 className="text-2xl font-semibold">Welcome back, {fullName}</h2>
         <p className="text-muted-foreground mt-1">
           Track your AI learning progress below.
         </p>
@@ -36,25 +35,21 @@ export function StudentDashboard({ fullName }: { fullName: string }) {
           title="Total Sessions"
           value={isLoading ? "—" : (analytics?.total_sessions ?? 0)}
           description="Chat sessions completed"
-          icon={MessageSquare}
         />
         <StatCard
           title="Total Prompts"
           value={isLoading ? "—" : (analytics?.total_prompts ?? 0)}
           description="Messages sent to AI"
-          icon={TrendingUp}
         />
         <StatCard
           title="Tokens Used"
           value={isLoading ? "—" : (analytics?.total_tokens ?? 0).toLocaleString()}
           description="Total LLM tokens consumed"
-          icon={Zap}
         />
         <StatCard
           title="Learning Time"
           value={isLoading ? "—" : formatDuration(analytics?.total_duration_seconds ?? 0)}
           description="Total active chat duration"
-          icon={Clock}
         />
       </div>
 

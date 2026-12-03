@@ -5,16 +5,18 @@ import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { managesCourses } from "@/lib/roles";
 import { classService } from "@/services/class.service";
 import { enrollmentService } from "@/services/enrollment.service";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Users, Plus, ArrowRight, Search } from "lucide-react";
 
 export default function ClassesPage() {
   const router = useRouter();
   const { user } = useCurrentUser();
-  const isTeacher = user?.role === "teacher";
+  const isTeacher = managesCourses(user);
 
   const [search, setSearch] = useState("");
   const [filterStatus, setFilterStatus] = useState<"all" | "active" | "inactive">("all");
@@ -71,7 +73,7 @@ export default function ClassesPage() {
           </div>
           {isTeacher && (
             <Button onClick={() => router.push("/classes/create")} size="sm">
-              <Plus className="w-4 h-4 mr-2" />
+              <Plus className="w-4 h-4" />
               New class
             </Button>
           )}
@@ -137,11 +139,9 @@ export default function ClassesPage() {
                       </p>
                     )}
                   </div>
-                  <span className={`text-xs px-2 py-0.5 rounded-full shrink-0 ${
-                    cls.is_active ? "bg-green-100 text-green-700" : "bg-gray-100 text-gray-500"
-                  }`}>
-                    {cls.is_active ? "Active" : "Inactive"}
-                  </span>
+                  <Badge variant={cls.is_active ? "success" : "neutral"} dot={cls.is_active}>
+                  {cls.is_active ? "Active" : "Inactive"}
+                </Badge>
                 </div>
                 {cls.description && (
                   <p className="text-sm text-muted-foreground line-clamp-2">

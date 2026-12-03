@@ -5,15 +5,17 @@ import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { managesCourses } from "@/lib/roles";
 import { courseService } from "@/services/course.service";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { BookOpen, Plus, Search, User } from "lucide-react";
 
 export default function CoursesPage() {
   const router = useRouter();
   const { user } = useCurrentUser();
-  const isTeacher = user?.role === "teacher";
+  const isTeacher = managesCourses(user);
 
   const [search, setSearch] = useState("");
   const [filterStatus, setFilterStatus] = useState<"all" | "active" | "inactive">("all");
@@ -50,7 +52,7 @@ export default function CoursesPage() {
           </div>
           {isTeacher && (
             <Button onClick={() => router.push("/courses/create")} size="sm">
-              <Plus className="w-4 h-4 mr-2" />New course
+              <Plus className="w-4 h-4" />New course
             </Button>
           )}
         </div>
@@ -100,11 +102,9 @@ export default function CoursesPage() {
               >
                 <div className="flex items-start justify-between gap-2">
                   <p className="font-medium">{course.title}</p>
-                  <span className={`text-xs px-2 py-0.5 rounded-full shrink-0 ${
-                    course.is_active ? "bg-green-100 text-green-700" : "bg-gray-100 text-gray-500"
-                  }`}>
-                    {course.is_active ? "Active" : "Inactive"}
-                  </span>
+                  <Badge variant={course.is_active ? "success" : "neutral"} dot={course.is_active}>
+                  {course.is_active ? "Active" : "Inactive"}
+                </Badge>
                 </div>
                 {course.description && (
                   <p className="text-sm text-muted-foreground line-clamp-2">{course.description}</p>

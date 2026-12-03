@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 
-const PUBLIC_PATHS = ["/login", "/register"];
+// /account-status is reached without a session (sign-in refused it), and
+// /setup before any admin exists to sign in as.
+const PUBLIC_PATHS = ["/login", "/register", "/account-status", "/setup"];
 
 // Presence-only check: redirects requests with no session cookie at all
 // before the page ever renders, closing the gap where an unauthenticated

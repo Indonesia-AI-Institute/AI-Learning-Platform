@@ -226,11 +226,17 @@ explicitly left as-is:
 
 - **No rate limiting anywhere** (login, register, chat/generate endpoints).
   Needs a library choice (`slowapi` + limits) and real limit values.
-- **Registration lets the caller pick `role: teacher` directly** — no
-  invite/approval flow exists yet. Any registered "teacher" account can
-  create courses and see their own students' analytics (correctly scoped
-  per Critical Rule #2), but there's currently no gate on *becoming* a
-  teacher in the first place.
+- **Account approval is implemented in the Go backend only**
+  (`src/backend-go`). This project owns the schema for it — migration
+  `0b4656e6c1bd` adds the `ADMIN` role, `users.status`
+  (PENDING/ACTIVE/REJECTED/SUSPENDED; existing rows were backfilled
+  ACTIVE, new rows default to PENDING), `id_number` and
+  `must_change_password`, all declared on `models/user.py` — but nothing
+  here reads them: a pending, rejected or suspended account can still
+  sign in through this API, and there is no setup or admin route.
+  `RegisterRequest.role` is pinned to student/teacher (`RegistrationRole`)
+  so nobody registers as admin here. Don't put this API in front of the
+  web app until approval is ported (or the Python API is retired).
 
 ## Conventions
 

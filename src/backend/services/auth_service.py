@@ -7,7 +7,7 @@ from backend.auth.security import (
     hash_password,
     verify_password,
 )
-from backend.models.user import User
+from backend.models.user import User, UserRole
 from backend.repositories.token_blacklist_repository import TokenBlacklistRepository
 from backend.repositories.user_repository import UserRepository
 from backend.schemas.auth.login_request import LoginRequest
@@ -40,7 +40,7 @@ class AuthService:
             full_name=data.full_name,
             email=data.email,
             hashed_password=hashed_pwd,
-            role=data.role,
+            role=UserRole(data.role.value),
         )
 
         user = await self.user_repo.create(user)

@@ -24,9 +24,14 @@ or `src/frontend/` — this file intentionally doesn't repeat their content.
 
 ```
 src/backend/    FastAPI + SQLAlchemy + PostgreSQL — see its own CLAUDE.md
+src/backend-go/ Go port of the same API (same routes, same database), not
+                in CI yet; it alone implements the admin role and account
+                approval, so the web app needs it — see its own CLAUDE.md
 src/frontend/   Next.js 16 + React 19 — see its own CLAUDE.md
 docker-compose.yml        dev: builds both images locally, bundles a local db
 docker-compose.prod.yml   prod: pulls prebuilt GHCR images, no bundled db
+docker-compose.go.yml     dev overlay, opt-in: adds the Go API (src/backend-go)
+                          on :8001 and points the frontend at it
 .env.be.example            backend runtime config (copy to .env.be)
 .env.fe.example            frontend runtime config (copy to .env.fe)
 .github/workflows/
@@ -198,12 +203,14 @@ don't "fix" them without a product decision:
   automated CD is wanted again, it needs a real decision on target host(s)
   and secrets, not just restoring the old workflow — the old script/SSH
   action are gone, not just disabled.
-- **Teacher self-registration has no invite/approval gate.** `RegisterForm`
-  on the frontend lets any visitor pick `role: teacher`, and the backend
-  accepts it at face value (correctly ownership-scoped once created — see
-  the backend `CLAUDE.md` Critical Rule 2 — but nothing gates *becoming*
-  one). Documented identically on both sides since it's really one
-  product decision, not two bugs.
+- **Account approval is enforced by the Go API only.** Every registration
+  is a request an admin approves (Go backend + frontend; the admin role,
+  account status and forced password change are in the shared schema via
+  Alembic revision `0b4656e6c1bd`). The Python API was deliberately left
+  without it — it accepts the schema but lets a pending account sign in —
+  so the web app must run against the Go API. Porting approval to Python,
+  or retiring the Python API, is the open decision. (Previously: teacher
+  self-registration had no gate at all.)
 - **No rate limiting anywhere** (login, register, chat streaming). Needs a
   library choice and real limit values, not a quick patch.
 

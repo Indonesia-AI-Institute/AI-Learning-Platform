@@ -7,126 +7,231 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/*
+ * AI Learning design system: warm neutrals, one plum accent, compact sizes.
+ * Values come from the "Foundations" reference. Light only: the reference
+ * defines no dark palette and nothing in the app turns dark mode on, so the
+ * `dark:` classes left in a few components stay inert.
+ */
+:root {
+  /* Neutrals */
+  --background: #FAF8FA;        /* Ground: page background */
+  --foreground: #141413;        /* Ink: headings and primary text */
+  --card: #FFFFFF;              /* Surface: cards, tables, inputs, modals */
+  --card-foreground: #141413;
+  --popover: #FFFFFF;
+  --popover-foreground: #141413;
+  --muted: #F3F0F3;             /* Sidebar and subtle fills */
+  --muted-foreground: #6B666B;  /* Labels, hints, secondary text */
+  --secondary: #F3F0F3;
+  --secondary-foreground: #141413;
+  --border: #E9E4E9;            /* Line: card borders and row dividers */
+  --input: #D9D3D9;             /* Inputs, selects, secondary buttons */
+  --ink-body: #3A353A;          /* Table cells and long text */
+  --ink-subtle: #55505A;        /* Dialog body, neutral chip text */
+  --nav: #5F5A5F;               /* Default nav and tab text */
+
+  /* Accent: the only brand color */
+  --primary: #782474;
+  --primary-foreground: #FFFFFF;
+  --primary-hover: #5A1B57;     /* Accent deep: hover and pressed */
+  --primary-disabled: #D8C4D6;
+  --accent: #F3E6F2;            /* Accent tint: soft buttons, highlights */
+  --accent-foreground: #5A1B57; /* Accent deep: text on tint */
+  --accent-strong: #EBDDEA;     /* Active nav, current tab, soft hover */
+  --ring: #782474;
+
+  /* Disabled secondary controls */
+  --disabled: #F0EDF0;
+  --disabled-foreground: #A39EA3;
+
+  /* Status: soft background, darker text of the same hue, a dot for chips */
+  --success: #4A5A30;
+  --success-soft: #E6ECDA;
+  --success-dot: #788C5D;
+  --warning: #6B4A00;
+  --warning-soft: #F6E7BF;
+  --warning-dot: #B98311;
+  --destructive: #8A2A1F;
+  --destructive-foreground: #FFFFFF;
+  --destructive-soft: #FBE3E0;
+  --destructive-dot: #B5392B;   /* Also the invalid-input border */
+  --neutral-soft: #F0EDF0;
+
+  /* Code surface for tutor chat */
+  --code: #24182A;
+  --code-header: #3A2B42;
+  --code-foreground: #F3EEF3;
+  --code-label: #CDBFD1;
+  --code-border: #6B5A73;
+
+  --overlay: rgba(36, 24, 42, 0.55);
+
+  /* Showcase panel beside sign-in and setup: the code surface's plum with
+     its own inks, and the pink used to highlight a word in it */
+  --showcase: #24182A;
+  --showcase-raised: #36283C;
+  --showcase-foreground: #FAF8FA;
+  --showcase-body: #D6CCD8;
+  --showcase-muted: #B9AEBB;
+  --highlight: #BD2C8E;
+
+  /* Segmented control track, and the dot of a step not reached yet */
+  --segment: #F0EBF0;
+  --todo-dot: #CDC4CD;
+
+  /* Single-series charts use the accent. No categorical chart palette is
+     defined yet; add and validate one before any chart needs several hues. */
+  --chart-1: #782474;
+
+  --radius: 10px;
+
+  --sidebar: #F3F0F3;
+  --sidebar-foreground: #5F5A5F;
+  --sidebar-primary: #782474;
+  --sidebar-primary-foreground: #FFFFFF;
+  --sidebar-accent: #EBDDEA;
+  --sidebar-accent-foreground: #5A1B57;
+  --sidebar-border: #E6DFE6;
+  --sidebar-ring: #782474;
+}
+
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-sans);
-  --font-mono: var(--font-geist-mono);
-  --color-sidebar-ring: var(--sidebar-ring);
-  --color-sidebar-border: var(--sidebar-border);
-  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
-  --color-sidebar-accent: var(--sidebar-accent);
-  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
-  --color-sidebar-primary: var(--sidebar-primary);
-  --color-sidebar-foreground: var(--sidebar-foreground);
-  --color-sidebar: var(--sidebar);
-  --color-chart-5: var(--chart-5);
-  --color-chart-4: var(--chart-4);
-  --color-chart-3: var(--chart-3);
-  --color-chart-2: var(--chart-2);
-  --color-chart-1: var(--chart-1);
-  --color-ring: var(--ring);
-  --color-input: var(--input);
-  --color-border: var(--border);
-  --color-destructive: var(--destructive);
-  --color-accent-foreground: var(--accent-foreground);
-  --color-accent: var(--accent);
-  --color-muted-foreground: var(--muted-foreground);
-  --color-muted: var(--muted);
-  --color-secondary-foreground: var(--secondary-foreground);
-  --color-secondary: var(--secondary);
-  --color-primary-foreground: var(--primary-foreground);
-  --color-primary: var(--primary);
-  --color-popover-foreground: var(--popover-foreground);
-  --color-popover: var(--popover);
-  --color-card-foreground: var(--card-foreground);
   --color-card: var(--card);
-  --radius-sm: calc(var(--radius) * 0.6);
-  --radius-md: calc(var(--radius) * 0.8);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) * 1.4);
-  --radius-2xl: calc(var(--radius) * 1.8);
-  --radius-3xl: calc(var(--radius) * 2.2);
-  --radius-4xl: calc(var(--radius) * 2.6);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ink-body: var(--ink-body);
+  --color-ink-subtle: var(--ink-subtle);
+  --color-nav: var(--nav);
+
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-disabled: var(--primary-disabled);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent-strong: var(--accent-strong);
+  --color-ring: var(--ring);
+
+  --color-disabled: var(--disabled);
+  --color-disabled-foreground: var(--disabled-foreground);
+
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-success-dot: var(--success-dot);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-warning-dot: var(--warning-dot);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-destructive-soft: var(--destructive-soft);
+  --color-destructive-dot: var(--destructive-dot);
+  --color-neutral-soft: var(--neutral-soft);
+
+  --color-code: var(--code);
+  --color-code-header: var(--code-header);
+  --color-code-foreground: var(--code-foreground);
+  --color-code-label: var(--code-label);
+  --color-code-border: var(--code-border);
+
+  --color-overlay: var(--overlay);
+  --color-showcase: var(--showcase);
+  --color-showcase-raised: var(--showcase-raised);
+  --color-showcase-foreground: var(--showcase-foreground);
+  --color-showcase-body: var(--showcase-body);
+  --color-showcase-muted: var(--showcase-muted);
+  --color-highlight: var(--highlight);
+  --color-segment: var(--segment);
+  --color-todo-dot: var(--todo-dot);
+  --color-chart-1: var(--chart-1);
+
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+
+  /* Three families; the variables are set by next/font in app/layout.tsx */
+  --font-sans: var(--font-figtree), "Segoe UI", system-ui, sans-serif;
+  --font-display: var(--font-bricolage), "Segoe UI", system-ui, sans-serif;
+  --font-mono: var(--font-plex-mono), ui-monospace, monospace;
+
+  /* Body is 13px so dense tables and chat both fit */
+  --text-2xs: 0.6875rem;
+  --text-2xs--line-height: 1.4;
+  --text-xs: 0.75rem;
+  --text-xs--line-height: 1.4;
+  --text-sm: 0.8125rem;
+  --text-sm--line-height: 1.5;
+
+  /* 4 code, 6 tags, 8 controls, 10 cards, 12 modals, 16 chat bubbles */
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 12px;
+  --radius-2xl: 16px;
+
+  /* Cards are flat with a 1px line; modals use this one soft shadow */
+  --shadow-modal: 0 20px 60px rgba(36, 24, 42, 0.25);
 }
 
-:root {
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
-  --chart-1: oklch(0.809 0.105 251.813);
-  --chart-2: oklch(0.623 0.214 259.815);
-  --chart-3: oklch(0.546 0.245 262.881);
-  --chart-4: oklch(0.488 0.243 264.376);
-  --chart-5: oklch(0.424 0.199 265.638);
-  --radius: 0.625rem;
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
+/* Type roles from the Foundations reference */
+@utility type-page-title {
+  @apply font-display text-[22px] leading-[1.15] font-bold tracking-[-0.02em] text-primary;
 }
 
-.dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
-  --chart-1: oklch(0.809 0.105 251.813);
-  --chart-2: oklch(0.623 0.214 259.815);
-  --chart-3: oklch(0.546 0.245 262.881);
-  --chart-4: oklch(0.488 0.243 264.376);
-  --chart-5: oklch(0.424 0.199 265.638);
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
+@utility type-section-title {
+  @apply font-display text-base leading-snug font-semibold tracking-[-0.01em] text-foreground;
+}
+
+@utility type-label {
+  @apply font-mono text-2xs tracking-[0.04em] text-muted-foreground uppercase;
+}
+
+@utility type-stat {
+  @apply font-display text-[26px] leading-[1.1] font-bold tracking-[-0.02em] text-foreground;
 }
 
 @layer base {
   * {
-    @apply border-border outline-ring/50;
-  }
-  body {
-    @apply bg-background text-foreground;
+    @apply border-border;
   }
   html {
     @apply font-sans;
+  }
+  body {
+    @apply bg-background text-sm text-foreground antialiased;
+  }
+  h1,
+  h2,
+  h3,
+  h4 {
+    @apply font-display;
+  }
+  /* Focus: 2px accent outline with a 2px offset on every interactive element */
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  input[type="checkbox"],
+  input[type="radio"] {
+    accent-color: var(--primary);
+  }
+  /* Icons are 1.8px line SVG */
+  svg.lucide {
+    stroke-width: 1.8;
   }
 }

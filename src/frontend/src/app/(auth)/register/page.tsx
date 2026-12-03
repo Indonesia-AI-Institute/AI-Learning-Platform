@@ -1,9 +1,7 @@
-import { RegisterForm } from "@/components/auth/RegisterForm";
+import { LoginScreen } from "@/components/auth/LoginScreen";
 
+// Registration is a request an admin approves: the same sign-in page, with
+// the request dialog already open.
 export default function RegisterPage() {
-  return (
-    <div className="min-h-screen flex items-center justify-center bg-background px-4">
-      <RegisterForm />
-    </div>
-  );
+  return <LoginScreen requestOpen />;
 }

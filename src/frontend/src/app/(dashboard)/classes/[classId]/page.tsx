@@ -4,10 +4,12 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useParams, useRouter } from "next/navigation";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { managesCourses } from "@/lib/roles";
 import { classService } from "@/services/class.service";
 import { taskService } from "@/services/task.service";
 import { enrollmentService } from "@/services/enrollment.service";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { ArrowLeft, ClipboardList, Plus, LogOut } from "lucide-react";
 import { useState } from "react";
 
@@ -16,7 +18,7 @@ export default function ClassDetailPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const { user } = useCurrentUser();
-  const isTeacher = user?.role === "teacher";
+  const isTeacher = managesCourses(user);
   const [showUnenrollConfirm, setShowUnenrollConfirm] = useState(false);
 
   const { data: cls, isLoading: loadingClass } = useQuery({
@@ -59,7 +61,7 @@ export default function ClassDetailPage() {
           onClick={() => router.push("/classes")}
           className="text-muted-foreground -ml-2"
         >
-          <ArrowLeft className="w-4 h-4 mr-2" />
+          <ArrowLeft className="w-4 h-4" />
           Back to classes
         </Button>
 
@@ -71,13 +73,9 @@ export default function ClassDetailPage() {
             <div className="space-y-1">
               <div className="flex items-center gap-3">
                 <h2 className="text-2xl font-semibold">{cls?.name}</h2>
-                <span className={`text-xs px-2 py-0.5 rounded-full ${
-                  cls?.is_active
-                    ? "bg-green-100 text-green-700"
-                    : "bg-gray-100 text-gray-500"
-                }`}>
+                <Badge variant={cls?.is_active ? "success" : "neutral"} dot={cls?.is_active}>
                   {cls?.is_active ? "Active" : "Inactive"}
-                </span>
+                </Badge>
               </div>
               {cls?.description && (
                 <p className="text-muted-foreground text-sm">{cls.description}</p>
@@ -94,7 +92,7 @@ export default function ClassDetailPage() {
               <div className="flex gap-2">
                 <Button
                   size="sm"
-                  variant="outline"
+                  variant="secondary"
                   onClick={() => router.push(`/classes/${classId}/edit`)}
                 >
                   Edit class
@@ -103,7 +101,7 @@ export default function ClassDetailPage() {
                   size="sm"
                   onClick={() => router.push(`/tasks/create?course_id=${cls?.course_id}`)}
                 >
-                  <Plus className="w-4 h-4 mr-2" />
+                  <Plus className="w-4 h-4" />
                   Add task
                 </Button>
               </div>
@@ -151,12 +149,11 @@ export default function ClassDetailPage() {
                 <p className="text-sm font-medium text-destructive">Leave class</p>
                 {!showUnenrollConfirm ? (
                   <Button
-                    variant="outline"
+                    variant="destructive"
                     size="sm"
-                    className="text-destructive border-destructive/30"
                     onClick={() => setShowUnenrollConfirm(true)}
                   >
-                    <LogOut className="w-4 h-4 mr-2" />
+                    <LogOut className="w-4 h-4" />
                     Unenroll from this class
                   </Button>
                 ) : (

@@ -13,12 +13,13 @@ violating them already caused production-shaped bugs once.
 ## Architecture
 
 ```
-src/app/(auth)/*        public routes: /login, /register
+src/app/(auth)/*        signed-out pages: /login, /register, /account-status,
+                        /setup (public) and /set-password (needs the session)
 src/app/(dashboard)/*   everything else — protected by src/proxy.ts
 src/proxy.ts            route guard (Next 16 renamed "middleware" to "proxy")
 src/hooks/               data-fetching + mutation hooks (TanStack Query)
 src/services/            thin per-resource axios wrappers, one file per API resource
-src/lib/api.ts            the shared axios instance + 401 redirect guard
+src/lib/api.ts            the shared axios instance + 401 / account-status redirect guard
 src/lib/env.ts            getApiUrl() — runtime vs build-time API URL resolution
 src/components/ui/       shadcn/ui primitives (Radix-based)
 src/components/          feature components, grouped by domain (auth/, chat/, dashboard/, layout/)
@@ -144,20 +145,27 @@ only `.env.be`/`.env.fe`, no third orchestration-only env file) — if
 
 | Path | What's there |
 |---|---|
-| `src/app/(auth)/{login,register}/page.tsx` | Public pages |
+| `src/app/(auth)/{login,register}/page.tsx` | Sign in; `/register` is the same page with the request-an-account dialog open |
+| `src/app/(auth)/account-status/page.tsx` | Public: `?state=pending\|rejected\|suspended`, where a refused sign-in or a suspended session lands |
+| `src/app/(auth)/set-password/page.tsx` | Signed in: replaces an admin-issued temporary password |
+| `src/app/(auth)/setup/page.tsx` | Public: first-run setup, creates the first admin with the server's setup code |
+| `src/app/(dashboard)/admin/users/page.tsx` | Admin only: account approval and management |
 | `src/app/(dashboard)/**/page.tsx` | Protected pages — courses, classes, tasks, chat, analytics |
 | `src/proxy.ts` | Route guard — presence-only cookie check, see Critical Rule 2 |
-| `src/hooks/useAuth.ts` | login/register/logout mutations |
+| `src/hooks/useAuth.ts` | login/register/logout mutations; login routes on `must_change_password` and on account-status 403s |
+| `src/hooks/useUserAdmin.ts` | Admin account mutations (status changes, reset password, create user) |
 | `src/hooks/useCurrentUser.ts` | `GET /auth/me`, cached, no refetch-on-focus (avoids 401 redirect loops) |
 | `src/hooks/useChat.ts` | Manual SSE-style streaming over raw `fetch` (not axios) — see its own comments for the abort/unmount handling |
 | `src/services/*.ts` | One file per backend resource, each a thin object of axios calls — no business logic lives here |
-| `src/lib/api.ts` | Shared axios instance; response interceptor redirects to `/login` on 401, guarded against redirect loops |
+| `src/lib/api.ts` | Shared axios instance; response interceptor redirects to `/login` on 401, and on a coded 403 (`account_*`, `password_change_required`, see `lib/errors.ts`) to the matching page, guarded against redirect loops |
+| `src/lib/roles.ts` | `managesCourses()` (teacher **or admin** gets the teacher view) and `isAdmin()` — use these, not `role === "teacher"` |
 | `src/lib/env.ts` | `getApiUrl()` — see Critical Rule 1 |
 | `src/lib/utils.ts` | `cn()` — clsx + tailwind-merge |
 | `src/components/ui/` | shadcn/ui primitives — generally no business logic, safe to treat as a black box |
-| `src/components/auth/` | `LoginForm`, `RegisterForm` — react-hook-form + zod |
+| `src/components/auth/` | `LoginScreen` (sign in + role showcase + request dialog), `LoginForm`, `RegisterForm` (the account request), `SetPasswordForm`, `SetupWizard`, `AccountStatusCard`, `AuthShell` |
+| `src/components/admin/` | `AdminUsersScreen`, `UserActions` (per-status actions and their confirmations), `CreateUserDialog`, `TemporaryPasswordDialog`, `UserStatusBadge` |
 | `src/components/chat/` | `ChatInput`, `ChatMessage`, `ChatHeader`, `StreamingMessage` |
-| `src/components/dashboard/` | `StudentDashboard`, `TeacherDashboard`, `StatCard` |
+| `src/components/dashboard/` | `StudentDashboard`, `TeacherDashboard`, `AdminDashboard`, `StatCard` |
 | `src/components/layout/` | `DashboardLayout`, `Navbar`, `Sidebar` |
 | `entrypoint.sh` | Generates `public/env-config.js` from runtime env, then `exec bun server.js` |
 | `tests/` | Bun test suite — `unit/` and `integration/`, see "Testing" below |
@@ -272,14 +280,14 @@ correctly, not just that a mocked function got called.
 Don't "fix" these without a product decision — they were evaluated and
 explicitly left as-is:
 
-- **`RegisterForm`'s role dropdown lets any anonymous visitor register as
-  `teacher`** directly, with no invite/approval flow — a teacher account
-  gets full course/class/task-creation rights and (correctly
-  ownership-scoped, per the backend's own rules) access to their own
-  students' analytics. This is a backend authorization-policy decision,
-  not a frontend bug; `tests/integration/RegisterForm.test.tsx` has a
-  test that documents the current behavior rather than assuming it's
-  wrong.
+- **Account approval needs the Go API.** Registration is a request an
+  admin approves, and the pending/rejected/suspended pages, forced
+  password change, first-run setup and `/admin/users` all rely on the
+  Go backend (`src/backend-go`). The Python API accepts the same
+  requests but does not enforce approval or status (a pending account
+  can sign in there) and has no `/setup` or `/admin` routes: the sign-in
+  page just stays put when `/setup/status` answers 404. Don't put the
+  Python API in front of this frontend in production.
 - **No middleware/proxy-level JWT *validation*, only presence.**
   `src/proxy.ts` checks that an `access_token` cookie exists, not that
   it's a currently-valid, unexpired JWT — it structurally can't do more,
@@ -310,3 +318,13 @@ explicitly left as-is:
   endpoint, no business logic, no error handling beyond what axios/the
   interceptor already does. Business logic belongs in a hook or the
   backend, not here.
+
+<!-- BEGIN:nextjs-agent-rules -->
+
+# This is NOT the Next.js you know
+
+This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
+
+This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
+
+<!-- END:nextjs-agent-rules -->

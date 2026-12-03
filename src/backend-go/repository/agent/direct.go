@@ -1,0 +1,29 @@
+package agent
+
+import (
+	"context"
+
+	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/repository/llm"
+)
+
+// DirectTutor answers in a single pass with the direct_tutor prompt.
+type DirectTutor struct {
+	cfg config
+	llm *llm.Service
+}
+
+func NewDirectTutor(svc *llm.Service) (*DirectTutor, error) {
+	cfg, err := loadConfig("direct_tutor")
+	if err != nil {
+		return nil, err
+	}
+	return &DirectTutor{cfg: cfg, llm: svc}, nil
+}
+
+func (a *DirectTutor) Generate(ctx context.Context, msgs []llm.Message) (*llm.Response, error) {
+	return a.llm.Generate(ctx, injectSystemPrompt(msgs, a.cfg.SystemPrompt), a.cfg.params())
+}
+
+func (a *DirectTutor) OpenStream(ctx context.Context, msgs []llm.Message) (llm.Stream, error) {
+	return a.llm.OpenStream(ctx, injectSystemPrompt(msgs, a.cfg.SystemPrompt), a.cfg.params())
+}

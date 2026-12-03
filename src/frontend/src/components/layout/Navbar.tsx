@@ -8,29 +8,25 @@ interface NavbarProps {
   title?: string;
 }
 
+// Page header: the page title in the accent, the account action on the right.
 export function Navbar({ title }: NavbarProps) {
   const { logout, isLogoutLoading } = useAuth();
 
   return (
-    <header className="h-14 border-b bg-background flex items-center justify-between px-6 sticky top-0 z-10">
-
-      {/* Page title */}
-      <h1 className="text-sm font-medium text-muted-foreground">
+    <header className="flex h-14 shrink-0 items-center justify-between gap-4 border-b border-border bg-background px-8">
+      <h1 className="type-page-title truncate">
         {title ?? "AI Learning Platform"}
       </h1>
 
-      {/* Actions */}
       <Button
-        variant="ghost"
+        variant="secondary"
         size="sm"
         onClick={() => logout()}
         disabled={isLogoutLoading}
-        className="gap-2 text-muted-foreground"
       >
-        <LogOut className="w-4 h-4" />
+        <LogOut />
         {isLogoutLoading ? "Logging out..." : "Logout"}
       </Button>
-
     </header>
   );
 }

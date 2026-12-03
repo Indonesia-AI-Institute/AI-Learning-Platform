@@ -1,0 +1,8 @@
+.env*
+bin/
+tests/
+*.md
+Makefile
+.gitignore
+.dockerignore
+Dockerfile

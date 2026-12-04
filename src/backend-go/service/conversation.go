@@ -38,11 +38,41 @@ type ConversationService struct {
 	agents     *agent.Registry
 	classifier *agent.Classifier
 	analytics  *AnalyticsService
+	tutors     *TutorAgentService
 }
 
 func NewConversationService(sessions *SessionService, history repository.ChatHistoryRepository, agents *agent.Registry,
-	classifier *agent.Classifier, analytics *AnalyticsService) *ConversationService {
-	return &ConversationService{sessions: sessions, history: history, agents: agents, classifier: classifier, analytics: analytics}
+	classifier *agent.Classifier, analytics *AnalyticsService, tutors *TutorAgentService) *ConversationService {
+	return &ConversationService{sessions: sessions, history: history, agents: agents, classifier: classifier,
+		analytics: analytics, tutors: tutors}
+}
+
+// taskAgent is the tutor for a session's chat: the base agent speaking with
+// the prompt of the task's tutor agent (or the default agent's). With no
+// tutor agent at all, the base agent keeps its own YAML prompt.
+func (c *ConversationService) taskAgent(ctx context.Context, user *model.User, sess *model.ChatSession,
+	base agent.Agent) (agent.Agent, error) {
+	prompted, ok := base.(agent.Prompted)
+	if !ok || c.tutors == nil {
+		return base, nil
+	}
+	task, err := c.sessions.tasks.Get(ctx, sess.TaskID)
+	if err != nil || task == nil {
+		return base, err
+	}
+	tutor, err := c.tutors.Resolve(ctx, task.AgentID)
+	if err != nil || tutor == nil {
+		return base, err
+	}
+	course, err := c.sessions.courses.Get(ctx, task.CourseID)
+	if err != nil {
+		return nil, err
+	}
+	pc := PromptContext{TaskTitle: task.Title, TaskInstructions: task.Description, StudentName: user.FullName}
+	if course != nil {
+		pc.CourseName = course.Title
+	}
+	return prompted.WithPrompt(AssemblePrompt(tutor, pc)), nil
 }
 
 // trimContext keeps the newest messages whose estimated size fits.
@@ -110,6 +140,9 @@ func (c *ConversationService) StartSessionStream(ctx context.Context, user *mode
 	}
 	ag, err := c.agents.Get(agentType)
 	if err != nil {
+		return nil, err
+	}
+	if ag, err = c.taskAgent(ctx, user, sess, ag); err != nil {
 		return nil, err
 	}
 	// Writes from here on must not be cut short by the client leaving.

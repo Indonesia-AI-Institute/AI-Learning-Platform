@@ -146,11 +146,33 @@ type Task struct {
 	Description *string
 	DueDate     *time.Time
 	IsActive    bool
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
+	// AgentID is the tutor agent its chats use; nil means the default.
+	AgentID   *uuid.UUID `gorm:"type:uuid"`
+	CreatedAt time.Time
+	UpdatedAt time.Time
 }
 
 func (Task) TableName() string { return "tasks" }
+
+// TutorAgent is a named set of instructions for the AI tutor; a task picks
+// one. Number is shown as AGT-0001.
+type TutorAgent struct {
+	ID            uuid.UUID `gorm:"type:uuid;primaryKey"`
+	Number        int       `gorm:"->"` // identity, assigned by Postgres
+	Name          string
+	Description   *string
+	Persona       string
+	Approach      string
+	Guardrails    string
+	ResponseStyle string
+	OwnerID       *uuid.UUID `gorm:"type:uuid"`
+	IsShared      bool
+	IsDefault     bool
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
+}
+
+func (TutorAgent) TableName() string { return "tutor_agents" }
 
 type ChatSession struct {
 	ID        uuid.UUID `gorm:"type:uuid;primaryKey"`

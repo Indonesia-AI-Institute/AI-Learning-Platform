@@ -15,6 +15,8 @@ type TaskInput struct {
 	Description *string
 	DueDate     *time.Time
 	IsActive    bool
+	// AgentID is the tutor agent; nil follows the default agent.
+	AgentID *uuid.UUID
 }
 
 // TaskView is a task with the class the Python _build_response attaches:
@@ -29,10 +31,21 @@ type TaskService struct {
 	courses     repository.CourseRepository
 	classes     repository.ClassRepository
 	enrollments repository.EnrollmentRepository
+	agents      *TutorAgentService
 }
 
-func NewTaskService(tasks repository.TaskRepository, courses repository.CourseRepository, classes repository.ClassRepository, enrollments repository.EnrollmentRepository) *TaskService {
-	return &TaskService{tasks: tasks, courses: courses, classes: classes, enrollments: enrollments}
+func NewTaskService(tasks repository.TaskRepository, courses repository.CourseRepository, classes repository.ClassRepository,
+	enrollments repository.EnrollmentRepository, agents *TutorAgentService) *TaskService {
+	return &TaskService{tasks: tasks, courses: courses, classes: classes, enrollments: enrollments, agents: agents}
+}
+
+// checkAgent refuses a tutor agent the user may not attach (a private agent
+// of someone else's, or one that does not exist) as not found.
+func (s *TaskService) checkAgent(ctx context.Context, user *model.User, id *uuid.UUID) error {
+	if id == nil || s.agents == nil {
+		return nil
+	}
+	return s.agents.CheckUsable(ctx, user, *id)
 }
 
 // enrolledClass is the first class of the course the student is enrolled in.
@@ -83,8 +96,12 @@ func (s *TaskService) Create(ctx context.Context, user *model.User, courseID uui
 	if !user.Manages(course) {
 		return nil, permissionErr("You do not own this course.")
 	}
+	if err := s.checkAgent(ctx, user, in.AgentID); err != nil {
+		return nil, err
+	}
 	t := &model.Task{
 		ID: uuid.New(), CourseID: courseID, Title: in.Title, Description: in.Description, IsActive: in.IsActive,
+		AgentID: in.AgentID,
 	}
 	t.DueDate = in.DueDate
 	if err := s.tasks.Create(ctx, t); err != nil {
@@ -239,6 +256,11 @@ func (s *TaskService) Update(ctx context.Context, user *model.User, id uuid.UUID
 			return nil, permissionErr("You do not own this class.")
 		}
 		fields["class_id"] = cid
+	}
+	if id, ok := fields["agent_id"].(uuid.UUID); ok {
+		if err := s.checkAgent(ctx, user, &id); err != nil {
+			return nil, err
+		}
 	}
 	if len(fields) > 0 {
 		if err := s.tasks.Update(ctx, t, fields); err != nil {

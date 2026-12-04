@@ -115,6 +115,7 @@ func testRouter() *Router {
 		Analytics:  handler.NewAnalyticsHandler(nil, nil),
 		Setup:      handler.NewSetupHandler(nil),
 		Admin:      handler.NewAdminHandler(nil),
+		Agent:      handler.NewAgentHandler(nil),
 	}
 }
 

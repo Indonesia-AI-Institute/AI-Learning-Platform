@@ -59,21 +59,45 @@ var goExtraFields = map[string][]string{
 	"me student2":  {"status", "id_number", "must_change_password"},
 	"me by cookie": {"status", "id_number", "must_change_password"},
 	"login":        {"role", "must_change_password"},
+
+	// Tutor agents exist in the Go backend only: a task names its agent.
+	"task create":               {"agent_id"},
+	"task create unix due date": {"agent_id"},
+	"tasks by course teacher":   {"agent_id"},
+	"tasks by course student":   {"agent_id"},
+	"tasks by class":            {"agent_id"},
+	"task detail student":       {"agent_id"},
+	"task detail teacher":       {"agent_id"},
+	"task update":               {"agent_id"},
+	"task after class deleted":  {"agent_id"},
 }
 
+// dropFields removes the fields from the body, or from each object of a
+// list body (a list of tasks, say).
 func dropFields(r result, fields []string) result {
-	m, ok := r.Body.(map[string]any)
-	if !ok {
+	drop := func(v any) any {
+		m, ok := v.(map[string]any)
+		if !ok {
+			return v
+		}
+		out := make(map[string]any, len(m))
+		for k, v := range m {
+			out[k] = v
+		}
+		for _, f := range fields {
+			delete(out, f)
+		}
+		return out
+	}
+	if list, ok := r.Body.([]any); ok {
+		out := make([]any, len(list))
+		for i, v := range list {
+			out[i] = drop(v)
+		}
+		r.Body = out
 		return r
 	}
-	out := make(map[string]any, len(m))
-	for k, v := range m {
-		out[k] = v
-	}
-	for _, f := range fields {
-		delete(out, f)
-	}
-	r.Body = out
+	r.Body = drop(r.Body)
 	return r
 }
 
@@ -155,12 +179,50 @@ func js(v any) string {
 	return string(b)
 }
 
+// taskContextHeader starts the prompt the Go backend builds from a task's
+// tutor agent for a session chat (service.AssemblePrompt); Python sends the
+// direct_tutor prompt alone.
+const taskContextHeader = "Context\nYou are tutoring a student in the course "
+
+// withoutTaskContext is a deliberate difference: Go's session chats carry
+// the task's tutor-agent prompt. The parity database has only the seeded
+// default agent, whose persona is Python's direct_tutor prompt, so with
+// the context header and "## Persona" heading removed the two must match
+// word for word. Both sides are trimmed: the YAML prompt ends in a newline,
+// the stored persona does not.
+func withoutTaskContext(q map[string]any) map[string]any {
+	msgs, _ := q["messages"].([]any)
+	if len(msgs) == 0 {
+		return q
+	}
+	first, _ := msgs[0].(map[string]any)
+	content, _ := first["content"].(string)
+	if first["role"] != "system" {
+		return q
+	}
+	if strings.HasPrefix(content, taskContextHeader) {
+		_, persona, ok := strings.Cut(content, "\n\n## Persona\n")
+		if !ok {
+			return q
+		}
+		content = persona
+	}
+	out := make(map[string]any, len(q))
+	for k, v := range q {
+		out[k] = v
+	}
+	m := append([]any{map[string]any{"role": "system", "content": strings.TrimSpace(content)}}, msgs[1:]...)
+	out["messages"] = m
+	return out
+}
+
 // compareLLM checks the requests each backend sent to the model: same
 // messages, model and parameters. The classifier runs in the background,
 // so its requests are compared apart from the chat ones.
 func compareLLM(t *testing.T, py, gr *run, pyReqs, goReqs []map[string]any) {
 	split := func(r *run, reqs []map[string]any) (chat, classify []string) {
 		for _, q := range reqs {
+			q = withoutTaskContext(q)
 			msgs := q["messages"].([]any)
 			first, _ := msgs[0].(map[string]any)["content"].(string)
 			keep := map[string]any{}

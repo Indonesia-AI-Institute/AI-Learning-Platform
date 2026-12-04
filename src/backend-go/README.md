@@ -118,6 +118,8 @@ does something unsafe; the parity test checks the Go behaviour for each.
 | `/chat/direct/generate` with a banned word | `500` | `400` with the banlist message |
 | Anthropic provider, several system messages | keeps only the last | joins them |
 | `GET /` `docs` | `"/docs"` outside production | `null` (no API docs served) |
+| Session chat system prompt (`/chat/sessions/{id}/stream`) | the `direct_tutor` YAML prompt | the task's tutor agent prompt (see below) |
+| Task responses | no `agent_id` | `agent_id` (null = the default agent); create and update accept it |
 
 Shared quirks kept on purpose: the banlist checks every user message in the
 session's context, so after one banned message every later message in that
@@ -203,6 +205,43 @@ student, or move an enrolled student to another role; the message says how
 many courses or classes stand in the way. Asking for the role the account
 already has writes nothing and answers `200`. Teacher → admin is allowed
 even with courses: an admin manages every course.
+
+## Tutor agents (Go only)
+
+A tutor agent is a named set of instructions that decides how the AI tutor
+behaves in a task's chats: a persona (required) and an optional teaching
+approach, guardrails and response style. The schema is Alembic revision
+`31b79c141d01`, which seeds **Default assistant** with the `direct_tutor`
+prompt word for word, so tasks behave as before until someone picks
+another agent. The parity test proves it: Go's session-chat prompt, with
+the task context removed, matches Python's.
+
+- **The prompt** a session chat sends is `service.AssemblePrompt`: a
+  context paragraph (course, task title, task instructions), then each
+  non-empty section under a `## Persona` / `## Teaching approach` /
+  `## Guardrails` / `## Response style` heading. `{course_name}`,
+  `{task_title}`, `{task_instructions}` and `{student_name}` in a section
+  are filled in. It goes in through `injectSystemPrompt`, first, like
+  every agent prompt (Critical Rule 4). `/chat/direct/*` is unchanged.
+- **Which agent:** the task's `agent_id`, or the default agent when it is
+  null or names a deleted agent; with no default row at all, the YAML
+  prompt.
+- **Make default** shares the agent and pins tasks that followed the old
+  default to it, so existing tasks keep their tutor. **Delete** refuses
+  the default (`409`); a deleted agent's tasks fall back to the default
+  (`ON DELETE SET NULL`).
+- A task may name a shared agent, its teacher's own private one, or any
+  agent for an admin; otherwise `404 "Tutor agent not found."`.
+
+| Route | Access | Does |
+|---|---|---|
+| `GET /admin/agents` | admin | every agent with owner and `tasks_count`, default first |
+| `POST /admin/agents` | admin | `name`, `description`, `persona`, `approach`, `guardrails`, `response_style`; shared, owned by the admin |
+| `PUT /admin/agents/{id}` | admin | same body, replaces the agent's text |
+| `DELETE /admin/agents/{id}` | admin | `204`; `409` for the default |
+| `POST /admin/agents/{id}/default` | admin | makes it the default (and shared); returns the list |
+| `POST /admin/agents/{id}/duplicate` | admin | `"<name> (copy)"`, shared, owned by the admin |
+| `GET /agents` | teacher, admin | what the user may attach to a task: shared and own (every agent for an admin) |
 
 ## Adding a route
 

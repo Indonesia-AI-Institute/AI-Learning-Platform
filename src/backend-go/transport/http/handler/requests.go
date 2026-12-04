@@ -285,10 +285,12 @@ func parseTaskCreate(errs *utils.Errors, raw any) service.TaskInput {
 	desc, _ := errs.Str(obj, body, "description", utils.StrRule{Field: optionalNil, MaxLen: 5000, After: pyStripped})
 	due, _ := errs.DateTime(obj, body, "due_date", optionalNil)
 	active, _ := errs.Bool(obj, body, "is_active", optional)
+	agentID, _ := errs.UUID(obj, body, "agent_id", optionalNil)
 	if errs.Len() > 0 {
 		return service.TaskInput{}
 	}
-	return service.TaskInput{Title: *title, Description: strippedOrNil(desc), DueDate: due, IsActive: boolOr(active, true)}
+	return service.TaskInput{Title: *title, Description: strippedOrNil(desc), DueDate: due, IsActive: boolOr(active, true),
+		AgentID: agentID}
 }
 
 func parseTaskUpdate(errs *utils.Errors, raw any) (map[string]any, *string, bool) {
@@ -315,6 +317,14 @@ func parseTaskUpdate(errs *utils.Errors, raw any) (map[string]any, *string, bool
 	classID, classSet := errs.Str(obj, body, "class_id", utils.StrRule{Field: optionalNil})
 	if classSet && classID == nil {
 		f["class_id"] = nil
+	}
+	// agent_id null puts the task back on the default agent.
+	if agentID, set := errs.UUID(obj, body, "agent_id", optionalNil); set {
+		if agentID == nil {
+			f["agent_id"] = nil
+		} else {
+			f["agent_id"] = *agentID
+		}
 	}
 	return f, classID, classSet
 }
@@ -372,4 +382,31 @@ func parseSessionCreate(errs *utils.Errors, raw any) *string {
 	}
 	title, _ := errs.Str(obj, body, "title", utils.StrRule{Field: optionalNil, MaxLen: 255})
 	return title
+}
+
+// agentSectionMax bounds each prompt section; together they stay far
+// below any model's context.
+const agentSectionMax = 4000
+
+func parseAgentInput(errs *utils.Errors, raw any) service.AgentInput {
+	obj, ok := errs.BodyObject(raw)
+	if !ok {
+		return service.AgentInput{}
+	}
+	name, _ := errs.Str(obj, body, "name", utils.StrRule{Field: required, MaxLen: 120, After: notEmpty("Enter an agent name.")})
+	desc, _ := errs.Str(obj, body, "description", utils.StrRule{Field: optionalNil, MaxLen: 300, After: pyStripped})
+	persona, _ := errs.Str(obj, body, "persona", utils.StrRule{Field: required, MaxLen: agentSectionMax, After: notEmpty("Describe the persona.")})
+	section := func(name string) string {
+		v, _ := errs.Str(obj, body, name, utils.StrRule{Field: optionalNil, MaxLen: agentSectionMax, After: pyStripped})
+		if v == nil {
+			return ""
+		}
+		return *v
+	}
+	approach, guardrails, style := section("approach"), section("guardrails"), section("response_style")
+	if errs.Len() > 0 {
+		return service.AgentInput{}
+	}
+	return service.AgentInput{Name: *name, Description: strippedOrNil(desc), Persona: *persona,
+		Approach: approach, Guardrails: guardrails, ResponseStyle: style}
 }

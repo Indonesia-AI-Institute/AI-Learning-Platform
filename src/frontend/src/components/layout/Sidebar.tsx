@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   LayoutDashboard, BookOpen, Users, MessageSquare,
-  BarChart2, ClipboardList, GraduationCap, ChevronLeft, ChevronRight, UserCog,
+  BarChart2, ClipboardList, GraduationCap, ChevronLeft, ChevronRight, UserCog, Bot,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -25,6 +25,7 @@ const STUDENT_NAV = [
 const ADMIN_NAV = [
   { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
   { label: "Users", href: "/admin/users", icon: UserCog },
+  { label: "Tutor agents", href: "/admin/agents", icon: Bot },
   { label: "Courses", href: "/courses", icon: BookOpen },
   { label: "Classes", href: "/classes", icon: Users },
   { label: "Tasks", href: "/tasks", icon: ClipboardList },

@@ -100,3 +100,30 @@ func TestClassifierNeverFails(t *testing.T) {
 		t.Fatalf("flags %+v, msgs %+v", flags, rec.msgs)
 	}
 }
+
+// A task's tutor-agent prompt replaces the YAML prompt but keeps its place
+// (first, ahead of any caller system message) and the model settings, and
+// the original agent is left untouched for other chats.
+func TestDirectTutorWithPrompt(t *testing.T) {
+	rec := &recorder{}
+	a, err := NewDirectTutor(svc(rec))
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := []llm.Message{{Role: "system", Content: "extra"}, {Role: "user", Content: "hi"}}
+	if _, err := a.WithPrompt("TASK PROMPT").OpenStream(context.Background(), in); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.OpenStream(context.Background(), in); err != nil {
+		t.Fatal(err)
+	}
+	if got := rec.msgs[0][0]; got.Role != "system" || got.Content != "TASK PROMPT" || rec.msgs[0][1].Content != "extra" {
+		t.Fatalf("with prompt: %+v", rec.msgs[0])
+	}
+	if rec.msgs[1][0].Content != a.cfg.SystemPrompt || rec.msgs[1][0].Content == "TASK PROMPT" {
+		t.Fatalf("original agent changed: %q", rec.msgs[1][0].Content)
+	}
+	if *rec.params[0].Temperature != *rec.params[1].Temperature {
+		t.Fatal("model settings differ")
+	}
+}

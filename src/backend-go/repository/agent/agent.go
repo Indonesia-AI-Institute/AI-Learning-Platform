@@ -81,3 +81,9 @@ func (r *Registry) Get(id string) (Agent, error) {
 	}
 	return a, nil
 }
+
+// Prompted is an agent whose system prompt can be supplied per chat, from
+// the task's tutor agent.
+type Prompted interface {
+	WithPrompt(prompt string) Agent
+}

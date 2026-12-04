@@ -1,6 +1,8 @@
 package model
 
 import (
+	"fmt"
+
 	"github.com/google/uuid"
 
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/utils"
@@ -254,6 +256,8 @@ type TaskResponse struct {
 	CourseID    uuid.UUID     `json:"course_id"`
 	ClassID     *uuid.UUID    `json:"class_id"`
 	ClassInfo   *ClassInfo    `json:"class_info"`
+	// AgentID is the task's tutor agent; null follows the default. Go only.
+	AgentID *uuid.UUID `json:"agent_id"`
 }
 
 // NewTaskResponse renders a task with an explicit class (the Python
@@ -262,7 +266,7 @@ type TaskResponse struct {
 func NewTaskResponse(t *Task, class *Class, useClass bool) TaskResponse {
 	r := TaskResponse{
 		ID: t.ID, Title: t.Title, Description: t.Description, DueDate: utils.PyTimePtr(t.DueDate),
-		IsActive: t.IsActive, CourseID: t.CourseID, ClassID: t.ClassID,
+		IsActive: t.IsActive, CourseID: t.CourseID, ClassID: t.ClassID, AgentID: t.AgentID,
 	}
 	if useClass {
 		r.ClassID = nil
@@ -380,3 +384,39 @@ type SessionAnalyticsDetail struct {
 }
 
 func deref(b *bool) bool { return b != nil && *b }
+
+// TutorAgentResponse is a tutor agent as the admin screen and the task
+// form's agent picker read it. Code is the number as the screen shows it
+// (AGT-0001); an admin types it to confirm a delete.
+type TutorAgentResponse struct {
+	ID            uuid.UUID    `json:"id"`
+	Code          string       `json:"code"`
+	Name          string       `json:"name"`
+	Description   *string      `json:"description"`
+	Persona       string       `json:"persona"`
+	Approach      string       `json:"approach"`
+	Guardrails    string       `json:"guardrails"`
+	ResponseStyle string       `json:"response_style"`
+	OwnerID       *uuid.UUID   `json:"owner_id"`
+	OwnerName     *string      `json:"owner_name"`
+	OwnerRole     *string      `json:"owner_role"`
+	IsShared      bool         `json:"is_shared"`
+	IsDefault     bool         `json:"is_default"`
+	TasksCount    int64        `json:"tasks_count"`
+	CreatedAt     utils.PyTime `json:"created_at"`
+	UpdatedAt     utils.PyTime `json:"updated_at"`
+}
+
+func NewTutorAgentResponse(a *TutorAgent, ownerName *string, ownerRole *UserRole, tasks int64) TutorAgentResponse {
+	r := TutorAgentResponse{
+		ID: a.ID, Code: fmt.Sprintf("AGT-%04d", a.Number), Name: a.Name, Description: a.Description,
+		Persona: a.Persona, Approach: a.Approach, Guardrails: a.Guardrails, ResponseStyle: a.ResponseStyle,
+		OwnerID: a.OwnerID, OwnerName: ownerName, IsShared: a.IsShared, IsDefault: a.IsDefault, TasksCount: tasks,
+		CreatedAt: utils.PyTime{Time: a.CreatedAt}, UpdatedAt: utils.PyTime{Time: a.UpdatedAt},
+	}
+	if ownerRole != nil {
+		role := ownerRole.APIValue()
+		r.OwnerRole = &role
+	}
+	return r
+}

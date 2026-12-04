@@ -340,6 +340,41 @@
       "method": "POST",
       "path": "/admin/users/import",
       "handler": "Admin.Import"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/agents",
+      "handler": "Agent.List"
+    },
+    {
+      "method": "POST",
+      "path": "/admin/agents",
+      "handler": "Agent.Create"
+    },
+    {
+      "method": "PUT",
+      "path": "/admin/agents/:agent_id",
+      "handler": "Agent.Update"
+    },
+    {
+      "method": "DELETE",
+      "path": "/admin/agents/:agent_id",
+      "handler": "Agent.Delete"
+    },
+    {
+      "method": "POST",
+      "path": "/admin/agents/:agent_id/default",
+      "handler": "Agent.MakeDefault"
+    },
+    {
+      "method": "POST",
+      "path": "/admin/agents/:agent_id/duplicate",
+      "handler": "Agent.Duplicate"
+    },
+    {
+      "method": "GET",
+      "path": "/agents",
+      "handler": "Agent.Usable"
     }
   ]
 }

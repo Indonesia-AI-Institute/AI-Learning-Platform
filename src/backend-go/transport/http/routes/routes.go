@@ -32,6 +32,7 @@ type Router struct {
 	Analytics  *handler.AnalyticsHandler
 	Setup      *handler.SetupHandler
 	Admin      *handler.AdminHandler
+	Agent      *handler.AgentHandler
 	// [HANDLER-FIELDS-EXPORTED]
 }
 
@@ -64,6 +65,13 @@ var access = map[string]mw.Access{
 	"PATCH /admin/users/:user_id/role":          mw.Admin,
 	"POST /admin/users/import/validate":         mw.Admin,
 	"POST /admin/users/import":                  mw.Admin,
+	"GET /admin/agents":                         mw.Admin,
+	"POST /admin/agents":                        mw.Admin,
+	"PUT /admin/agents/:agent_id":               mw.Admin,
+	"DELETE /admin/agents/:agent_id":            mw.Admin,
+	"POST /admin/agents/:agent_id/default":      mw.Admin,
+	"POST /admin/agents/:agent_id/duplicate":    mw.Admin,
+	"GET /agents":                               mw.Teacher,
 
 	"POST /courses/create/":         mw.Teacher,
 	"PUT /courses/:course_id":       mw.Teacher,
@@ -122,6 +130,8 @@ var withBody = map[string]bool{
 	"PATCH /admin/users/:user_id/role":       true,
 	"POST /admin/users/import/validate":      true,
 	"POST /admin/users/import":               true,
+	"POST /admin/agents":                     true,
+	"PUT /admin/agents/:agent_id":            true,
 	"POST /courses/create/":                  true,
 	"PUT /courses/:course_id":                true,
 	"POST /classes/":                         true,

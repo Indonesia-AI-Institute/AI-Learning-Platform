@@ -1,6 +1,216 @@
 # CHANGELOG
 
 
+## v1.5.0 (2026-12-04)
+
+### Bug Fixes
+
+- **frontend**: Keep the users table's actions visible at every width
+  ([`11d1f40`](https://github.com/Indonesia-AI-Institute/AI-Learning-Platform/commit/11d1f40313eacd61823b7ddbdc38177ff9288875))
+
+The users table pushed its Manage link and status buttons out of the table's visible area: measured
+  in Chrome, the All tab's table was 1175px in a 994px container at 1280px, and 21px too wide even
+  at 1440px. The earlier width-capping fix only covered tabs whose rows carry one button pair;
+  active and suspended rows stack two.
+
+- Row status actions (approve, reject, suspend, reactivate, reset password) move into a per-row
+  menu, so the Actions column is one narrow width whatever the status. Manage stays a link; the
+  detail page and the overview keep their inline buttons, where there is room. - The Actions column
+  is pinned to the right edge of the table's scroll area, so where the table still has to scroll
+  (1024px) Manage and the menu stay on screen. - Name and Classes are capped tighter, and "No chat
+  activity" may wrap.
+
+Re-measured on the rebuilt image: no horizontal scroll at 1440 or 1280 on the All, Active and
+  Waiting tabs; at 1024 the table scrolls under the pinned column, whose controls end inside the
+  container.
+
+Adds ui/dropdown-menu (from the radix-ui package already installed).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+- **seed**: Seed active accounts and an admin, and guard --reset
+  ([`ce26cfc`](https://github.com/Indonesia-AI-Institute/AI-Learning-Platform/commit/ce26cfc4bf6f4e614665de141dbcf28968ec2252))
+
+The seed script was untracked. It also could not produce a usable database for the Go API, which is
+  the one the web app runs against:
+
+- get_or_create_user never set status, so every seeded account fell to the model's PENDING server
+  default and was refused at sign-in with a coded 403. The script only worked against the Python
+  API, which ignores status. - No admin was seeded, so the admin screens were unreachable after a
+  fresh seed without running the SETUP_CODE first-run flow by hand. - --reset TRUNCATEs ten tables
+  including users, with no confirmation, against whatever DATABASE_URL points at.
+
+Seeded accounts are now ACTIVE with must_change_password false, an admin is seeded and printed in
+  the summary, and --reset refuses to run when ENVIRONMENT is production.
+
+Note this does not repair rows an older run already created as PENDING; get_or_create_user leaves an
+  existing account untouched by design, so a database seeded before this needs a --reset to pick it
+  up.
+
+Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+
+### Continuous Integration
+
+- Test, build and publish the Go API
+  ([`822511c`](https://github.com/Indonesia-AI-Institute/AI-Learning-Platform/commit/822511cbf52ec198c27c56312d2233fa9ce957d5))
+
+src/backend-go had no CI gate and no production path at all: nothing in .github/ referenced it, and
+  docker-compose.prod.yml had no service for it. Since it is the backend the web app must run
+  against (it alone implements the admin role and account approval), anything built on it could not
+  ship.
+
+- test-unit.yml: a Backend Go job running go vet and go test. The tests/parity package needs no
+  exclusion, its //go:build parity tag already keeps it out of ./... - pr-validate.yml:
+  test-build-api-go, gated behind both test jobs, with its own GHA cache scope so the three image
+  builds cannot clobber each other - release.yml: build and push ai-learning-platform-api-go, and
+  add it to the Release-notes and summary steps, which list images explicitly -
+  docker-compose.prod.yml: an api-go service, deliberately with no host port mapping, matching the
+  api service
+
+CLAUDE.md said the Go API was "not in CI yet" and that pr-validate builds "both images"; both are
+  corrected, along with the branch-protection gap's list of required checks.
+
+Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+
+### Documentation
+
+- Add re-verified evidence and screenshots to the PR description
+  ([`2558989`](https://github.com/Indonesia-AI-Institute/AI-Learning-Platform/commit/255898921e3cebcbabe3396fa3aebbcab45526bd))
+
+Re-ran every suite on 314d0be and walked the admin screens in a real browser against rebuilt images.
+  Records those outputs and links the screenshots (hosted on pr-assets/admin-overview-people,
+  outside the diff).
+
+Corrects one claim: the users table is not usable at 1280px. Manage and the action buttons sit
+  outside the table's visible area on the All/Active tabs, so the earlier width-capping fix was only
+  partial. It is now listed under "Not done" rather than verified.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+- Add the PR description for the admin feature
+  ([`04bd390`](https://github.com/Indonesia-AI-Institute/AI-Learning-Platform/commit/04bd39027671dd3bc30b4cf4518f49397aa1de6c))
+
+Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+
+- Record the admin feature's design and implementation plan
+  ([`e54a456`](https://github.com/Indonesia-AI-Institute/AI-Learning-Platform/commit/e54a45691409ea5fdf5bf1a5cc25e5bb75a50777))
+
+The design and the task-by-task plan the work followed, kept because both carry decisions that are
+  not recoverable from the diff: why the schema change lives in Alembic under a backend-go-only
+  constraint, why AdminUserRow wraps UserResponse instead of extending it, why the CSV import has no
+  transaction, and which planned tasks turned out to be unnecessary once the existing code was read.
+
+Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+
+- Record the parity run and correct the Go CI coverage claim
+  ([`314d0be`](https://github.com/Indonesia-AI-Institute/AI-Learning-Platform/commit/314d0be378467637f2332ff1aefe5d5071565f31))
+
+make parity now passes on this branch (156 steps identical, 17 deliberate differences checked), so
+  it moves from "not done" to the verified list in the PR description.
+
+The root CLAUDE.md said test-integration surfaces a Go-backend check, but test-integration.yml has
+  no Go job; only test-unit does. State what each job actually covers and that parity runs locally
+  only.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+- Record the users-table layout fix in the PR description
+  ([`9c6d174`](https://github.com/Indonesia-AI-Institute/AI-Learning-Platform/commit/9c6d174307fcc94520b96e6aec0d494421c9c806))
+
+Moves the 1280px layout problem from "not done" to fixed, with the before/after measurements, the
+  new tests and after screenshots.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+### Features
+
+- **backend-go**: Admin user detail, guarded role change and a status audit
+  ([`6b558ad`](https://github.com/Indonesia-AI-Institute/AI-Learning-Platform/commit/6b558adda6a3e75a6ca79a3df0247badb9215535))
+
+Adds what the admin screens need beyond the account actions that already existed, plus an audit
+  trail for who performed them.
+
+Schema (Alembic, in src/backend, which owns it per backend-go rule 2): revision 1195ce546d23 adds
+  users.status_changed_by and status_changed_at, both nullable, FK ON DELETE SET NULL.
+  utils.SchemaRevision is bumped to match — nothing asserts that constant, so it is easy to miss.
+
+- ChangeStatus now records the acting admin and the time in the same statement that moves the
+  status, so the audit cannot describe a different transition - GET /admin/users returns
+  AdminUserRow: class_count, class_names and last_active alongside the user. A separate type, not
+  extra fields on UserResponse, which /auth/me returns to every signed-in student. The aggregates
+  are three batched queries, never one per row. - GET /admin/users/:user_id returns the account,
+  class membership, the activity rollup reused from AnalyticsService.ForUser, and the audit
+  attribution. Literacy is present and always null — there is no literacy backend, and null is not
+  0, which would read as a real score. - PATCH /admin/users/:user_id/role, guarded. Unlike the
+  status transitions this would have gone through a bare UPDATE with no checks, and a role change
+  that orphans data leaves courses owned by a non-teacher. All four guards run inside the existing
+  advisory lock: no demoting the last active admin, no self-demotion, no student with enrollments
+  becoming a teacher, no teacher who owns courses becoming a student. teacher -> admin is allowed
+  even with courses, because an admin manages every course, so nothing is orphaned.
+
+Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+
+- **backend-go**: Bulk user import from CSV
+  ([`8451492`](https://github.com/Indonesia-AI-Institute/AI-Learning-Platform/commit/84514929a24645e3d0e0fd3c7acb15c984cda848))
+
+Two phases behind the admin screens' upload/preview/done wizard: POST /admin/users/import/validate
+  is a dry run returning a per-row verdict, POST /admin/users/import creates the rows that pass.
+
+The CSV arrives as a JSON string field rather than a multipart upload. There is no multipart
+  handling anywhere in this service, and ParseBody already reads bodies up to 10MB and feeds the
+  pydantic-shaped utils.Errors pipeline; a 500-row file is about 40KB. Adding multipart would have
+  made this the only such path and bypassed all of that.
+
+Parsing is a pure function over the text so it is fully unit testable. It handles the shapes real
+  files arrive in: a UTF-8 BOM, which Excel on Windows writes and which otherwise makes the first
+  header silently fail the column check, CRLF endings, and a trailing blank line. Role is teacher or
+  student only; bulk admin creation is not offered. The 500-row cap is enforced here, not only in
+  the UI.
+
+Rows are created through the existing UserAdminService.Create, so an imported account is identical
+  to one made singly: active, with a temporary password it must replace. Those passwords are
+  returned once in the response and exist nowhere else — not persisted, not logged, and no endpoint
+  can re-serve them.
+
+There is deliberately no transaction. Rolling back would destroy accounts whose only password copy
+  is in a response already sent. Instead created and skipped are counted from the rows after the
+  work, so the report always matches what actually happened.
+
+Known limit: bcrypt at cost 12 takes about 335ms per account, so 500 rows takes about 42 seconds
+  even across a worker pool. If real imports approach the cap, lower it rather than lengthening
+  timeouts.
+
+Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+
+- **frontend**: Admin user detail, role change and CSV import
+  ([`22c173a`](https://github.com/Indonesia-AI-Institute/AI-Learning-Platform/commit/22c173ac4a85e8568078becbc8910765172019c2))
+
+Completes the admin screens against the new Go endpoints. The users table, its tabs, search, role
+  filter, pagination and status actions already existed and are left alone.
+
+- users table: a Classes column and a Last active column, plus a Manage link to the new detail page.
+  The API sends class_count and class_names rather than a formatted string, so the wording lives
+  here — an admin reads "All classes" from their role, a teacher a count, a student the first two
+  class names and a +N remainder. - user detail: account, the status audit line, a guarded role
+  change, password and access actions, and an activity summary linking to the existing per-student
+  analytics page rather than rebuilding transcripts. Literacy reads "Not measured yet", never 0. -
+  CSV import wizard: upload, a preview of per-row verdicts, then the result. The passwords are shown
+  once and the download is built in the browser from that response, so no endpoint can re-serve
+  them; closing the dialog unmounts the wizard, so a previous run cannot reappear. The dialog cannot
+  be dismissed mid-import, because the backend does not roll back.
+
+A 409 from the server is always surfaced verbatim. Those messages name the remedy ("This user still
+  owns 3 courses. Reassign or delete them before changing the role."), so a generic failure would
+  waste the admin's time. A refused role change also puts the select back to the role the account
+  actually has, rather than leaving it on the attempted one as though it half-applied.
+
+Two cells are width-capped. Without that the two new columns pushed the Actions column, Manage link
+  included, off-screen at every desktop width — 229px of overflow at 1440. No test caught it,
+  because happy-dom has no layout engine; it took a screenshot.
+
+Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+
+
 ## v1.4.0 (2026-12-03)
 
 ### Documentation

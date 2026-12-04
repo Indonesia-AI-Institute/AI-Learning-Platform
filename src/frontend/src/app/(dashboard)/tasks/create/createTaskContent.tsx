@@ -11,6 +11,7 @@ import { getErrorMessage } from "@/lib/errors";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { TutorAgentSelect } from "@/components/tasks/TutorAgentSelect";
 
 import { ArrowLeft } from "lucide-react";
 
@@ -25,6 +26,7 @@ export default function CreateTaskContent() {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [dueDate, setDueDate] = useState("");
+  const [agentId, setAgentId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const createMutation = useMutation({
@@ -33,6 +35,7 @@ export default function CreateTaskContent() {
         title,
         description: description || undefined,
         due_date: dueDate || undefined,
+        agent_id: agentId ?? undefined,
       }),
 
     onSuccess: () => {
@@ -137,6 +140,8 @@ export default function CreateTaskContent() {
               }
             />
           </div>
+
+          <TutorAgentSelect value={agentId} onChange={setAgentId} preselectDefault />
 
           {error && (
             <p className="text-sm text-destructive">

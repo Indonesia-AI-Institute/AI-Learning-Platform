@@ -51,11 +51,11 @@ func (h *AdminHandler) ListUsers(c echo.Context) error {
 	if q := query(c, "q"); q != nil {
 		f.Query = *q
 	}
-	users, err := h.svc.List(c.Request().Context(), f, skip, limit)
+	rows, err := h.svc.ListRows(c.Request().Context(), f, skip, limit)
 	if err != nil {
 		return err
 	}
-	return c.JSON(http.StatusOK, model.NewUserResponses(users))
+	return c.JSON(http.StatusOK, rows)
 }
 
 func (h *AdminHandler) Summary(c echo.Context) error {
@@ -64,6 +64,24 @@ func (h *AdminHandler) Summary(c echo.Context) error {
 		return err
 	}
 	return c.JSON(http.StatusOK, s)
+}
+
+// GetUser is the admin user-detail screen's header. The screen's session
+// list and prompt-category breakdown are fetched from their own routes
+// (/chat/teacher/student/:student_id/sessions and
+// /analytics/student/:student_id/classifications), which an admin may
+// call, so they are not repeated here.
+func (h *AdminHandler) GetUser(c echo.Context) error {
+	var errs utils.Errors
+	id := pathUUID(c, &errs, "user_id")
+	if err := errs.Err(); err != nil {
+		return err
+	}
+	d, err := h.svc.Detail(c.Request().Context(), id)
+	if err != nil {
+		return serviceError(err, http.StatusNotFound)
+	}
+	return c.JSON(http.StatusOK, d)
 }
 
 func (h *AdminHandler) CreateUser(c echo.Context) error {
@@ -77,6 +95,63 @@ func (h *AdminHandler) CreateUser(c echo.Context) error {
 		return serviceError(err, http.StatusBadRequest)
 	}
 	return c.JSON(http.StatusCreated, model.UserWithPassword{User: model.NewUserResponse(u), TemporaryPassword: password})
+}
+
+// ImportValidate is the import wizard's preview step: it parses the CSV,
+// checks every row (including against the accounts that already exist)
+// and creates nothing, so an admin sees what would happen before it
+// does. A file that cannot be read at all — no rows, a missing column,
+// more rows than the cap — is a 400 naming what to fix; anything wrong
+// with a single row is reported in that row's "problem".
+func (h *AdminHandler) ImportValidate(c echo.Context) error {
+	var errs utils.Errors
+	text := parseAdminImport(&errs, middleware.Body(c))
+	if err := errs.Err(); err != nil {
+		return err
+	}
+	rows, err := h.svc.ImportValidate(c.Request().Context(), text)
+	if err != nil {
+		return serviceError(err, http.StatusBadRequest)
+	}
+	return c.JSON(http.StatusOK, model.ImportPreview{Rows: importRows(rows)})
+}
+
+// Import creates an account for every row that passes. It answers 200
+// rather than 201 because it is a report of a batch that may have
+// created nothing: the body says how many were created, how many were
+// skipped, and why each skipped row was.
+//
+// The one-time passwords are in this response and nowhere else — they
+// are stored only as hashes and no route serves them again — so the
+// browser builds the admin's download from this body.
+func (h *AdminHandler) Import(c echo.Context) error {
+	var errs utils.Errors
+	text := parseAdminImport(&errs, middleware.Body(c))
+	if err := errs.Err(); err != nil {
+		return err
+	}
+	out, err := h.svc.Import(c.Request().Context(), text)
+	if err != nil {
+		return serviceError(err, http.StatusBadRequest)
+	}
+	res := model.ImportResult{Created: out.Created, Skipped: out.Skipped, Rows: importRows(out.Rows),
+		Passwords: make([]model.ImportedPassword, 0, len(out.Passwords))}
+	for _, p := range out.Passwords {
+		res.Passwords = append(res.Passwords, model.ImportedPassword{Email: p.Email, TemporaryPassword: p.TemporaryPassword})
+	}
+	return c.JSON(http.StatusOK, res)
+}
+
+// importRows is the wire form of the per-row verdicts, in the file's
+// order. A row the file got wrong has no role, which is an empty string
+// here rather than a made-up one.
+func importRows(rows []service.ImportRow) []model.ImportRow {
+	out := make([]model.ImportRow, len(rows))
+	for i, r := range rows {
+		out[i] = model.ImportRow{Line: r.Line, FullName: r.FullName, Email: r.Email,
+			IDNumber: r.IDNumber, Role: r.Role.APIValue(), Problem: r.Problem}
+	}
+	return out
 }
 
 // statusChange runs one approve/reject/suspend/reactivate: 404 for an
@@ -117,6 +192,26 @@ func (h *AdminHandler) Reactivate(c echo.Context) error {
 	return h.statusChange(c, func(s *service.UserAdminService, c echo.Context, a *model.User, id uuid.UUID) (*model.User, error) {
 		return s.Reactivate(c.Request().Context(), a, id)
 	})
+}
+
+// ChangeRole changes an account's role. It is deliberately not one of
+// the statusChange actions above: the service refuses it with a 409 when
+// the change would leave the platform without an admin, demote the caller
+// themselves, or orphan the courses or enrollments that still reference
+// the account.
+func (h *AdminHandler) ChangeRole(c echo.Context) error {
+	var errs utils.Errors
+	// Path, then body, in FastAPI's order.
+	id := pathUUID(c, &errs, "user_id")
+	role := parseAdminChangeRole(&errs, middleware.Body(c))
+	if err := errs.Err(); err != nil {
+		return err
+	}
+	u, err := h.svc.ChangeRole(c.Request().Context(), middleware.CurrentUser(c), id, role)
+	if err != nil {
+		return serviceError(err, http.StatusNotFound)
+	}
+	return c.JSON(http.StatusOK, model.NewUserResponse(u))
 }
 
 func (h *AdminHandler) ResetPassword(c echo.Context) error {

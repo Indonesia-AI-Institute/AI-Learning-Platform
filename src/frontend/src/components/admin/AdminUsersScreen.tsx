@@ -3,12 +3,14 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { Plus, Search } from "lucide-react";
+import Link from "next/link";
+import { Plus, Search, Upload } from "lucide-react";
 
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { CreateUserDialog } from "@/components/admin/CreateUserDialog";
+import { CsvImportDialog } from "@/components/admin/CsvImportDialog";
 import { TemporaryPasswordDialog } from "@/components/admin/TemporaryPasswordDialog";
-import { UserActionButtons, useUserActionFlow } from "@/components/admin/UserActions";
+import { UserActionMenu, useUserActionFlow } from "@/components/admin/UserActions";
 import { UserStatusBadge } from "@/components/admin/UserStatusBadge";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -24,7 +26,7 @@ import {
 import { Tabs, TabsCount, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useRequireAdmin } from "@/hooks/useRequireAdmin";
 import { adminService } from "@/services/admin.service";
-import type { UserWithPassword } from "@/types/admin.types";
+import type { AdminUserRow, UserWithPassword } from "@/types/admin.types";
 import type { UserRole, UserStatus } from "@/types/auth.types";
 
 type StatusTab = UserStatus | "all";
@@ -39,6 +41,27 @@ const TABS: { value: StatusTab; label: string }[] = [
 ];
 
 const ROLE_LABEL: Record<UserRole, string> = { student: "Student", teacher: "Teacher", admin: "Admin" };
+
+// The API sends structured values, not a formatted string, so the wording
+// lives here. An admin reaches every class by role, not by a stored list;
+// class_names is unbounded, so only the first two are shown.
+function classesLabel(u: AdminUserRow): string {
+  if (u.role === "admin") return "All classes";
+  if (u.role === "teacher") {
+    return u.class_count > 0 ? `${u.class_count} ${u.class_count === 1 ? "class" : "classes"}` : "—";
+  }
+  const [first, second, ...rest] = u.class_names;
+  if (!first) return "—";
+  const shown = second ? `${first}, ${second}` : first;
+  return rest.length > 0 ? `${shown} +${rest.length}` : shown;
+}
+
+// The Actions column stays pinned to the right edge of the table's scroll
+// area, so Manage and the row menu are reachable at any width; the other
+// columns scroll beneath it when the table is wider than its container
+// (narrow screens, or the sidebar expanded at 1024px). Pinned cells need an
+// opaque background, or the scrolled columns show through.
+const PINNED = "sticky right-0 border-l border-border";
 
 function isStatusTab(v: string | null): v is StatusTab {
   return TABS.some((t) => t.value === v);
@@ -68,6 +91,7 @@ export function AdminUsersScreen({ initialStatus }: { initialStatus: string | nu
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const [creating, setCreating] = useState(false);
+  const [importing, setImporting] = useState(false);
   const [created, setCreated] = useState<UserWithPassword | null>(null);
   const flow = useUserActionFlow();
 
@@ -111,10 +135,16 @@ export function AdminUsersScreen({ initialStatus }: { initialStatus: string | nu
               Approve registrations, add accounts and control who can sign in.
             </p>
           </div>
-          <Button onClick={() => setCreating(true)}>
-            <Plus />
-            Add user
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="secondary" onClick={() => setImporting(true)}>
+              <Upload />
+              Import from CSV
+            </Button>
+            <Button onClick={() => setCreating(true)}>
+              <Plus />
+              Add user
+            </Button>
+          </div>
         </div>
 
         <Tabs value={tab} onValueChange={changeTab}>
@@ -175,22 +205,34 @@ export function AdminUsersScreen({ initialStatus }: { initialStatus: string | nu
                 <TableRow>
                   <TableHead>Name</TableHead>
                   <TableHead>Role</TableHead>
+                  <TableHead>Classes</TableHead>
                   <TableHead>School ID</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead>{tab === "pending" ? "Requested" : "Joined"}</TableHead>
-                  <TableHead className="text-right">Actions</TableHead>
+                  <TableHead>Last active</TableHead>
+                  <TableHead className={`${PINNED} z-[2] text-right`}>Actions</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {rows.map((u) => (
-                  <TableRow key={u.id}>
+                  <TableRow key={u.id} className="group">
                     <TableCell>
-                      <div className="flex flex-col">
-                        <span className="font-semibold text-foreground">{u.full_name}</span>
-                        <span className="text-xs text-muted-foreground">{u.email}</span>
+                      {/* Capped so a long email cannot widen the table — see
+                          the Classes cell below. */}
+                      <div className="flex max-w-[190px] flex-col">
+                        <span className="truncate font-semibold text-foreground">{u.full_name}</span>
+                        <span className="truncate text-xs text-muted-foreground" title={u.email}>
+                          {u.email}
+                        </span>
                       </div>
                     </TableCell>
                     <TableCell>{ROLE_LABEL[u.role]}</TableCell>
+                    {/* Capped: a student's class list is unbounded (6 is already
+                        real in dev data) and uncapped it pushed the Actions
+                        column off-screen at every desktop width. */}
+                    <TableCell className="max-w-[140px] truncate" title={classesLabel(u)}>
+                      {classesLabel(u)}
+                    </TableCell>
                     <TableCell className="font-mono text-xs">{u.id_number ?? "—"}</TableCell>
                     <TableCell>
                       <div className="flex flex-col items-start gap-1">
@@ -203,13 +245,28 @@ export function AdminUsersScreen({ initialStatus }: { initialStatus: string | nu
                     <TableCell className="whitespace-nowrap">
                       {new Date(u.created_at).toLocaleDateString()}
                     </TableCell>
-                    <TableCell className="text-right">
-                      <UserActionButtons
-                        user={u}
-                        currentUserId={me?.id}
-                        busy={flow.busyId === u.id}
-                        onAction={flow.run}
-                      />
+                    <TableCell>
+                      {u.last_active ? (
+                        <span className="whitespace-nowrap">{new Date(u.last_active).toLocaleDateString()}</span>
+                      ) : (
+                        <span className="text-muted-foreground">No chat activity</span>
+                      )}
+                    </TableCell>
+                    <TableCell className={`${PINNED} bg-card text-right group-hover:bg-background`}>
+                      <div className="flex items-center justify-end gap-2">
+                        <Link
+                          href={`/admin/users/${u.id}`}
+                          className="font-semibold whitespace-nowrap text-primary underline"
+                        >
+                          Manage
+                        </Link>
+                        <UserActionMenu
+                          user={u}
+                          currentUserId={me?.id}
+                          busy={flow.busyId === u.id}
+                          onAction={flow.run}
+                        />
+                      </div>
                     </TableCell>
                   </TableRow>
                 ))}
@@ -228,6 +285,7 @@ export function AdminUsersScreen({ initialStatus }: { initialStatus: string | nu
 
         {flow.dialogs}
         <CreateUserDialog open={creating} onOpenChange={setCreating} onCreated={setCreated} />
+        <CsvImportDialog open={importing} onOpenChange={setImporting} />
         <TemporaryPasswordDialog result={created} reason="created" onClose={() => setCreated(null)} />
       </div>
     </DashboardLayout>

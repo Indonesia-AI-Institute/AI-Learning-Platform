@@ -12,6 +12,19 @@ services:
     networks:
       - ai-learning-net
 
+  # BACKEND API (GO)
+  # Same routes, same database as `api` above. Runs no migrations — those
+  # belong to the Python image, which applies them on start. Like `api`,
+  # no host port mapping (CLAUDE.md Critical Rule 2).
+  api-go:
+    image: ghcr.io/indonesia-ai-institute/ai-learning-platform-api-go:${IMAGE_TAG:-latest}
+    container_name: ailearning-api-go
+    restart: unless-stopped
+    env_file:
+      - .env.be
+    networks:
+      - ai-learning-net
+
   # FRONTEND
   frontend:
     image: ghcr.io/indonesia-ai-institute/ai-learning-platform-frontend:${IMAGE_TAG:-latest}

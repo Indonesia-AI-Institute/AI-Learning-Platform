@@ -70,10 +70,13 @@ type User struct {
 	Status             UserStatus
 	IDNumber           *string
 	MustChangePassword bool
-	CreatedAt          time.Time
-	UpdatedAt          time.Time
-	IsDeleted          bool
-	DeletedAt          *time.Time
+	// Audit trail for the last status change: which admin made it, and when.
+	StatusChangedBy *uuid.UUID
+	StatusChangedAt *time.Time
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+	IsDeleted       bool
+	DeletedAt       *time.Time
 }
 
 func (User) TableName() string { return "users" }

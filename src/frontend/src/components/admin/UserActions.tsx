@@ -1,9 +1,13 @@
 "use client";
 
 import { useState } from "react";
+import { MoreHorizontal } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { TemporaryPasswordDialog } from "@/components/admin/TemporaryPasswordDialog";
 import { useUserAdmin } from "@/hooks/useUserAdmin";
 import { getErrorMessage } from "@/lib/errors";
@@ -125,6 +129,35 @@ interface UserActionButtonsProps {
   currentUserId?: string;
   busy: boolean;
   onAction: (user: User, action: UserAction) => void;
+}
+
+// The same actions as UserActionButtons, behind one icon button: for a
+// table, where a column of buttons whose count and width vary by status
+// cannot stay inside the visible area.
+export function UserActionMenu({ user, currentUserId, busy, onAction }: UserActionButtonsProps) {
+  if (user.id === currentUserId) {
+    return <span className="text-xs text-muted-foreground">You</span>;
+  }
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button size="icon-sm" variant="ghost" disabled={busy} aria-label={`Actions for ${user.full_name}`}>
+          <MoreHorizontal />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        {actionsFor(user).map((action) => (
+          <DropdownMenuItem
+            key={action}
+            variant={VARIANTS[action] === "destructive" ? "destructive" : "default"}
+            onSelect={() => onAction(user, action)}
+          >
+            {LABELS[action]}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
 }
 
 export function UserActionButtons({ user, currentUserId, busy, onAction }: UserActionButtonsProps) {

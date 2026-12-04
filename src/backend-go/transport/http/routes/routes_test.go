@@ -1,11 +1,17 @@
 package routes
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"sort"
 	"strings"
 	"testing"
 
+	"github.com/labstack/echo/v4"
+
+	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/transport/http/handler"
 	mw "github.com/indonesia-ai-institute/ai-learning-platform/backend-go/transport/http/middleware"
+	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/utils"
 )
 
 // Every access rule and body flag must name a real route: a typo would
@@ -91,5 +97,88 @@ func TestPasswordChangeRoutes(t *testing.T) {
 	sort.Strings(got)
 	if strings.Join(got, ",") != "GET /auth/me,POST /auth/change-password" {
 		t.Fatalf("password-change routes: %v", got)
+	}
+}
+
+// testRouter is every handler routes.json names, with nil services: the
+// route table is registered and matched here, never served, so the
+// services are never touched.
+func testRouter() *Router {
+	return &Router{
+		Health:     handler.NewHealthHandler(),
+		Auth:       handler.NewAuthHandler(nil, &utils.Config{}),
+		Course:     handler.NewCourseHandler(nil),
+		Class:      handler.NewClassHandler(nil),
+		Enrollment: handler.NewEnrollmentHandler(nil),
+		Task:       handler.NewTaskHandler(nil),
+		Chat:       handler.NewChatHandler(nil, nil),
+		Analytics:  handler.NewAnalyticsHandler(nil, nil),
+		Setup:      handler.NewSetupHandler(nil),
+		Admin:      handler.NewAdminHandler(nil),
+	}
+}
+
+// matched registers the real route table and reports which route the
+// router picked for a GET, and what it bound :user_id to.
+func matched(t *testing.T, target string) (path, userID string) {
+	t.Helper()
+	return matchedMethod(t, http.MethodGet, target)
+}
+
+// matchedMethod is matched for any method. Middleware added with Use runs
+// after the router has matched, so c.Path() is the registered path;
+// short-circuiting there keeps authentication (and the nil services
+// behind it) out of the way, and the body middleware with it, so a POST
+// needs no body.
+func matchedMethod(t *testing.T, method, target string) (path, userID string) {
+	t.Helper()
+	e := echo.New()
+	e.Use(func(echo.HandlerFunc) echo.HandlerFunc {
+		return func(c echo.Context) error {
+			path, userID = c.Path(), c.Param("user_id")
+			return c.NoContent(http.StatusOK)
+		}
+	})
+	if _, err := SetupRoutes(e, testRouter(), mw.NewAuth(nil)); err != nil {
+		t.Fatalf("setup routes: %v", err)
+	}
+	rec := httptest.NewRecorder()
+	e.ServeHTTP(rec, httptest.NewRequest(method, target, nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("%s %s: router answered %d before matching a route", method, target, rec.Code)
+	}
+	return path, userID
+}
+
+// /admin/users/summary and /admin/users/:user_id overlap. Which one wins
+// is the router's business, not ours, so assert it rather than trusting
+// that the static path happens to be registered first: a user detail
+// request for the id "summary" would quietly serve the wrong body, and a
+// summary served by the detail handler would 422.
+func TestSummaryIsNotShadowedByUserDetail(t *testing.T) {
+	const prefix = "/api/v1/admin/users/"
+	if path, id := matched(t, prefix+"summary"); path != prefix+"summary" || id != "" {
+		t.Errorf("GET %ssummary matched %q with user_id=%q", prefix, path, id)
+	}
+	// And the detail route is still reachable for a real id.
+	want := prefix + ":user_id"
+	id := "1f5b2a0c-8f7d-4c1e-9a3b-2d6e7c8a9b01"
+	if path, got := matched(t, prefix+id); path != want || got != id {
+		t.Errorf("GET %s%s matched %q with user_id=%q, want %q", prefix, id, path, got, want)
+	}
+}
+
+// The import routes sit under the same /admin/users/ prefix as the user
+// detail route. Echo prefers a static segment over a parameterised one
+// whichever was registered first, but that is the router's business and
+// not ours, so it is asserted here: an import posted to a router that
+// matched /admin/users/:user_id would 422 on "import" as a uuid, and the
+// two-step wizard would break on its first call.
+func TestImportIsNotShadowedByUserDetail(t *testing.T) {
+	const prefix = "/api/v1/admin/users/"
+	for _, target := range []string{prefix + "import", prefix + "import/validate"} {
+		if path, id := matchedMethod(t, http.MethodPost, target); path != target || id != "" {
+			t.Errorf("POST %s matched %q with user_id=%q", target, path, id)
+		}
 	}
 }

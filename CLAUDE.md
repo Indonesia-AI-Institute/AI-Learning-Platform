@@ -24,9 +24,11 @@ or `src/frontend/` — this file intentionally doesn't repeat their content.
 
 ```
 src/backend/    FastAPI + SQLAlchemy + PostgreSQL — see its own CLAUDE.md
-src/backend-go/ Go port of the same API (same routes, same database), not
-                in CI yet; it alone implements the admin role and account
-                approval, so the web app needs it — see its own CLAUDE.md
+src/backend-go/ Go port of the same API (same routes, same database),
+                tested and image-built in CI and published to GHCR
+                alongside the other two; it alone implements the admin
+                role and account approval, so the web app needs it — see
+                its own CLAUDE.md
 src/frontend/   Next.js 16 + React 19 — see its own CLAUDE.md
 docker-compose.yml        dev: builds both images locally, bundles a local db
 docker-compose.prod.yml   prod: pulls prebuilt GHCR images, no bundled db
@@ -47,7 +49,7 @@ docker-compose.go.yml     dev overlay, opt-in: adds the Go API (src/backend-go)
                           tests only, fast
   pr-validate.yml        every PR into main: unit + integration, then
                           (only if both pass) a real Docker build of
-                          both images (no push to GHCR)
+                          all three images (no push to GHCR)
   release.yml            push to main: semantic-release (tags, pushes,
                           creates a GitHub Release) -> if a version was
                           cut, re-run unit + integration -> build+push
@@ -94,19 +96,19 @@ raise the tradeoff again rather than silently reintroducing the root
 **2. `docker-compose.yml` is dev, `docker-compose.prod.yml` is prod — don't
 merge them, and don't assume one mirrors the other's tuning.** Dev builds
 both images locally (`build:` context) and bundles a local `db` service;
-prod pulls prebuilt `ghcr.io/.../*-api` / `*-frontend` images at
-`${IMAGE_TAG:-latest}` and assumes an external/managed Postgres, with no
-host port mapping for the API at all (not internet-exposed directly in
-production). These two files are allowed to diverge on purpose, this
-isn't drift to "fix."
+prod pulls prebuilt `ghcr.io/.../*-api` / `*-api-go` / `*-frontend`
+images at `${IMAGE_TAG:-latest}` and assumes an external/managed
+Postgres, with no host port mapping for either API at all (not
+internet-exposed directly in production). These two files are allowed to
+diverge on purpose, this isn't drift to "fix."
 
 **3. CI runs tests on every push and PR, but nothing currently blocks a
 merge on a red check — and can't yet.** `test.yml` runs both projects'
 *unit* suites on every push to a feature branch (fast, no Postgres);
 `pr-validate.yml` runs *both* unit and integration on every PR into
-`main`, then a real (unpushed) Docker build of both images if those pass;
-`release.yml` re-runs *both unit and integration again* immediately
-before building the final image — this duplicates the PR-time run, but
+`main`, then a real (unpushed) Docker build of all three images if those
+pass; `release.yml` re-runs *both unit and integration again* immediately
+before building the final images — this duplicates the PR-time run, but
 deliberately: since nothing enforces that PR check passing before a
 merge is allowed (see below), this is the actual last gate before a real,
 tagged image ships, not a redundant formality. Requiring those checks to
@@ -192,8 +194,12 @@ don't "fix" them without a product decision:
   the repo public or upgrading the org's plan is a real decision for
   whoever owns that call, not something to do unilaterally — once either
   happens, the required checks would be `pr-validate.yml`'s `test-unit`
-  and `test-integration` (each surfacing a backend and a frontend check),
-  plus `test-build-api` and `test-build-frontend`.
+  (surfacing a Python-backend, a Go-backend and a frontend check) and
+  `test-integration` (a Python-backend and a frontend check — the Go
+  API has no integration job; its parity suite, `make parity` in
+  `src/backend-go`, needs Docker and both backends and runs only
+  locally), plus `test-build-api`, `test-build-api-go` and
+  `test-build-frontend`.
 - **No automated deployment.** `.github/workflows/deploy.yml` (SSH to a
   production host, pull the latest images, restart via `deploy.sh`) was
   removed deliberately — CI now only builds and pushes images to GHCR on

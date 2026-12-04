@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 	"time"
 
@@ -31,9 +32,45 @@ type UserRepository interface {
 	// calls are serialized, so exactly one can succeed.
 	CreateFirstAdmin(ctx context.Context, u *model.User) error
 	// ChangeStatus moves a user to the status `to`, provided it is now in
-	// one of `from`. Taking an admin out of ACTIVE fails with ErrLastAdmin
-	// when no other active admin would remain.
-	ChangeStatus(ctx context.Context, id uuid.UUID, from []model.UserStatus, to model.UserStatus) (*model.User, error)
+	// one of `from`, and records `by` (the admin performing it) and the
+	// time as the account's last status change. Taking an admin out of
+	// ACTIVE fails with ErrLastAdmin when no other active admin would
+	// remain.
+	ChangeStatus(ctx context.Context, id uuid.UUID, from []model.UserStatus, to model.UserStatus, by uuid.UUID) (*model.User, error)
+	// ChangeRole moves a user to the role `to`, under the same lock
+	// ChangeStatus takes, with `by` the admin asking for it. Asking for
+	// the role the user already has writes nothing. It fails with
+	// ErrSelfRoleChange when an admin is changing their own role,
+	// ErrLastAdmin when it would take the last active admin out of the
+	// admin role, and *RoleDataError when rows of the old role's data
+	// would be left pointing at a user whose new role cannot hold them.
+	ChangeRole(ctx context.Context, id uuid.UUID, to model.UserRole, by uuid.UUID) (*model.User, error)
+	// AdminRows returns the admin users table's per-user aggregates for
+	// the given users, in a bounded number of queries however many ids
+	// are passed. Users with nothing to report are absent from the map.
+	AdminRows(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]AdminRowData, error)
+	// Taken reports which of the given email addresses and ID numbers
+	// already belong to an account, in two queries however many are
+	// passed, so a whole user import can be checked at once. Addresses
+	// include soft-deleted accounts, which still hold the address in the
+	// unique index and would fail an insert; ID numbers do not, since
+	// they are not unique in the schema and a soft-deleted account is
+	// hidden from every screen.
+	Taken(ctx context.Context, emails, idNumbers []string) (TakenUsers, error)
+}
+
+// TakenUsers are the email addresses and ID numbers that are already in
+// use, as sets.
+type TakenUsers struct {
+	Emails    map[string]bool
+	IDNumbers map[string]bool
+}
+
+// AdminRowData are the per-user aggregates the admin users table needs.
+type AdminRowData struct {
+	ClassCount int
+	ClassNames []string
+	LastActive *time.Time
 }
 
 type UserFilter struct {
@@ -54,7 +91,36 @@ var (
 	ErrSetupComplete  = errors.New("an admin account already exists")
 	ErrLastAdmin      = errors.New("the last active admin cannot be deactivated")
 	ErrDuplicateEmail = errors.New("email already registered")
+	// ErrSelfRoleChange is an admin changing their own role. Changing it
+	// away from admin would cost them the admin screens mid-request, and
+	// two admins doing it at once could leave none.
+	ErrSelfRoleChange = errors.New("an admin cannot change their own role")
 )
+
+// RoleDataKind names the rows a refused role change would have orphaned.
+type RoleDataKind string
+
+const (
+	// RoleDataCourses: courses.teacher_id references the user.
+	RoleDataCourses RoleDataKind = "courses"
+	// RoleDataEnrollments: enrollments.student_id references the user.
+	RoleDataEnrollments RoleDataKind = "enrollments"
+)
+
+// RoleDataError is ChangeRole refusing to leave N rows of Kind pointing
+// at a user whose new role cannot hold them — courses owned by a student,
+// say, which no teacher view would ever show again. Nothing is deleted by
+// a role change; the damage is a reference that no longer means anything,
+// so the remedy (reassign or remove those rows) is the admin's to take,
+// and N is reported so they know how much there is.
+type RoleDataError struct {
+	Kind RoleDataKind
+	N    int64
+}
+
+func (e *RoleDataError) Error() string {
+	return strconv.FormatInt(e.N, 10) + " " + string(e.Kind) + " still reference this user"
+}
 
 // StatusConflictError is ChangeStatus refusing a transition from the
 // user's current status.
@@ -157,7 +223,7 @@ func (r *userRepository) CreateFirstAdmin(ctx context.Context, u *model.User) er
 	})
 }
 
-func (r *userRepository) ChangeStatus(ctx context.Context, id uuid.UUID, from []model.UserStatus, to model.UserStatus) (*model.User, error) {
+func (r *userRepository) ChangeStatus(ctx context.Context, id uuid.UUID, from []model.UserStatus, to model.UserStatus, by uuid.UUID) (*model.User, error) {
 	var out *model.User
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Exec(adminLock).Error; err != nil {
@@ -189,14 +255,239 @@ func (r *userRepository) ChangeStatus(ctx context.Context, id uuid.UUID, from []
 				return ErrLastAdmin
 			}
 		}
+		// The audit fields are written in the same statement as the
+		// status, so they can never describe a different transition.
+		now := utils.Now()
 		if err := tx.Model(&model.User{}).Where("id = ?", id).
-			Updates(map[string]any{"status": to, "updated_at": utils.Now()}).Error; err != nil {
+			Updates(map[string]any{
+				"status":            to,
+				"updated_at":        now,
+				"status_changed_by": by,
+				"status_changed_at": now,
+			}).Error; err != nil {
 			return err
 		}
 		out, err = findOne[model.User](tx.Where("id = ?", id))
 		return err
 	})
 	return out, err
+}
+
+// rolePlan is what a role change has to check before it writes: which
+// guards apply follows only from the role the user has now (and whether
+// it is an active admin seat) and the role being asked for.
+type rolePlan struct {
+	// noop: the user already has this role, so there is nothing to write
+	// and nothing to check.
+	noop bool
+	// lastAdmin: the user is leaving an active admin seat, so another
+	// active admin must remain.
+	lastAdmin bool
+	// courses: the new role cannot own a course, so none may be owned.
+	courses bool
+	// enrollments: the new role cannot be enrolled, so there may be no
+	// enrollments.
+	enrollments bool
+}
+
+// planRoleChange decides which guards a role change needs.
+//
+// Only a student is ever enrolled, so leaving STUDENT must leave no
+// enrollment behind; only a teacher or an admin owns courses
+// (User.ManagesCourses, and TeacherScope gives an admin every teacher's
+// data), so becoming STUDENT must leave no course behind. That is why
+// teacher → admin needs no count: an admin manages all courses, so the
+// courses they own stay reachable and manageable. The last-admin guard
+// mirrors ChangeStatus exactly, including counting only ACTIVE admins:
+// a pending or suspended admin holds no seat.
+func planRoleChange(cur model.UserRole, status model.UserStatus, to model.UserRole) rolePlan {
+	if cur == to {
+		return rolePlan{noop: true}
+	}
+	return rolePlan{
+		lastAdmin:   cur == model.RoleAdmin && status == model.StatusActive,
+		courses:     to == model.RoleStudent,
+		enrollments: cur == model.RoleStudent,
+	}
+}
+
+// ChangeRole is a role change done the way ChangeStatus does a status
+// change: the whole read-check-write runs in one transaction holding the
+// admin advisory lock, with the user's row locked FOR UPDATE. Checking
+// outside the transaction would be a time-of-check/time-of-use bug — two
+// admins could each see "another admin remains" and demote the other.
+//
+// The generic Update must never be used for the role column: it is a bare
+// UPDATE with no lock and no checks.
+func (r *userRepository) ChangeRole(ctx context.Context, id uuid.UUID, to model.UserRole, by uuid.UUID) (*model.User, error) {
+	var out *model.User
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Exec(adminLock).Error; err != nil {
+			return err
+		}
+		u, err := findOne[model.User](tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("id = ? AND is_deleted = false", id))
+		if err != nil {
+			return err
+		}
+		if u == nil {
+			return ErrUserNotFound
+		}
+		plan := planRoleChange(u.Role, u.Status, to)
+		if plan.noop {
+			// Already this role: idempotent, and none of the guards
+			// apply — whatever data they hold is data this role holds.
+			out = u
+			return nil
+		}
+		// Anything past here writes, so a self-change is refused first.
+		if id == by {
+			return ErrSelfRoleChange
+		}
+		if plan.lastAdmin {
+			var others int64
+			err := tx.Model(&model.User{}).Where("role = ? AND status = ? AND is_deleted = false AND id <> ?",
+				model.RoleAdmin, model.StatusActive, id).Count(&others).Error
+			if err != nil {
+				return err
+			}
+			if others == 0 {
+				return ErrLastAdmin
+			}
+		}
+		// The two cross-table counts are inside this transaction so they
+		// cannot be invalidated between the check and the write by
+		// anything that takes the same lock. A course or enrollment
+		// created in the same instant by its own route (which takes no
+		// such lock) is still possible; the window is one statement
+		// wide, and closing it fully would need a database constraint,
+		// which belongs to Alembic in src/backend.
+		if plan.courses {
+			var n int64
+			if err := tx.Model(&model.Course{}).Where("teacher_id = ?", id).Count(&n).Error; err != nil {
+				return err
+			}
+			if n > 0 {
+				return &RoleDataError{Kind: RoleDataCourses, N: n}
+			}
+		}
+		if plan.enrollments {
+			var n int64
+			if err := tx.Model(&model.Enrollment{}).Where("student_id = ?", id).Count(&n).Error; err != nil {
+				return err
+			}
+			if n > 0 {
+				return &RoleDataError{Kind: RoleDataEnrollments, N: n}
+			}
+		}
+		// Only the role: status_changed_by/at describe a status change,
+		// which this is not.
+		if err := tx.Model(&model.User{}).Where("id = ?", id).
+			Updates(map[string]any{"role": to, "updated_at": utils.Now()}).Error; err != nil {
+			return err
+		}
+		out, err = findOne[model.User](tx.Where("id = ?", id))
+		return err
+	})
+	return out, err
+}
+
+// AdminRows runs three grouped queries over the whole page of users —
+// never one per user, which would turn a page of the admin table into
+// hundreds of round trips.
+func (r *userRepository) AdminRows(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]AdminRowData, error) {
+	out := make(map[uuid.UUID]AdminRowData, len(ids))
+	// Postgres rejects "IN ()", and there is nothing to aggregate anyway.
+	if len(ids) == 0 {
+		return out, nil
+	}
+	set := func(id uuid.UUID, fn func(*AdminRowData)) {
+		d := out[id]
+		fn(&d)
+		out[id] = d
+	}
+	db := r.db.WithContext(ctx)
+
+	// The most recent chat activity, which only students produce.
+	var activity []struct {
+		UserID     uuid.UUID
+		LastActive *time.Time
+	}
+	if err := db.Model(&model.SessionAnalytics{}).
+		Select("user_id, max(created_at) AS last_active").
+		Where("user_id IN ?", ids).Group("user_id").Scan(&activity).Error; err != nil {
+		return nil, err
+	}
+	for _, a := range activity {
+		last := a.LastActive
+		set(a.UserID, func(d *AdminRowData) { d.LastActive = last })
+	}
+
+	// The classes a teacher teaches: classes belong to a course, a course
+	// to its teacher.
+	var taught []struct {
+		UserID uuid.UUID
+		N      int
+	}
+	if err := db.Model(&model.Course{}).
+		Select("courses.teacher_id AS user_id, count(classes.id) AS n").
+		Joins("JOIN classes ON classes.course_id = courses.id").
+		Where("courses.teacher_id IN ?", ids).
+		Group("courses.teacher_id").Scan(&taught).Error; err != nil {
+		return nil, err
+	}
+	for _, t := range taught {
+		n := t.N
+		set(t.UserID, func(d *AdminRowData) { d.ClassCount = n })
+	}
+
+	// The classes a student is enrolled in, by name and in name order, so
+	// the table reads the same on every request.
+	var enrolled []struct {
+		UserID uuid.UUID
+		Name   string
+	}
+	if err := db.Model(&model.Enrollment{}).
+		Select("enrollments.student_id AS user_id, classes.name AS name").
+		Joins("JOIN classes ON classes.id = enrollments.class_id").
+		Where("enrollments.student_id IN ?", ids).
+		Order("classes.name").Scan(&enrolled).Error; err != nil {
+		return nil, err
+	}
+	for _, e := range enrolled {
+		name := e.Name
+		set(e.UserID, func(d *AdminRowData) { d.ClassNames = append(d.ClassNames, name) })
+	}
+	return out, nil
+}
+
+// Taken answers a bulk import's "does this already exist?" for a whole
+// file at once: two IN queries rather than two per row.
+func (r *userRepository) Taken(ctx context.Context, emails, idNumbers []string) (TakenUsers, error) {
+	out := TakenUsers{Emails: map[string]bool{}, IDNumbers: map[string]bool{}}
+	db := r.db.WithContext(ctx)
+	// Postgres rejects "IN ()", and there is nothing to look up anyway.
+	if len(emails) > 0 {
+		var found []string
+		if err := db.Model(&model.User{}).Where("email IN ?", emails).
+			Pluck("email", &found).Error; err != nil {
+			return out, err
+		}
+		for _, e := range found {
+			out.Emails[e] = true
+		}
+	}
+	if len(idNumbers) > 0 {
+		var found []string
+		if err := db.Model(&model.User{}).Where("id_number IN ? AND is_deleted = false", idNumbers).
+			Pluck("id_number", &found).Error; err != nil {
+			return out, err
+		}
+		for _, id := range found {
+			out.IDNumbers[id] = true
+		}
+	}
+	return out, nil
 }
 
 type TokenBlacklistRepository interface {

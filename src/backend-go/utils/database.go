@@ -15,7 +15,7 @@ import (
 // SchemaRevision is the Alembic revision these models were written against.
 // The schema is owned by the Python backend's Alembic migrations
 // (src/backend/alembic); this service never creates or alters tables.
-const SchemaRevision = "0b4656e6c1bd"
+const SchemaRevision = "1195ce546d23"
 
 // Now is the timestamp used for every write. Postgres stores microseconds,
 // so truncating here keeps the value returned in a response identical to

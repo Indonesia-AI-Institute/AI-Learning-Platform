@@ -1,6 +1,49 @@
 # CHANGELOG
 
 
+## v1.6.0 (2026-12-07)
+
+### Documentation
+
+- Note that tutor agents, like approval, need the Go API
+  ([`2aaab58`](https://github.com/Indonesia-AI-Institute/AI-Learning-Platform/commit/2aaab58ebdad7f973cd2eed8ba650587511d2996))
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+### Features
+
+- **backend-go**: Tutor agents that decide how a task's tutor behaves
+  ([`931a5f7`](https://github.com/Indonesia-AI-Institute/AI-Learning-Platform/commit/931a5f7cf195d9965fb767a87d56a04ca6f608c6))
+
+Admins manage tutor agents (persona, teaching approach, guardrails, response style) under
+  /admin/agents; a task names one with agent_id, and a student's session chat now sends that agent's
+  prompt, with the course, task and instructions added, instead of the fixed direct_tutor prompt.
+
+The Alembic revision seeds a Default assistant whose persona is the direct_tutor prompt word for
+  word, so existing tasks behave as before; the parity test checks Go's prompt against Python's with
+  the task context removed. Make default pins tasks that followed the old default; the default
+  cannot be deleted; a deleted agent's tasks fall back to the default through ON DELETE SET NULL.
+  Go-only, like account approval.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+- **frontend**: Tutor agents screen and an agent picker on task forms
+  ([`4191833`](https://github.com/Indonesia-AI-Institute/AI-Learning-Platform/commit/4191833dd20a33a666ce5017a8b211b0baed95d0))
+
+Admins get /admin/agents (sidebar "Tutor agents"): search by name, description or prompt, a card
+  grid with ID, Default and Shared/Private badges, owner and task count, 6/9/12 per page; a form
+  with the four prompt sections, variable chips that insert at the caret of the section being
+  edited, and a preview of the prompt the tutor receives; confirm dialogs for make default and
+  duplicate; delete asks for the agent's ID.
+
+Task create preselects the default agent; task edit shows the task's agent (or the default it
+  follows) and sends agent_id only when changed. The picker mounts its Select only once the agents
+  load: in Chrome a Radix Select first rendered with an empty value kept its placeholder, which hid
+  the default on the edit page.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+
 ## v1.5.0 (2026-12-04)
 
 ### Bug Fixes

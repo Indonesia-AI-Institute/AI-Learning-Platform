@@ -38,6 +38,15 @@ class Task(BaseModel):
     # Kolom yang hilang — ini root cause semua bug
     is_active = Column(Boolean, default=True, nullable=False)
 
+    # The tutor agent this task's chats use; null means the default agent,
+    # which is also where a task lands when its agent is deleted.
+    agent_id = Column(
+        PGUUID(as_uuid=True),
+        ForeignKey("tutor_agents.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+
     classes = relationship(
         "Class",
         back_populates="task",

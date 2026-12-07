@@ -25,6 +25,10 @@ Rule 2.
 
 **4. The tutor's system prompt is added only by `agent.injectSystemPrompt`,
 always first.** Don't add prompts per agent (Python Critical Rule 3).
+A session chat's prompt comes from the task's tutor agent
+(`service.AssemblePrompt`, handed over through `agent.Prompted`); it
+still goes in through `injectSystemPrompt`. Tutor agents are Go-only, like
+Rule 7 — see the README's "Tutor agents" section.
 
 **5. Validation and errors are pydantic-shaped.** Use `utils.Errors` and the
 parsers in `handler/requests.go`; checks run path, then query, then body,

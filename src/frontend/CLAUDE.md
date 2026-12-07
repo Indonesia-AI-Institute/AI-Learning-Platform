@@ -150,6 +150,7 @@ only `.env.be`/`.env.fe`, no third orchestration-only env file) — if
 | `src/app/(auth)/set-password/page.tsx` | Signed in: replaces an admin-issued temporary password |
 | `src/app/(auth)/setup/page.tsx` | Public: first-run setup, creates the first admin with the server's setup code |
 | `src/app/(dashboard)/admin/users/page.tsx` | Admin only: account approval and management |
+| `src/app/(dashboard)/admin/agents/page.tsx` | Admin only: tutor agents (Go API only), the instructions a task's AI tutor follows |
 | `src/app/(dashboard)/**/page.tsx` | Protected pages — courses, classes, tasks, chat, analytics |
 | `src/proxy.ts` | Route guard — presence-only cookie check, see Critical Rule 2 |
 | `src/hooks/useAuth.ts` | login/register/logout mutations; login routes on `must_change_password` and on account-status 403s |
@@ -163,7 +164,9 @@ only `.env.be`/`.env.fe`, no third orchestration-only env file) — if
 | `src/lib/utils.ts` | `cn()` — clsx + tailwind-merge |
 | `src/components/ui/` | shadcn/ui primitives — generally no business logic, safe to treat as a black box |
 | `src/components/auth/` | `LoginScreen` (sign in + role showcase + request dialog), `LoginForm`, `RegisterForm` (the account request), `SetPasswordForm`, `SetupWizard`, `AccountStatusCard`, `AuthShell` |
-| `src/components/admin/` | `AdminUsersScreen`, `UserActions` (per-status actions and their confirmations), `CreateUserDialog`, `TemporaryPasswordDialog`, `UserStatusBadge` |
+| `src/components/admin/` | `AdminUsersScreen`, `UserActions` (per-status actions and their confirmations), `CreateUserDialog`, `TemporaryPasswordDialog`, `UserStatusBadge`, `AdminAgentsScreen`, `AgentFormDialog` |
+| `src/components/tasks/TutorAgentSelect.tsx` | The task form's tutor-agent picker (`GET /agents`) |
+| `src/lib/agents.ts` | Tutor-agent prompt preview (mirrors the Go API's `AssemblePrompt`), search and labels |
 | `src/components/chat/` | `ChatInput`, `ChatMessage`, `ChatHeader`, `StreamingMessage` |
 | `src/components/dashboard/` | `StudentDashboard`, `TeacherDashboard`, `AdminDashboard`, `StatCard` |
 | `src/components/layout/` | `DashboardLayout`, `Navbar`, `Sidebar` |

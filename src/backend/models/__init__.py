@@ -7,4 +7,5 @@ from .prompt_classification import PromptClassification
 from .session_analytics import SessionAnalytics
 from .task import Task
 from .token_blacklist import TokenBlacklist
+from .tutor_agent import TutorAgent
 from .user import User

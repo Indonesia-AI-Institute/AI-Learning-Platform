@@ -19,6 +19,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { ArrowLeft, AlertCircle } from "lucide-react";
+import { TutorAgentSelect } from "@/components/tasks/TutorAgentSelect";
 
 function resolveInitialClassId(task: Task): string {
   // The API returns class_id directly on some responses, class_info.id on others
@@ -44,6 +45,8 @@ function EditTaskForm({ task }: { task: Task }) {
   const [classId, setClassId] = useState(resolveInitialClassId(task));
   const [dueDate, setDueDate] = useState(resolveInitialDueDate(task));
   const [isActive, setIsActive] = useState(task.is_active ?? true);
+  // Only sent when changed: a task following the default keeps following it.
+  const [agentId, setAgentId] = useState<string | null>(task.agent_id ?? null);
   const [formError, setFormError] = useState("");
 
   const { data: classes, isLoading: loadingClasses } = useQuery({
@@ -61,6 +64,7 @@ function EditTaskForm({ task }: { task: Task }) {
         class_id: classId || undefined,
         due_date: dueDate ? new Date(dueDate + "T00:00:00").toISOString() : null,
         is_active: isActive,
+        ...(agentId !== (task.agent_id ?? null) ? { agent_id: agentId } : {}),
       });
     },
     onSuccess: () => {
@@ -188,6 +192,8 @@ function EditTaskForm({ task }: { task: Task }) {
               </SelectContent>
             </Select>
           </div>
+
+          <TutorAgentSelect value={agentId} onChange={setAgentId} />
 
           {formError && (
             <div className="flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2">

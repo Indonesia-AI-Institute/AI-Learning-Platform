@@ -136,6 +136,7 @@ func newServer(cfg *utils.Config, db *gorm.DB) (*echo.Echo, error) {
 	taskRepo := repository.NewTaskRepository(db)
 	sessionRepo := repository.NewSessionRepository(db)
 	chatHistoryRepo := repository.NewChatHistoryRepository(db)
+	tutorAgentRepo := repository.NewTutorAgentRepository(db)
 	// [REPOS-INIT]
 
 	llmService := llm.NewService(cfg)
@@ -148,11 +149,12 @@ func newServer(cfg *utils.Config, db *gorm.DB) (*echo.Echo, error) {
 	courseService := service.NewCourseService(courseRepo, classRepo, enrollmentRepo, userRepo)
 	classService := service.NewClassService(classRepo, courseRepo)
 	enrollmentService := service.NewEnrollmentService(enrollmentRepo, classRepo)
-	taskService := service.NewTaskService(taskRepo, courseRepo, classRepo, enrollmentRepo)
+	tutorAgentService := service.NewTutorAgentService(tutorAgentRepo)
+	taskService := service.NewTaskService(taskRepo, courseRepo, classRepo, enrollmentRepo, tutorAgentService)
 	analyticsService := service.NewAnalyticsService(db)
 	sessionService := service.NewSessionService(sessionRepo, taskRepo, courseRepo, classRepo, enrollmentRepo, analyticsService)
 	conversationService := service.NewConversationService(sessionService, chatHistoryRepo, agents,
-		agent.NewClassifier(llmService), analyticsService)
+		agent.NewClassifier(llmService), analyticsService, tutorAgentService)
 	setupService, err := service.NewSetupService(userRepo, cfg.SetupCode)
 	if err != nil {
 		return nil, err
@@ -170,6 +172,7 @@ func newServer(cfg *utils.Config, db *gorm.DB) (*echo.Echo, error) {
 	analyticsHandler := handler.NewAnalyticsHandler(analyticsService, sessionService)
 	setupHandler := handler.NewSetupHandler(setupService)
 	adminHandler := handler.NewAdminHandler(userAdminService)
+	agentHandler := handler.NewAgentHandler(tutorAgentService)
 	// [HANDLERS-INIT]
 
 	router := routes.Router{
@@ -183,6 +186,7 @@ func newServer(cfg *utils.Config, db *gorm.DB) (*echo.Echo, error) {
 		Analytics:  analyticsHandler,
 		Setup:      setupHandler,
 		Admin:      adminHandler,
+		Agent:      agentHandler,
 	}
 	// [ROUTER-HANDLERS-INIT]
 

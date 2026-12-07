@@ -27,3 +27,12 @@ func (a *DirectTutor) Generate(ctx context.Context, msgs []llm.Message) (*llm.Re
 func (a *DirectTutor) OpenStream(ctx context.Context, msgs []llm.Message) (llm.Stream, error) {
 	return a.llm.OpenStream(ctx, injectSystemPrompt(msgs, a.cfg.SystemPrompt), a.cfg.params())
 }
+
+// WithPrompt is this agent with a task's tutor-agent prompt in place of the
+// YAML one; same model settings. The prompt still goes in through
+// injectSystemPrompt, first, like any agent's.
+func (a *DirectTutor) WithPrompt(prompt string) Agent {
+	c := *a
+	c.cfg.SystemPrompt = prompt
+	return &c
+}

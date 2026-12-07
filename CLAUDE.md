@@ -217,6 +217,10 @@ don't "fix" them without a product decision:
   so the web app must run against the Go API. Porting approval to Python,
   or retiring the Python API, is the open decision. (Previously: teacher
   self-registration had no gate at all.)
+  Tutor agents (`/admin/agents`, a task's `agent_id`, and the session-chat
+  prompt built from the task's agent; Alembic revision `31b79c141d01`) are
+  Go-only in the same way: the Python API keeps sending the fixed
+  `direct_tutor` prompt.
 - **No rate limiting anywhere** (login, register, chat streaming). Needs a
   library choice and real limit values, not a quick patch.
 

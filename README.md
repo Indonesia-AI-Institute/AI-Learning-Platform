@@ -50,8 +50,8 @@ it turns into a grading problem.
   understanding question before asking for an answer, requesting an
   explanation instead of a solution — not to catch or punish AI use
   outright.
-- 🧑‍🏫 **Course, class & task management** — teachers build courses,
-  organize students into classes, and assign tasks with their own
+- 🧑‍🏫 **Class & task management** — teachers run classes with start
+  and end dates, invite students with a short code, and assign tasks with their own
   instructions and context, so every chat session (and every classification)
   is tied to a specific assignment.
 - 💬 **Task-scoped AI chat for students** — students work through an
@@ -75,8 +75,8 @@ it turns into a grading problem.
 ```
  👩‍🏫 TEACHER                              🧑‍🎓 STUDENT
  ───────────                              ───────────
- 1. Build a course, a class,
-    and a task
+ 1. Create a class, invite
+    students, add a task
                           ──────▶   2. Open the task, chat with
                                        the AI tutor about it
                                        (hint? explanation? a check
@@ -109,7 +109,7 @@ it turns into a grading problem.
 
 ### For teachers
 
-1. **Create a course, add classes, assign tasks.** Each task carries its
+1. **Create a class, invite students, assign tasks.** Each task carries its
    own instructions and context, so every conversation a student has
    about it is grounded in what was actually assigned.
 2. **Let students work.** No extra setup — the analytics are already
@@ -130,7 +130,7 @@ it turns into a grading problem.
 This is where the coaching insight actually lives — everything a teacher
 sees once students have started chatting.
 
-- **Drill down by course → class → task.** Pick any level and see just
+- **Drill down by class → task.** Pick either level and see just
   that group's activity, so a pattern in one class doesn't get buried in
   the noise of every other class you teach.
 - **A behavior-mix chart for the group.** A chart shows what percentage
@@ -159,7 +159,7 @@ you're evaluating the architecture rather than using the product.
 Student sends a message (inside a task-scoped chat session)
         │
         ▼
-FastAPI  ──stream──▶  LLM Provider  ──SSE──▶  Student sees tokens live
+Go API   ──stream──▶  LLM Provider  ──SSE──▶  Student sees tokens live
    │
    └──background──▶  Prompt Classifier  ──▶  9 signals saved  ──▶  Teacher dashboards
                       (direct_answer, explanation, step_by_step,
@@ -174,8 +174,10 @@ separate background call tags that same message against all nine signals
 is never on the critical path — a slow classification, or even a failed
 one, has zero effect on how fast the student sees their reply.
 
-**Stack:** FastAPI + SQLAlchemy + PostgreSQL on the backend, Next.js 16 +
-React 19 on the frontend, shipped as two Docker images. See
+**Stack:** a Go API (Echo + GORM) on PostgreSQL, with the schema kept in
+Alembic, class files in MinIO (S3), and Next.js 16 + React 19 on the
+frontend, shipped as three Docker images (`-migrate`, `-api-go`,
+`-frontend`); the compose files add Postgres (dev only) and MinIO. See
 [Documentation](#-documentation) below for the full technical breakdown.
 
 ## 🚀 Quick Start
@@ -194,8 +196,9 @@ curl -o .env.be https://raw.githubusercontent.com/Indonesia-AI-Institute/AI-Lear
 curl -o .env.fe https://raw.githubusercontent.com/Indonesia-AI-Institute/AI-Learning-Platform/main/.env.fe.example
 ```
 
-Fill in `.env.be` (Postgres credentials, `SECRET_KEY`, an LLM provider key)
-and `.env.fe` (the API URL), then:
+Fill in `.env.be` (Postgres credentials, `SECRET_KEY`, `MINIO_ROOT_PASSWORD`
+for the bundled file storage, an LLM provider key) and `.env.fe` (the API
+URL), then:
 
 ```bash
 docker compose -f docker-compose.prod.yml pull
@@ -220,11 +223,12 @@ docker compose up -d --build
 Either way, once it's up:
 
 - Frontend → `http://localhost:3000`
-- API + docs → `http://localhost:8000/docs`
+- API → `http://localhost:8000/api/v1/health/ready`
 
 ```bash
-docker compose ps                     # check both services are healthy
-docker compose logs api --tail=30     # tail the backend if something looks off
+docker compose ps -a                  # migrate exited 0, minio, api and frontend healthy
+docker compose logs migrate           # the schema upgrade, if the api did not start
+docker compose logs api --tail=30     # tail the API if something looks off
 ```
 
 ### Deploying frontend and API on different subdomains
@@ -255,7 +259,8 @@ in project-specific docs, each scoped to what it covers:
 | Doc | Covers |
 |---|---|
 | [`CLAUDE.md`](CLAUDE.md) | Repo-wide architecture, dev vs. prod Docker Compose, CI/CD pipeline, versioning |
-| [`src/backend/README.md`](src/backend/README.md) | Backend setup without Docker, environment variables, migrations, API reference, testing |
+| [`src/backend-go/README.md`](src/backend-go/README.md) | The API: setup without Docker, environment variables, routes, testing |
+| [`src/backend/README.md`](src/backend/README.md) | The database schema: Alembic revisions and their tests |
 | [`src/frontend/README.md`](src/frontend/README.md) | Frontend setup without Docker, environment variables, pages, testing |
 | [`CHANGELOG.md`](CHANGELOG.md) | Version history, generated automatically on every release |
 

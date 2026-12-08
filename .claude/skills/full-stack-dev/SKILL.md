@@ -1,13 +1,13 @@
 ---
 name: full-stack-dev
-description: Bring up the whole stack (Postgres + backend API + frontend) together via docker compose for local development or manual end-to-end testing. Use when asked to run, start, or spin up the full app, or when a change needs to be verified against the real frontend-to-backend integration rather than one side in isolation.
+description: Bring up the whole stack (Postgres + MinIO + backend API + frontend) together via docker compose for local development or manual end-to-end testing. Use when asked to run, start, or spin up the full app, or when a change needs to be verified against the real frontend-to-backend integration rather than one side in isolation.
 ---
 
 # Full-stack dev environment
 
-Brings up all three services (`db`, `api`, `frontend`) from
-`docker-compose.yml` (the dev file — builds images locally, bundles a
-local Postgres) for local development or manual verification. For
+Brings up the services (`db`, `minio`, `migrate`, `api`, `frontend`)
+from `docker-compose.yml` (the dev file — builds images locally, bundles
+a local Postgres and a local MinIO for class files) for local development or manual verification. For
 working on just one side without Docker, use that project's own
 `dev-server` skill instead.
 
@@ -21,6 +21,8 @@ working on just one side without Docker, use that project's own
 2. **Ensure `.env.be` and `.env.fe` exist** at the repo root. If either
    is missing, copy from its `.example` and fill in the required values —
    `SECRET_KEY` (≥32 random characters), `POSTGRES_USER`/`POSTGRES_PASSWORD`,
+   `MINIO_ROOT_PASSWORD` (≥8 characters; the API refuses to start
+   without storage),
    and an LLM provider key (`OPENROUTER_API_KEY` is the easiest to get a
    free-tier key for) at minimum. Don't guess secret values — ask, or
    generate a random one for `SECRET_KEY`/`POSTGRES_PASSWORD` specifically
@@ -61,10 +63,13 @@ working on just one side without Docker, use that project's own
   `POSTGRES_*` value in `.env.be`, or a leftover volume from a previous,
   differently-configured run (`docker compose down -v` to reset it, but
   confirm with the user first — this destroys the local database).
-- **`api` unhealthy**: check `docker compose logs api` — a missing
-  `SECRET_KEY`/`DATABASE_URL` in `.env.be` fails fast with a clear
-  pydantic validation error; a migration failure shows in the same logs
-  since `entrypoint.sh` runs migrations before starting uvicorn.
+- **`migrate` exited non-zero** (`docker compose ps -a`): check
+  `docker compose logs migrate` — the Alembic upgrade failed, and the
+  `api` service does not start until it succeeds.
+- **`api` unhealthy**: check `docker compose logs api` — the Go API exits
+  at start with a clear message when `SECRET_KEY` or the database
+  settings in `.env.be` are missing, and logs a warning when the
+  database's Alembic revision is not the one it was built for.
 - **`frontend` unhealthy**: check `docker compose logs frontend` — this
   is rarer since the frontend has few runtime dependencies; if it's
   healthy but pages error, that's almost always `NEXT_PUBLIC_API_URL` in

@@ -1,6 +1,6 @@
 # AI Learning Platform
 
-A full-stack AI-tutoring platform: teachers manage courses/classes/tasks,
+A full-stack AI-tutoring platform: teachers run classes and their tasks,
 students chat with an LLM through session-based chat tied to a task, and
 a background classifier gives teachers prompt analytics with zero added
 latency for the student.
@@ -11,33 +11,35 @@ and the things that span both halves of the stack. The backend and
 frontend are each independent Claude Code projects with their own,
 more detailed memory:
 
-- **[`src/backend/CLAUDE.md`](src/backend/CLAUDE.md)** — FastAPI
-  architecture, request-flow, auth internals, the backend's own critical
-  rules.
+- **[`src/backend-go/CLAUDE.md`](src/backend-go/CLAUDE.md)** — the API
+  (Go): layout, auth, the class rules, its own critical rules.
+- **[`src/backend/CLAUDE.md`](src/backend/CLAUDE.md)** — the database
+  schema (Alembic only; there is no Python API any more).
 - **[`src/frontend/CLAUDE.md`](src/frontend/CLAUDE.md)** — Next.js
   architecture, the route guard, CSP, the frontend's own critical rules.
 
-Read the relevant one before making non-trivial changes inside `src/backend/`
-or `src/frontend/` — this file intentionally doesn't repeat their content.
+Read the relevant one before making non-trivial changes in that folder —
+this file intentionally doesn't repeat their content.
 
 ## Repo layout
 
 ```
-src/backend/    FastAPI + SQLAlchemy + PostgreSQL — see its own CLAUDE.md
-src/backend-go/ Go port of the same API (same routes, same database),
-                tested and image-built in CI and published to GHCR
-                alongside the other two; it alone implements the admin
-                role and account approval, so the web app needs it — see
-                its own CLAUDE.md
+src/backend-go/ the API (Go, Echo + GORM): every route the web app
+                calls, on :8000 — see its own CLAUDE.md
+src/backend/    the schema only: SQLAlchemy models + Alembic revisions,
+                shipped as the one-shot `-migrate` image that runs
+                `alembic upgrade head` (the FastAPI app was retired on
+                2026-12-08, decision D-002) — see its own CLAUDE.md
 src/frontend/   Next.js 16 + React 19 — see its own CLAUDE.md
-docker-compose.yml        dev: builds both images locally, bundles a local db
-docker-compose.prod.yml   prod: pulls prebuilt GHCR images, no bundled db
-docker-compose.go.yml     dev overlay, opt-in: adds the Go API (src/backend-go)
-                          on :8001 and points the frontend at it
+docker-compose.yml        dev: builds the images locally, bundles a local db
+                          and MinIO (class files, D-010); `migrate` runs
+                          first, then `api` (Go) and frontend
+docker-compose.prod.yml   prod: pulls prebuilt GHCR images (-migrate,
+                          -api-go, -frontend) and runs MinIO; no bundled db
 .env.be.example            backend runtime config (copy to .env.be)
 .env.fe.example            frontend runtime config (copy to .env.fe)
 .github/workflows/
-  test-unit.yml          shared unit-test jobs (backend + frontend),
+  test-unit.yml          shared unit-test jobs (Go API + frontend),
                           called by the three below (not triggered
                           directly)
   test-integration.yml   shared integration-test jobs, same deal — a
@@ -95,10 +97,10 @@ raise the tradeoff again rather than silently reintroducing the root
 
 **2. `docker-compose.yml` is dev, `docker-compose.prod.yml` is prod — don't
 merge them, and don't assume one mirrors the other's tuning.** Dev builds
-both images locally (`build:` context) and bundles a local `db` service;
-prod pulls prebuilt `ghcr.io/.../*-api` / `*-api-go` / `*-frontend`
+the images locally (`build:` context) and bundles a local `db` service;
+prod pulls prebuilt `ghcr.io/.../*-migrate` / `*-api-go` / `*-frontend`
 images at `${IMAGE_TAG:-latest}` and assumes an external/managed
-Postgres, with no host port mapping for either API at all (not
+Postgres, with no host port mapping for the API at all (not
 internet-exposed directly in production). These two files are allowed to
 diverge on purpose, this isn't drift to "fix."
 
@@ -171,7 +173,8 @@ For working on just one side without Docker, see that project's own
 
 Each project's suite is independent and self-contained — see the `test`
 skill in each project's `.claude/skills/` for the exact invocation
-(`pytest` for the backend needs a real Postgres; `bun test` for the
+(`go test ./...` for the API needs nothing; the schema's `pytest`
+migration tests need a real, throwaway Postgres; `bun test` for the
 frontend needs nothing but Bun). To check both at once before pushing,
 use this repo's own `full-stack-check` skill — this is also exactly what
 CI runs on every PR (see Critical Rule 3); a plain push to a branch only
@@ -194,12 +197,9 @@ don't "fix" them without a product decision:
   the repo public or upgrading the org's plan is a real decision for
   whoever owns that call, not something to do unilaterally — once either
   happens, the required checks would be `pr-validate.yml`'s `test-unit`
-  (surfacing a Python-backend, a Go-backend and a frontend check) and
-  `test-integration` (a Python-backend and a frontend check — the Go
-  API has no integration job; its parity suite, `make parity` in
-  `src/backend-go`, needs Docker and both backends and runs only
-  locally), plus `test-build-api`, `test-build-api-go` and
-  `test-build-frontend`.
+  (a Go-backend and a frontend check) and `test-integration` (the
+  schema-migration, file-storage and frontend checks), plus `test-build-migrate`,
+  `test-build-api-go` and `test-build-frontend`.
 - **No automated deployment.** `.github/workflows/deploy.yml` (SSH to a
   production host, pull the latest images, restart via `deploy.sh`) was
   removed deliberately — CI now only builds and pushes images to GHCR on
@@ -209,18 +209,13 @@ don't "fix" them without a product decision:
   automated CD is wanted again, it needs a real decision on target host(s)
   and secrets, not just restoring the old workflow — the old script/SSH
   action are gone, not just disabled.
-- **Account approval is enforced by the Go API only.** Every registration
-  is a request an admin approves (Go backend + frontend; the admin role,
-  account status and forced password change are in the shared schema via
-  Alembic revision `0b4656e6c1bd`). The Python API was deliberately left
-  without it — it accepts the schema but lets a pending account sign in —
-  so the web app must run against the Go API. Porting approval to Python,
-  or retiring the Python API, is the open decision. (Previously: teacher
-  self-registration had no gate at all.)
-  Tutor agents (`/admin/agents`, a task's `agent_id`, and the session-chat
-  prompt built from the task's agent; Alembic revision `31b79c141d01`) are
-  Go-only in the same way: the Python API keeps sending the fixed
-  `direct_tutor` prompt.
+- **Placeholders until their features exist.** Class files (materials)
+  are download only: the tutor does not read them and nothing indexes
+  them (PRD T-11). The ICAP and literacy fields on the admin class
+  screens are always `null`. The admin class detail's Chats tab is built
+  but hidden until WP-6. The tutor sees a task's images only when
+  `DEFAULT_LLM_MULTIMODAL=true` (D-012; Admin Settings replaces the flag
+  later); otherwise it gets their captions.
 - **No rate limiting anywhere** (login, register, chat streaming). Needs a
   library choice and real limit values, not a quick patch.
 

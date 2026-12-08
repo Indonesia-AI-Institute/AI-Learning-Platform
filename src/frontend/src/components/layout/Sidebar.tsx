@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
-  LayoutDashboard, BookOpen, Users, MessageSquare,
+  LayoutDashboard, Users, MessageSquare,
   BarChart2, ClipboardList, GraduationCap, ChevronLeft, ChevronRight, UserCog, Bot,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -15,7 +15,6 @@ import { adminService } from "@/services/admin.service";
 
 const STUDENT_NAV = [
   { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
-  { label: "Courses", href: "/courses", icon: BookOpen },
   { label: "My Classes", href: "/classes", icon: Users },
   { label: "Tasks", href: "/tasks", icon: ClipboardList },
   { label: "Chat", href: "/chat/sessions", icon: MessageSquare },
@@ -26,15 +25,13 @@ const ADMIN_NAV = [
   { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
   { label: "Users", href: "/admin/users", icon: UserCog },
   { label: "Tutor agents", href: "/admin/agents", icon: Bot },
-  { label: "Courses", href: "/courses", icon: BookOpen },
-  { label: "Classes", href: "/classes", icon: Users },
+  { label: "Classes", href: "/admin/classes", icon: Users },
   { label: "Tasks", href: "/tasks", icon: ClipboardList },
   { label: "Analytics", href: "/analytics", icon: BarChart2 },
 ];
 
 const TEACHER_NAV = [
   { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
-  { label: "Courses", href: "/courses", icon: BookOpen },
   { label: "Classes", href: "/classes", icon: Users },
   { label: "Tasks", href: "/tasks", icon: ClipboardList },
   { label: "Analytics", href: "/analytics", icon: BarChart2 },

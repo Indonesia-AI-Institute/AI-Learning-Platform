@@ -4,21 +4,23 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useParams, useRouter } from "next/navigation";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
-import { managesCourses } from "@/lib/roles";
+import { managesClasses } from "@/lib/roles";
 import { classService } from "@/services/class.service";
 import { taskService } from "@/services/task.service";
 import { enrollmentService } from "@/services/enrollment.service";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
+import { ClassStateBadge } from "@/components/classes/ClassStateBadge";
+import { formatDay } from "@/lib/catalog";
 import { ArrowLeft, ClipboardList, Plus, LogOut } from "lucide-react";
 import { useState } from "react";
+import { instructionsText } from "@/lib/richText";
 
 export default function ClassDetailPage() {
   const { classId } = useParams<{ classId: string }>();
   const router = useRouter();
   const queryClient = useQueryClient();
   const { user } = useCurrentUser();
-  const isTeacher = managesCourses(user);
+  const isTeacher = managesClasses(user);
   const [showUnenrollConfirm, setShowUnenrollConfirm] = useState(false);
 
   const { data: cls, isLoading: loadingClass } = useQuery({
@@ -73,16 +75,15 @@ export default function ClassDetailPage() {
             <div className="space-y-1">
               <div className="flex items-center gap-3">
                 <h2 className="text-2xl font-semibold">{cls?.name}</h2>
-                <Badge variant={cls?.is_active ? "success" : "neutral"} dot={cls?.is_active}>
-                  {cls?.is_active ? "Active" : "Inactive"}
-                </Badge>
+                {cls && <ClassStateBadge state={cls.state} />}
               </div>
               {cls?.description && (
                 <p className="text-muted-foreground text-sm">{cls.description}</p>
               )}
-              {isTeacher && (
-                <p className="text-xs text-muted-foreground font-mono">
-                  ID: {classId}
+              {cls && (
+                <p className="text-xs text-muted-foreground">
+                  {formatDay(cls.start_date)} to {formatDay(cls.end_date)}
+                  {isTeacher && <span className="font-mono"> · ID {cls.code}</span>}
                 </p>
               )}
             </div>
@@ -99,7 +100,7 @@ export default function ClassDetailPage() {
                 </Button>
                 <Button
                   size="sm"
-                  onClick={() => router.push(`/tasks/create?course_id=${cls?.course_id}`)}
+                  onClick={() => router.push(`/tasks/create?class_id=${classId}`)}
                 >
                   <Plus className="w-4 h-4" />
                   Add task
@@ -128,7 +129,7 @@ export default function ClassDetailPage() {
                         <p className="text-sm font-medium">{task.title}</p>
                         {task.description && (
                           <p className="text-xs text-muted-foreground mt-0.5 line-clamp-1">
-                            {task.description}
+                            {instructionsText(task.description)}
                           </p>
                         )}
                       </div>

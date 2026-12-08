@@ -1,7 +1,7 @@
 # Frontend — AI Learning Platform
 
 Next.js 16 (App Router) + React 19 + TypeScript frontend for an AI-tutoring
-platform. Teachers manage courses/classes/tasks; students chat with an LLM
+platform. Teachers run classes and their tasks; students chat with an LLM
 through session-based chat tied to a task. Auth is JWT via an httpOnly
 cookie — the frontend never sees or stores the token itself.
 
@@ -123,7 +123,9 @@ applies a request's nonce automatically if it reads it back out of the
 `next.config.ts`), and doing that correctly requires **every page to
 render dynamically** — no more static prerendering — plus the mechanism
 is still marked experimental. Given this app has no
-`dangerouslySetInnerHTML`/`rehype-raw` anywhere (verified), CSP here is
+`dangerouslySetInnerHTML`/`rehype-raw` anywhere (verified; task
+instructions, which are HTML, are parsed into React elements by
+`lib/richText.ts`, never injected), CSP here is
 defense-in-depth on top of React's default escaping, not the only layer,
 so the tradeoff favors keeping static generation. Revisit if Next
 stabilizes nonce support without the dynamic-rendering cost.
@@ -150,8 +152,9 @@ only `.env.be`/`.env.fe`, no third orchestration-only env file) — if
 | `src/app/(auth)/set-password/page.tsx` | Signed in: replaces an admin-issued temporary password |
 | `src/app/(auth)/setup/page.tsx` | Public: first-run setup, creates the first admin with the server's setup code |
 | `src/app/(dashboard)/admin/users/page.tsx` | Admin only: account approval and management |
-| `src/app/(dashboard)/admin/agents/page.tsx` | Admin only: tutor agents (Go API only), the instructions a task's AI tutor follows |
-| `src/app/(dashboard)/**/page.tsx` | Protected pages — courses, classes, tasks, chat, analytics |
+| `src/app/(dashboard)/admin/agents/page.tsx` | Admin only: tutor agents, the instructions a task's AI tutor follows |
+| `src/app/(dashboard)/admin/classes/**` | Admin only: every class (owner, dates, state), its students and invitation code. There are no courses (D-001). Built from the `Admin-Classes` / `Admin-ClassDetail` designs with the PRD's behaviour (D-008): the detail has Students, Tasks (list, New task, Edit, delete) and Materials tabs; `ClassChatsTab` is built but hidden until WP-6 |
+| `src/app/(dashboard)/**/page.tsx` | Protected pages — classes, tasks, chat, analytics; `/enrollments/join` takes an 8-character invitation code only |
 | `src/proxy.ts` | Route guard — presence-only cookie check, see Critical Rule 2 |
 | `src/hooks/useAuth.ts` | login/register/logout mutations; login routes on `must_change_password` and on account-status 403s |
 | `src/hooks/useUserAdmin.ts` | Admin account mutations (status changes, reset password, create user) |
@@ -159,13 +162,15 @@ only `.env.be`/`.env.fe`, no third orchestration-only env file) — if
 | `src/hooks/useChat.ts` | Manual SSE-style streaming over raw `fetch` (not axios) — see its own comments for the abort/unmount handling |
 | `src/services/*.ts` | One file per backend resource, each a thin object of axios calls — no business logic lives here |
 | `src/lib/api.ts` | Shared axios instance; response interceptor redirects to `/login` on 401, and on a coded 403 (`account_*`, `password_change_required`, see `lib/errors.ts`) to the matching page, guarded against redirect loops |
-| `src/lib/roles.ts` | `managesCourses()` (teacher **or admin** gets the teacher view) and `isAdmin()` — use these, not `role === "teacher"` |
+| `src/lib/roles.ts` | `managesClasses()` (teacher **or admin** gets the teacher view) and `isAdmin()` — use these, not `role === "teacher"` |
 | `src/lib/env.ts` | `getApiUrl()` — see Critical Rule 1 |
 | `src/lib/utils.ts` | `cn()` — clsx + tailwind-merge |
 | `src/components/ui/` | shadcn/ui primitives — generally no business logic, safe to treat as a black box |
 | `src/components/auth/` | `LoginScreen` (sign in + role showcase + request dialog), `LoginForm`, `RegisterForm` (the account request), `SetPasswordForm`, `SetupWizard`, `AccountStatusCard`, `AuthShell` |
-| `src/components/admin/` | `AdminUsersScreen`, `UserActions` (per-status actions and their confirmations), `CreateUserDialog`, `TemporaryPasswordDialog`, `UserStatusBadge`, `AdminAgentsScreen`, `AgentFormDialog` |
-| `src/components/tasks/TutorAgentSelect.tsx` | The task form's tutor-agent picker (`GET /agents`) |
+| `src/components/admin/` | `AdminUsersScreen`, `UserActions` (per-status actions and their confirmations), `CreateUserDialog`, `TemporaryPasswordDialog`, `UserStatusBadge`, `AdminAgentsScreen`, `AgentFormDialog`; the classes screens (`AdminClass*`, their dialogs, and `CatalogParts`: search bar, type-to-confirm, ICAP meter). `components/classes/ClassStateBadge` shows Upcoming/Active/Ended |
+| `src/components/tasks/` | `TaskEditorForm` (title, instructions in CKEditor 5 GPL, due day saved as 23:59 WIB, `AgentPicker`; D-009, D-012), `TaskEditorDialog` (720 px, admin Tasks tab) also used inline by the teacher's `tasks/create` and `tasks/[taskId]/edit`; `InstructionsEditor` is the CKEditor itself, loaded with `next/dynamic` `ssr: false`, its balloons rendered inside the modal (`ui.overlayContainer`); `RichText` shows instructions to everyone |
+| `src/lib/richText.ts`, `src/hooks/useTaskImage.ts` | The instructions allowlist (mirrors the API's), text form for excerpts and search, image-src mapping (blob: in the editor, `/task-images/<id>` stored); images are fetched with the session and shown as `blob:` URLs (the CSP allows `img-src blob:`) |
+| `src/lib/catalog.ts`, `src/hooks/useCatalog.ts` | Class screen helpers (upload staging that mirrors the API's checks, class dates as plain `YYYY-MM-DD` days, today in Asia/Jakarta, invitation-code normalising, search) and their mutations, which refresh every catalog list |
 | `src/lib/agents.ts` | Tutor-agent prompt preview (mirrors the Go API's `AssemblePrompt`), search and labels |
 | `src/components/chat/` | `ChatInput`, `ChatMessage`, `ChatHeader`, `StreamingMessage` |
 | `src/components/dashboard/` | `StudentDashboard`, `TeacherDashboard`, `AdminDashboard`, `StatCard` |
@@ -283,20 +288,12 @@ correctly, not just that a mocked function got called.
 Don't "fix" these without a product decision — they were evaluated and
 explicitly left as-is:
 
-- **Account approval needs the Go API.** Registration is a request an
-  admin approves, and the pending/rejected/suspended pages, forced
-  password change, first-run setup and `/admin/users` all rely on the
-  Go backend (`src/backend-go`). The Python API accepts the same
-  requests but does not enforce approval or status (a pending account
-  can sign in there) and has no `/setup` or `/admin` routes: the sign-in
-  page just stays put when `/setup/status` answers 404. Don't put the
-  Python API in front of this frontend in production.
 - **No middleware/proxy-level JWT *validation*, only presence.**
   `src/proxy.ts` checks that an `access_token` cookie exists, not that
   it's a currently-valid, unexpired JWT — it structurally can't do more,
   since the signing secret is backend-only and must never reach the
   Edge/Node runtime this file executes in. The backend's own auth checks
-  (`api/deps.py` on that side of the repo) remain the actual
+  (`middleware.Auth.Require` in `src/backend-go`) remain the actual
   authorization boundary; this file only avoids showing a protected
   page's shell to a visitor with no session at all.
 - **CSP `connect-src` is `*`**, not scoped to the API's real origin —

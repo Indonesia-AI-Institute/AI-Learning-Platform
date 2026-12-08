@@ -13,7 +13,8 @@ already follows.
 
 1. **Check whether a service for this resource already exists** in
    `src/services/`. Most CRUD operations for `auth`, `chat`, `class`,
-   `course`, `enrollment`, `task`, `user`, and `analytics` are already
+   `catalog` (admin classes), `enrollment`, `task`, `user`, `admin`,
+   `agent` and `analytics` are already
    covered — add a method to the existing file rather than creating a
    duplicate for the same backend resource.
 

@@ -11,7 +11,7 @@ export const AGENT_SECTIONS: { key: AgentSection; heading: string; title: string
 ];
 
 /** Placeholders the API fills in when a chat starts. */
-export const AGENT_VARIABLES = ["{course_name}", "{task_title}", "{task_instructions}", "{student_name}"] as const;
+export const AGENT_VARIABLES = ["{class_name}", "{task_title}", "{task_instructions}", "{student_name}"] as const;
 
 /**
  * The prompt the tutor receives, as the API assembles it
@@ -20,7 +20,7 @@ export const AGENT_VARIABLES = ["{course_name}", "{task_title}", "{task_instruct
  */
 export function previewPrompt(agent: Pick<AgentInput, AgentSection>): string {
   let out =
-    'Context\nYou are tutoring a student in the course "{course_name}" on the task "{task_title}". ' +
+    'Context\nYou are tutoring a student in the class "{class_name}" on the task "{task_title}". ' +
     "Task instructions: {task_instructions}";
   for (const s of AGENT_SECTIONS) {
     const text = agent[s.key].trim();

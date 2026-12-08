@@ -24,14 +24,17 @@ function renderDashboard() {
   );
 }
 
-function makeClass(overrides: Partial<{ id: string; name: string; is_active: boolean; description: string | null }>) {
+function makeClass(overrides: Partial<{ id: string; name: string; state: string; description: string | null }>) {
   return {
     id: "class-1",
+    code: "CLS-0001",
     name: "Algebra I",
     description: null,
-    is_active: true,
-    course_id: "course-1",
-    teacher_id: "teacher-1",
+    owner_id: "teacher-1",
+    owner: { id: "teacher-1", full_name: "Grace Hopper" },
+    start_date: "2026-12-01",
+    end_date: "2027-06-01",
+    state: "active",
     created_at: new Date().toISOString(),
     ...overrides,
   };
@@ -47,13 +50,13 @@ describe("TeacherDashboard", () => {
     expect(screen.getByText(/welcome back, grace hopper/i)).toBeInTheDocument();
   });
 
-  it("counts active vs inactive classes correctly", async () => {
+  it("counts active classes and the rest", async () => {
     server.use(
       http.get(CLASSES_URL, () =>
         HttpResponse.json([
-          makeClass({ id: "1", is_active: true }),
-          makeClass({ id: "2", is_active: true }),
-          makeClass({ id: "3", is_active: false }),
+          makeClass({ id: "1", state: "active" }),
+          makeClass({ id: "2", state: "active" }),
+          makeClass({ id: "3", state: "upcoming" }),
         ])
       )
     );
@@ -62,7 +65,7 @@ describe("TeacherDashboard", () => {
 
     expect(await screen.findByText("3")).toBeInTheDocument(); // total
     expect(screen.getByText("2")).toBeInTheDocument(); // active
-    expect(screen.getByText("1")).toBeInTheDocument(); // inactive
+    expect(screen.getByText("1")).toBeInTheDocument(); // upcoming or ended
   });
 
   it("shows zero counts and no class list when there are no classes", async () => {
@@ -77,12 +80,12 @@ describe("TeacherDashboard", () => {
     expect(screen.queryByText("Your classes")).toBeNull();
   });
 
-  it("lists up to 5 classes with an active/inactive badge", async () => {
+  it("lists up to 5 classes with their state badge", async () => {
     server.use(
       http.get(CLASSES_URL, () =>
         HttpResponse.json([
-          makeClass({ id: "1", name: "Algebra I", is_active: true }),
-          makeClass({ id: "2", name: "Algebra II", is_active: false }),
+          makeClass({ id: "1", name: "Algebra I", state: "active" }),
+          makeClass({ id: "2", name: "Algebra II", state: "ended" }),
         ])
       )
     );
@@ -92,7 +95,7 @@ describe("TeacherDashboard", () => {
     expect(await screen.findByText("Algebra I")).toBeInTheDocument();
     expect(screen.getByText("Algebra II")).toBeInTheDocument();
     expect(screen.getByText("Active")).toBeInTheDocument();
-    expect(screen.getByText("Inactive")).toBeInTheDocument();
+    expect(screen.getByText("Ended")).toBeInTheDocument();
   });
 
   it("shows a 'view all' button only when there are more than 5 classes", async () => {
@@ -130,8 +133,7 @@ describe("TeacherDashboard", () => {
     const user = userEvent.setup();
     renderDashboard();
 
-    await user.click(screen.getByRole("button", { name: /create course/i }));
-    expect(push).toHaveBeenCalledWith("/courses/create");
+    expect(screen.queryByRole("button", { name: /create course/i })).toBeNull();
 
     await user.click(screen.getByRole("button", { name: /create class/i }));
     expect(push).toHaveBeenCalledWith("/classes/create");

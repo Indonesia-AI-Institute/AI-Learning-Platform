@@ -78,8 +78,6 @@ export const handlers = [
   http.get(`${API_BASE}/chat/sessions/task/:taskId`, () => HttpResponse.json([])),
 
   http.get(`${API_BASE}/classes/`, () => HttpResponse.json([])),
-  http.get(`${API_BASE}/courses/`, () => HttpResponse.json([])),
-  http.get(`${API_BASE}/courses/all`, () => HttpResponse.json([])),
   http.get(`${API_BASE}/analytics/me`, () =>
     HttpResponse.json({ total_sessions: 0, total_messages: 0 })
   ),

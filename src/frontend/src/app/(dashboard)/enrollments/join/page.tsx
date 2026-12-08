@@ -4,38 +4,47 @@ import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
-import { enrollmentService } from "@/services/enrollment.service";
+import { catalogService } from "@/services/catalog.service";
 import { getErrorMessage } from "@/lib/errors";
+import { normalizeInviteCode } from "@/lib/catalog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ArrowLeft } from "lucide-react";
 
+// PRD SS-1: one message for a code that is wrong, unknown or expired.
+const BAD_CODE = "This code is not valid. Ask your teacher for a new one.";
+
 export default function JoinClassPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const [classId, setClassId] = useState("");
+  const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
 
   const enrollMutation = useMutation({
-    mutationFn: () => enrollmentService.enroll({ class_id: classId }),
+    mutationFn: (value: string) => catalogService.joinWithCode(value),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["myEnrollments"] });
       queryClient.invalidateQueries({ queryKey: ["enrolledClasses"] });
       router.push("/classes");
     },
     onError: (err: unknown) => {
-      setError(getErrorMessage(err, "Failed to join class. Please check the class ID and try again."));
+      setError(getErrorMessage(err, BAD_CODE));
     },
   });
 
   const handleSubmit = () => {
-    if (!classId.trim()) {
-      setError("Please enter a class ID.");
+    if (!code.trim()) {
+      setError("Enter the invitation code from your teacher.");
+      return;
+    }
+    const value = normalizeInviteCode(code);
+    if (!value) {
+      setError(BAD_CODE);
       return;
     }
     setError(null);
-    enrollMutation.mutate();
+    enrollMutation.mutate(value);
   };
 
   return (
@@ -56,18 +65,21 @@ export default function JoinClassPage() {
         <div>
           <h2 className="text-2xl font-semibold">Join a class</h2>
           <p className="text-muted-foreground text-sm mt-1">
-            Enter the class ID provided by your teacher.
+            Enter the 8-character code your teacher gave you.
           </p>
         </div>
 
         <div className="space-y-4 border rounded-lg p-5">
           <div className="space-y-2">
-            <Label htmlFor="class-id">Class ID</Label>
+            <Label htmlFor="class-id">Invitation code</Label>
             <Input
               id="class-id"
-              placeholder="e.g. 550e8400-e29b-41d4-a716-446655440000"
-              value={classId}
-              onChange={(e) => setClassId(e.target.value)}
+              placeholder="ABCD2345"
+              autoComplete="off"
+              maxLength={12}
+              className="font-mono tracking-wider"
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && handleSubmit()}
             />
           </div>

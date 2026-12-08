@@ -172,7 +172,7 @@ describe("AdminAgentsScreen", () => {
 
     await user.click(within(dialog).getByRole("button", { name: "Preview the full prompt the tutor receives" }));
     const preview = within(dialog).getByTestId("agent-prompt-preview").textContent ?? "";
-    expect(preview).toContain('the course "{course_name}" on the task "{task_title}"');
+    expect(preview).toContain('the class "{class_name}" on the task "{task_title}"');
     expect(preview).toContain("## Guardrails\nNever give the final answer.");
     expect(preview).not.toContain("## Teaching approach");
   });

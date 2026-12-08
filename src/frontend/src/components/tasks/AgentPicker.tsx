@@ -1,0 +1,98 @@
+"use client";
+
+import { useEffect, useId, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Check, Search } from "lucide-react";
+
+import { Input } from "@/components/ui/input";
+import { includesTerm } from "@/lib/catalog";
+import { cn } from "@/lib/utils";
+import { agentService } from "@/services/agent.service";
+
+interface AgentPickerProps {
+  value: string | null;
+  onChange: (id: string) => void;
+  /** Pick the default agent once the list loads (a new task). Not a
+   *  change by the user, so it goes to onPreselect when given. */
+  preselectDefault?: boolean;
+  onPreselect?: (id: string) => void;
+  /** The task's agent when it is not one the user may pick now (kept as is). */
+  currentName?: string;
+  labelId?: string;
+}
+
+// The task editor's searchable tutor-agent picker (PRD T-8): the agents the
+// user may attach, default first, filtered by name or description.
+export function AgentPicker({ value, onChange, preselectDefault = false, onPreselect, currentName, labelId }: AgentPickerProps) {
+  const searchId = useId();
+  const [term, setTerm] = useState("");
+  const { data: agents, isLoading, isError } = useQuery({ queryKey: ["usableAgents"], queryFn: agentService.usable });
+  const fallback = agents?.find((a) => a.is_default);
+
+  useEffect(() => {
+    if (preselectDefault && value === null && fallback) (onPreselect ?? onChange)(fallback.id);
+  }, [preselectDefault, value, fallback, onChange, onPreselect]);
+
+  if (isLoading) return <p className="text-sm text-muted-foreground">Loading agents...</p>;
+  if (isError || !agents) return <p className="text-sm text-destructive">Agents could not be loaded.</p>;
+
+  const shown = agents.filter((a) => includesTerm(term, a.name, a.description));
+  const unknownCurrent = value !== null && !agents.some((a) => a.id === value);
+
+  return (
+    <div className="space-y-2">
+      <div className="relative">
+        <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+        <Input
+          id={searchId}
+          type="search"
+          value={term}
+          onChange={(e) => setTerm(e.target.value)}
+          placeholder="Search agents"
+          aria-label="Search agents"
+          className="pl-8"
+        />
+      </div>
+      <div role="radiogroup" aria-labelledby={labelId} className="max-h-44 overflow-y-auto rounded-md border border-border">
+        {unknownCurrent && (
+          <AgentOption checked name={currentName ?? "Current agent"} description="Kept from before; not one you can choose now." onSelect={() => {}} />
+        )}
+        {shown.map((a) => (
+          <AgentOption
+            key={a.id}
+            checked={a.id === value}
+            name={`${a.name}${a.is_default ? " (default)" : ""}`}
+            description={a.description}
+            onSelect={() => onChange(a.id)}
+          />
+        ))}
+        {shown.length === 0 && <p className="px-3 py-2.5 text-sm text-muted-foreground">No agents match “{term}”.</p>}
+      </div>
+    </div>
+  );
+}
+
+function AgentOption({ checked, name, description, onSelect }: {
+  checked: boolean; name: string; description: string | null; onSelect: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={checked}
+      onClick={onSelect}
+      className={cn(
+        "flex w-full items-start gap-2.5 border-b border-border px-3 py-2 text-left last:border-b-0 hover:bg-muted/60 focus-visible:bg-muted/60 focus-visible:outline-none",
+        checked && "bg-primary/5",
+      )}
+    >
+      <span className={cn("mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full border", checked ? "border-primary bg-primary text-primary-foreground" : "border-input")}>
+        {checked && <Check className="size-3" aria-hidden />}
+      </span>
+      <span className="min-w-0">
+        <span className="block text-sm font-medium text-foreground">{name}</span>
+        {description && <span className="block truncate text-xs text-muted-foreground">{description}</span>}
+      </span>
+    </button>
+  );
+}

@@ -5,7 +5,7 @@ import { StatCard } from "@/components/dashboard/StatCard";
 import { classService } from "@/services/class.service";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
+import { ClassStateBadge } from "@/components/classes/ClassStateBadge";
 
 export function TeacherDashboard({ fullName }: { fullName: string }) {
   const router = useRouter();
@@ -15,7 +15,7 @@ export function TeacherDashboard({ fullName }: { fullName: string }) {
     queryFn: () => classService.getMyClasses(),
   });
 
-  const activeClasses = classes?.filter((c) => c.is_active).length ?? 0;
+  const activeClasses = classes?.filter((c) => c.state === "active").length ?? 0;
   const totalClasses = classes?.length ?? 0;
 
   return (
@@ -42,9 +42,9 @@ export function TeacherDashboard({ fullName }: { fullName: string }) {
           description="Currently active classes"
         />
         <StatCard
-          title="Inactive Classes"
+          title="Other Classes"
           value={isLoading ? "—" : totalClasses - activeClasses}
-          description="Archived or inactive"
+          description="Upcoming or ended"
         />
       </div>
 
@@ -52,13 +52,6 @@ export function TeacherDashboard({ fullName }: { fullName: string }) {
       <div className="rounded-lg border p-4 space-y-3">
         <p className="text-sm font-medium">Quick actions</p>
         <div className="flex flex-wrap gap-2">
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={() => router.push("/courses/create")}
-          >
-            Create course
-          </Button>
           <Button
             size="sm"
             variant="secondary"
@@ -102,9 +95,7 @@ export function TeacherDashboard({ fullName }: { fullName: string }) {
                     </p>
                   )}
                 </div>
-                <Badge variant={cls.is_active ? "success" : "neutral"} dot={cls.is_active}>
-                  {cls.is_active ? "Active" : "Inactive"}
-                </Badge>
+                <ClassStateBadge state={cls.state} />
               </div>
             ))}
           </div>

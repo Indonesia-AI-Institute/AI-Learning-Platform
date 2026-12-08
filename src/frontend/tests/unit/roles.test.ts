@@ -1,16 +1,16 @@
 import { describe, it, expect } from "bun:test";
-import { isAdmin, managesCourses } from "@/lib/roles";
+import { isAdmin, managesClasses } from "@/lib/roles";
 
-describe("managesCourses", () => {
+describe("managesClasses", () => {
   it("gives teachers and admins the teacher view", () => {
-    expect(managesCourses({ role: "teacher" })).toBe(true);
-    expect(managesCourses({ role: "admin" })).toBe(true);
+    expect(managesClasses({ role: "teacher" })).toBe(true);
+    expect(managesClasses({ role: "admin" })).toBe(true);
   });
 
   it("keeps students and signed-out visitors out of it", () => {
-    expect(managesCourses({ role: "student" })).toBe(false);
-    expect(managesCourses(undefined)).toBe(false);
-    expect(managesCourses(null)).toBe(false);
+    expect(managesClasses({ role: "student" })).toBe(false);
+    expect(managesClasses(undefined)).toBe(false);
+    expect(managesClasses(null)).toBe(false);
   });
 });
 

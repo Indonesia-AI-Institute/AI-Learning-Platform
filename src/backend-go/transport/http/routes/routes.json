@@ -43,43 +43,8 @@
     },
     {
       "method": "POST",
-      "path": "/courses/create/",
-      "handler": "Course.Create"
-    },
-    {
-      "method": "GET",
-      "path": "/courses/all",
-      "handler": "Course.ListActive"
-    },
-    {
-      "method": "GET",
-      "path": "/courses/",
-      "handler": "Course.ListMine"
-    },
-    {
-      "method": "GET",
-      "path": "/courses/:course_id",
-      "handler": "Course.Detail"
-    },
-    {
-      "method": "PUT",
-      "path": "/courses/:course_id",
-      "handler": "Course.Update"
-    },
-    {
-      "method": "DELETE",
-      "path": "/courses/:course_id",
-      "handler": "Course.Delete"
-    },
-    {
-      "method": "POST",
       "path": "/classes/",
       "handler": "Class.Create"
-    },
-    {
-      "method": "GET",
-      "path": "/classes/course/:course_id",
-      "handler": "Class.ListByCourse"
     },
     {
       "method": "GET",
@@ -103,13 +68,8 @@
     },
     {
       "method": "POST",
-      "path": "/tasks/course/:course_id",
+      "path": "/tasks/class/:class_id",
       "handler": "Task.Create"
-    },
-    {
-      "method": "GET",
-      "path": "/tasks/course/:course_id",
-      "handler": "Task.ListByCourse"
     },
     {
       "method": "GET",
@@ -130,11 +90,6 @@
       "method": "DELETE",
       "path": "/tasks/:task_id",
       "handler": "Task.Delete"
-    },
-    {
-      "method": "POST",
-      "path": "/enrollments/",
-      "handler": "Enrollment.Enroll"
     },
     {
       "method": "DELETE",
@@ -240,11 +195,6 @@
       "method": "GET",
       "path": "/analytics/class/:class_id/classifications",
       "handler": "Analytics.ClassClassifications"
-    },
-    {
-      "method": "GET",
-      "path": "/analytics/course/:course_id/classifications",
-      "handler": "Analytics.CourseClassifications"
     },
     {
       "method": "GET",
@@ -375,6 +325,111 @@
       "method": "GET",
       "path": "/agents",
       "handler": "Agent.Usable"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/classes/:class_id/tasks",
+      "handler": "Catalog.ListTasks"
+    },
+    {
+      "method": "POST",
+      "path": "/admin/classes/:class_id/tasks",
+      "handler": "Catalog.CreateTask"
+    },
+    {
+      "method": "PUT",
+      "path": "/admin/tasks/:task_id",
+      "handler": "Catalog.UpdateTask"
+    },
+    {
+      "method": "DELETE",
+      "path": "/admin/tasks/:task_id",
+      "handler": "Catalog.DeleteTask"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/classes/:class_id/materials",
+      "handler": "Catalog.ListMaterials"
+    },
+    {
+      "method": "POST",
+      "path": "/admin/classes/:class_id/materials",
+      "handler": "Catalog.UploadMaterial"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/materials/:material_id/download",
+      "handler": "Catalog.DownloadMaterial"
+    },
+    {
+      "method": "DELETE",
+      "path": "/admin/materials/:material_id",
+      "handler": "Catalog.DeleteMaterial"
+    },
+    {
+      "method": "POST",
+      "path": "/classes/:class_id/task-images",
+      "handler": "TaskImage.Upload"
+    },
+    {
+      "method": "GET",
+      "path": "/task-images/:image_id",
+      "handler": "TaskImage.Get"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/classes",
+      "handler": "Catalog.ListClasses"
+    },
+    {
+      "method": "POST",
+      "path": "/admin/classes",
+      "handler": "Catalog.CreateClass"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/classes/:class_id",
+      "handler": "Catalog.GetClass"
+    },
+    {
+      "method": "PUT",
+      "path": "/admin/classes/:class_id",
+      "handler": "Catalog.UpdateClass"
+    },
+    {
+      "method": "DELETE",
+      "path": "/admin/classes/:class_id",
+      "handler": "Catalog.DeleteClass"
+    },
+    {
+      "method": "POST",
+      "path": "/admin/classes/:class_id/invite-code",
+      "handler": "Catalog.InviteCode"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/classes/:class_id/students",
+      "handler": "Catalog.ListStudents"
+    },
+    {
+      "method": "DELETE",
+      "path": "/admin/classes/:class_id/students/:student_id",
+      "handler": "Catalog.RemoveStudent"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/classes/:class_id/chats",
+      "handler": "Catalog.ListChats"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/classes/:class_id/chats/:student_id/:task_id",
+      "handler": "Catalog.ChatTranscript"
+    },
+    {
+      "method": "POST",
+      "path": "/enrollments/join",
+      "handler": "Enrollment.JoinByCode"
     }
   ]
 }

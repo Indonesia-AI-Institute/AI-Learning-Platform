@@ -35,7 +35,7 @@ func (u *recordingUsers) ChangeStatus(
 func TestApproveRecordsTheActingAdmin(t *testing.T) {
 	admin := &model.User{ID: uuid.New(), Role: model.RoleAdmin, Status: model.StatusActive}
 	repo := &recordingUsers{}
-	svc := NewUserAdminService(repo, nil, nil, nil)
+	svc := NewUserAdminService(repo, nil, nil)
 
 	if _, err := svc.Approve(context.Background(), admin, uuid.New()); err != nil {
 		t.Fatalf("approve: %v", err)
@@ -63,7 +63,7 @@ func TestEveryTransitionRecordsTheActingAdmin(t *testing.T) {
 			admin := &model.User{ID: uuid.New(), Role: model.RoleAdmin, Status: model.StatusActive}
 			target := uuid.New()
 			repo := &recordingUsers{}
-			svc := NewUserAdminService(repo, nil, nil, nil)
+			svc := NewUserAdminService(repo, nil, nil)
 
 			u, err := act.call(svc, ctx, admin, target)
 			if err != nil {
@@ -86,7 +86,7 @@ func TestEveryTransitionRecordsTheActingAdmin(t *testing.T) {
 func TestSelfSuspendIsRefusedBeforeAnyWrite(t *testing.T) {
 	admin := &model.User{ID: uuid.New(), Role: model.RoleAdmin, Status: model.StatusActive}
 	repo := &recordingUsers{}
-	svc := NewUserAdminService(repo, nil, nil, nil)
+	svc := NewUserAdminService(repo, nil, nil)
 
 	if _, err := svc.Suspend(context.Background(), admin, admin.ID); err == nil {
 		t.Fatal("suspending your own account must be refused")
@@ -137,7 +137,7 @@ func TestAdminUserRowsCarryTheClassColumns(t *testing.T) {
 			student.ID: {ClassNames: []string{"VII-A", "VII-B"}},
 		},
 	}
-	svc := NewUserAdminService(repo, nil, nil, nil)
+	svc := NewUserAdminService(repo, nil, nil)
 
 	rows, err := svc.ListRows(context.Background(), repository.UserFilter{}, 0, 50)
 	if err != nil {
@@ -177,7 +177,7 @@ func TestAdminUserRowsLastActiveIsNullWithoutActivity(t *testing.T) {
 		users: []model.User{active, quiet},
 		data:  map[uuid.UUID]repository.AdminRowData{active.ID: {LastActive: &seen}},
 	}
-	svc := NewUserAdminService(repo, nil, nil, nil)
+	svc := NewUserAdminService(repo, nil, nil)
 
 	rows, err := svc.ListRows(context.Background(), repository.UserFilter{}, 0, 50)
 	if err != nil {
@@ -200,7 +200,7 @@ func TestAdminUserRowsFetchAggregatesInOneBatch(t *testing.T) {
 	for i := 0; i < n; i++ {
 		repo.users = append(repo.users, model.User{ID: uuid.New(), Role: model.RoleStudent, Status: model.StatusActive})
 	}
-	svc := NewUserAdminService(repo, nil, nil, nil)
+	svc := NewUserAdminService(repo, nil, nil)
 
 	rows, err := svc.ListRows(context.Background(), repository.UserFilter{}, 0, 50)
 	if err != nil {
@@ -223,7 +223,7 @@ func TestAdminUserRowsFetchAggregatesInOneBatch(t *testing.T) {
 // Postgres rejects "IN ()", and there is nothing to look up anyway.
 func TestAdminUserRowsWithNoUsersIsAnEmptyList(t *testing.T) {
 	repo := &aggregateUsers{}
-	svc := NewUserAdminService(repo, nil, nil, nil)
+	svc := NewUserAdminService(repo, nil, nil)
 
 	rows, err := svc.ListRows(context.Background(), repository.UserFilter{}, 0, 50)
 	if err != nil {
@@ -239,7 +239,7 @@ func TestAdminUserRowsWithNoUsersIsAnEmptyList(t *testing.T) {
 func TestAdminUserRowEmptyClassNamesSerialiseAsArray(t *testing.T) {
 	u := model.User{ID: uuid.New(), Role: model.RoleAdmin, Status: model.StatusActive}
 	repo := &aggregateUsers{users: []model.User{u}}
-	svc := NewUserAdminService(repo, nil, nil, nil)
+	svc := NewUserAdminService(repo, nil, nil)
 
 	rows, err := svc.ListRows(context.Background(), repository.UserFilter{}, 0, 50)
 	if err != nil {
@@ -306,7 +306,7 @@ func detailService(users []*model.User, data map[uuid.UUID]repository.AdminRowDa
 	for _, u := range users {
 		repo.byID[u.ID] = u
 	}
-	return NewUserAdminService(repo, nil, nil, roll)
+	return NewUserAdminService(repo, nil, roll)
 }
 
 func student(id uuid.UUID) *model.User {
@@ -543,7 +543,7 @@ func conflict(t *testing.T, err error) string {
 func TestChangeRoleRefusesDemotingTheLastAdmin(t *testing.T) {
 	admin := activeAdmin()
 	repo := &roleUsers{t: t, err: repository.ErrLastAdmin}
-	svc := NewUserAdminService(repo, nil, nil, nil)
+	svc := NewUserAdminService(repo, nil, nil)
 
 	_, err := svc.ChangeRole(context.Background(), admin, uuid.New(), model.RoleTeacher)
 	if msg := conflict(t, err); !strings.Contains(msg, "last active admin") {
@@ -558,7 +558,7 @@ func TestChangeRoleRefusesDemotingTheLastAdmin(t *testing.T) {
 func TestChangeRoleRefusesSelfDemotion(t *testing.T) {
 	admin := activeAdmin()
 	repo := &roleUsers{t: t}
-	svc := NewUserAdminService(repo, nil, nil, nil)
+	svc := NewUserAdminService(repo, nil, nil)
 
 	_, err := svc.ChangeRole(context.Background(), admin, admin.ID, model.RoleStudent)
 	if msg := conflict(t, err); !strings.Contains(msg, "your own account") {
@@ -569,19 +569,19 @@ func TestChangeRoleRefusesSelfDemotion(t *testing.T) {
 	}
 }
 
-// A teacher's courses reference them by teacher_id. Making them a student
-// would leave those courses owned by someone who cannot own a course:
+// A teacher's classes reference them by owner_id. Making them a student
+// would leave those classes owned by someone who cannot own a class:
 // invisible to the teacher views and unmanageable. Refuse, and say how
-// many courses stand in the way so the admin knows what to reassign.
-func TestChangeRoleRefusesTeacherWhoOwnsCourses(t *testing.T) {
+// many classes stand in the way so the admin knows what to reassign.
+func TestChangeRoleRefusesTeacherWhoOwnsClasses(t *testing.T) {
 	admin := activeAdmin()
-	repo := &roleUsers{t: t, err: &repository.RoleDataError{Kind: repository.RoleDataCourses, N: 3}}
-	svc := NewUserAdminService(repo, nil, nil, nil)
+	repo := &roleUsers{t: t, err: &repository.RoleDataError{Kind: repository.RoleDataClasses, N: 3}}
+	svc := NewUserAdminService(repo, nil, nil)
 
 	u, err := svc.ChangeRole(context.Background(), admin, uuid.New(), model.RoleStudent)
 	msg := conflict(t, err)
-	if !strings.Contains(msg, "3 courses") {
-		t.Errorf("the message must say how many courses block the change, got %q", msg)
+	if !strings.Contains(msg, "3 classes") {
+		t.Errorf("the message must say how many classes block the change, got %q", msg)
 	}
 	if u != nil {
 		t.Errorf("expected no user alongside the refusal, got %+v", u)
@@ -594,7 +594,7 @@ func TestChangeRoleRefusesTeacherWhoOwnsCourses(t *testing.T) {
 func TestChangeRoleRefusesStudentWithEnrollments(t *testing.T) {
 	admin := activeAdmin()
 	repo := &roleUsers{t: t, err: &repository.RoleDataError{Kind: repository.RoleDataEnrollments, N: 2}}
-	svc := NewUserAdminService(repo, nil, nil, nil)
+	svc := NewUserAdminService(repo, nil, nil)
 
 	_, err := svc.ChangeRole(context.Background(), admin, uuid.New(), model.RoleTeacher)
 	if msg := conflict(t, err); !strings.Contains(msg, "2 classes") {
@@ -609,7 +609,7 @@ func TestChangeRoleAllowsAUserWithNoData(t *testing.T) {
 	admin := activeAdmin()
 	target := uuid.New()
 	repo := &roleUsers{t: t}
-	svc := NewUserAdminService(repo, nil, nil, nil)
+	svc := NewUserAdminService(repo, nil, nil)
 
 	u, err := svc.ChangeRole(context.Background(), admin, target, model.RoleTeacher)
 	if err != nil {
@@ -637,7 +637,7 @@ func TestChangeRoleToTheSameRoleIsANoOp(t *testing.T) {
 	admin := activeAdmin()
 	target := uuid.New()
 	repo := &roleUsers{t: t}
-	svc := NewUserAdminService(repo, nil, nil, nil)
+	svc := NewUserAdminService(repo, nil, nil)
 
 	u, err := svc.ChangeRole(context.Background(), admin, target, model.RoleStudent)
 	if err != nil {
@@ -654,7 +654,7 @@ func TestChangeRoleToTheSameRoleIsANoOp(t *testing.T) {
 func TestChangeRoleToOwnCurrentRoleIsAllowed(t *testing.T) {
 	admin := activeAdmin()
 	repo := &roleUsers{t: t}
-	svc := NewUserAdminService(repo, nil, nil, nil)
+	svc := NewUserAdminService(repo, nil, nil)
 
 	if _, err := svc.ChangeRole(context.Background(), admin, admin.ID, model.RoleAdmin); err != nil {
 		t.Fatalf("re-sending your own current role must succeed, got %v", err)
@@ -666,10 +666,28 @@ func TestChangeRoleToOwnCurrentRoleIsAllowed(t *testing.T) {
 func TestChangeRoleUnknownUserIsNotFound(t *testing.T) {
 	admin := activeAdmin()
 	repo := &roleUsers{t: t, err: repository.ErrUserNotFound}
-	svc := NewUserAdminService(repo, nil, nil, nil)
+	svc := NewUserAdminService(repo, nil, nil)
 
 	_, err := svc.ChangeRole(context.Background(), admin, uuid.New(), model.RoleTeacher)
 	if _, ok := IsValueError(err); !ok {
 		t.Fatalf("expected a ValueError the handler maps to 404, got %T: %v", err, err)
+	}
+}
+
+// ownsClassesUsers refuses a status change the way the repository does for
+// a teacher who still owns classes.
+type ownsClassesUsers struct{ repository.UserRepository }
+
+func (ownsClassesUsers) ChangeStatus(context.Context, uuid.UUID, []model.UserStatus, model.UserStatus, uuid.UUID) (*model.User, error) {
+	return nil, &repository.OwnsClassesError{N: 2}
+}
+
+// PRD R-3: a teacher who owns classes cannot be deactivated until the
+// classes are reassigned.
+func TestSuspendRefusesTeacherWhoOwnsClasses(t *testing.T) {
+	svc := NewUserAdminService(ownsClassesUsers{}, nil, nil)
+	_, err := svc.Suspend(context.Background(), activeAdmin(), uuid.New())
+	if msg := conflict(t, err); !strings.Contains(msg, "2 classes") || !strings.Contains(msg, "Reassign") {
+		t.Fatalf("message %q", msg)
 	}
 }

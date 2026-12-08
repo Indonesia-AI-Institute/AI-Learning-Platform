@@ -17,7 +17,6 @@ import (
 // passwords. Every method is for an admin caller (the route checks it).
 type UserAdminService struct {
 	users   repository.UserRepository
-	courses repository.CourseRepository
 	classes repository.ClassRepository
 	rollup  userRollup
 }
@@ -31,9 +30,9 @@ type userRollup interface {
 	ForUser(ctx context.Context, userID uuid.UUID) (*model.AnalyticsResponse, error)
 }
 
-func NewUserAdminService(users repository.UserRepository, courses repository.CourseRepository,
+func NewUserAdminService(users repository.UserRepository,
 	classes repository.ClassRepository, rollup userRollup) *UserAdminService {
-	return &UserAdminService{users: users, courses: courses, classes: classes, rollup: rollup}
+	return &UserAdminService{users: users, classes: classes, rollup: rollup}
 }
 
 func (s *UserAdminService) List(ctx context.Context, f repository.UserFilter, skip, limit int) ([]model.User, error) {
@@ -157,9 +156,6 @@ func (s *UserAdminService) Summary(ctx context.Context) (model.UserSummary, erro
 			out.Suspended += c.N
 		}
 	}
-	if out.Courses, err = s.courses.Count(ctx); err != nil {
-		return out, err
-	}
 	out.Classes, err = s.classes.Count(ctx)
 	return out, err
 }
@@ -221,11 +217,16 @@ func (s *UserAdminService) change(ctx context.Context, admin *model.User, id uui
 	}
 	u, err := s.users.ChangeStatus(ctx, id, t.from, t.to, admin.ID)
 	var bad *repository.StatusConflictError
+	var owns *repository.OwnsClassesError
 	switch {
 	case errors.Is(err, repository.ErrUserNotFound):
 		return nil, valueErr("User not found.")
 	case errors.Is(err, repository.ErrLastAdmin):
 		return nil, conflictErr("You cannot " + t.verb + " the last active admin.")
+	case errors.As(err, &owns):
+		// PRD R-3.
+		return nil, conflictErr("This teacher still owns " + plural(owns.N, "class", "classes") +
+			". Reassign them to another teacher first.")
 	case errors.As(err, &bad):
 		return nil, conflictErr("Cannot " + t.verb + " a user who is " + bad.Current.APIValue() + ".")
 	}
@@ -238,10 +239,10 @@ func (s *UserAdminService) change(ctx context.Context, admin *model.User, id uui
 // ChangeRole, which runs the whole read-check-write under the same
 // advisory lock the status transitions use.
 //
-// Changing a role deletes nothing — the ORM cascades and the courses
+// Changing a role deletes nothing — the cascades and the classes
 // foreign key only fire on a delete — but it can leave rows referencing
 // a user whose new role cannot hold them, which silently breaks the
-// teacher views (User.TeacherScope, User.ManagesCourses). Those cases are
+// teacher views (User.TeacherScope, User.ManagesClasses). Those cases are
 // refused as conflicts, with the count in the message, because the remedy
 // (reassign or remove that data) is the admin's to choose.
 //
@@ -275,8 +276,8 @@ func (s *UserAdminService) ChangeRole(ctx context.Context, admin *model.User, id
 // should go.
 func roleDataMessage(e *repository.RoleDataError) string {
 	switch e.Kind {
-	case repository.RoleDataCourses:
-		return "This user still owns " + plural(e.N, "course", "courses") +
+	case repository.RoleDataClasses:
+		return "This user still owns " + plural(e.N, "class", "classes") +
 			". Reassign or delete them before changing the role."
 	case repository.RoleDataEnrollments:
 		return "This user is still enrolled in " + plural(e.N, "class", "classes") +

@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -13,15 +14,47 @@ import (
 type SessionService struct {
 	sessions    repository.SessionRepository
 	tasks       repository.TaskRepository
-	courses     repository.CourseRepository
 	classes     repository.ClassRepository
 	enrollments repository.EnrollmentRepository
 	analytics   *AnalyticsService
+	now         func() time.Time
 }
 
-func NewSessionService(sessions repository.SessionRepository, tasks repository.TaskRepository, courses repository.CourseRepository,
+func NewSessionService(sessions repository.SessionRepository, tasks repository.TaskRepository,
 	classes repository.ClassRepository, enrollments repository.EnrollmentRepository, analytics *AnalyticsService) *SessionService {
-	return &SessionService{sessions: sessions, tasks: tasks, courses: courses, classes: classes, enrollments: enrollments, analytics: analytics}
+	return &SessionService{sessions: sessions, tasks: tasks, classes: classes, enrollments: enrollments,
+		analytics: analytics, now: utils.Now}
+}
+
+// MsgClassEndedChat is a message sent in a class that has ended.
+const MsgClassEndedChat = "This class has ended. Its chats are read-only."
+
+// ChatOpen checks that a student may chat on the task now (PRD C-4 and the
+// class states): enrolled in its class, and the class Active. It runs on
+// starting a chat and on every message, so a student removed from the
+// class, or a class that ends, stops the next message.
+func (s *SessionService) ChatOpen(ctx context.Context, studentID uuid.UUID, task *model.Task) (*model.Class, error) {
+	class, err := s.classes.Get(ctx, task.ClassID)
+	if err != nil {
+		return nil, err
+	}
+	if class == nil {
+		return nil, valueErr(msgNoClass)
+	}
+	e, err := s.enrollments.Find(ctx, studentID, class.ID)
+	if err != nil {
+		return nil, err
+	}
+	if e == nil {
+		return nil, permissionErr("You are not enrolled in this class.")
+	}
+	switch model.ClassState(class.StartDate, class.EndDate, s.now()) {
+	case model.ClassUpcoming:
+		return nil, permissionErr("Chats open on " + class.StartDate.Format("Mon 2 Jan") + ".")
+	case model.ClassEnded:
+		return nil, permissionErr(MsgClassEndedChat)
+	}
+	return class, nil
 }
 
 func (s *SessionService) Create(ctx context.Context, user *model.User, taskID uuid.UUID, title *string) (*model.ChatSession, error) {
@@ -35,33 +68,8 @@ func (s *SessionService) Create(ctx context.Context, user *model.User, taskID uu
 	if task == nil {
 		return nil, valueErr("Task not found.")
 	}
-	course, err := s.courses.Get(ctx, task.CourseID)
-	if err != nil {
+	if _, err := s.ChatOpen(ctx, user.ID, task); err != nil {
 		return nil, err
-	}
-	if course == nil {
-		return nil, valueErr("Course not found.")
-	}
-	classes, err := s.classes.ListByCourse(ctx, course.ID, 0, 100)
-	if err != nil {
-		return nil, err
-	}
-	if len(classes) == 0 {
-		return nil, valueErr("No classes found for this course.")
-	}
-	enrolled := false
-	for _, c := range classes {
-		e, err := s.enrollments.Find(ctx, user.ID, c.ID)
-		if err != nil {
-			return nil, err
-		}
-		if e != nil {
-			enrolled = true
-			break
-		}
-	}
-	if !enrolled {
-		return nil, permissionErr("You are not enrolled in this course.")
 	}
 	sess := &model.ChatSession{ID: uuid.New(), StudentID: user.ID, TaskID: taskID, Title: title, IsActive: true}
 	if err := s.sessions.Create(ctx, sess); err != nil {
@@ -91,8 +99,8 @@ func (s *SessionService) ListByTask(ctx context.Context, user *model.User, taskI
 	return s.sessions.ListByStudentAndTask(ctx, user.ID, taskID, skip, limit)
 }
 
-// Detail returns a session its student owns, or one in a course the
-// teacher teaches.
+// Detail returns a session its student owns, or one in a class the user
+// manages.
 func (s *SessionService) Detail(ctx context.Context, user *model.User, id uuid.UUID) (*model.ChatSession, error) {
 	sess, err := s.sessions.Get(ctx, id)
 	if err != nil {
@@ -111,13 +119,13 @@ func (s *SessionService) Detail(ctx context.Context, user *model.User, id uuid.U
 		if err != nil {
 			return nil, err
 		}
-		var course *model.Course
+		var class *model.Class
 		if task != nil {
-			if course, err = s.courses.Get(ctx, task.CourseID); err != nil {
+			if class, err = s.classes.Get(ctx, task.ClassID); err != nil {
 				return nil, err
 			}
 		}
-		if !user.Manages(course) {
+		if !user.Manages(class) {
 			return nil, permissionErr("Access denied.")
 		}
 	}

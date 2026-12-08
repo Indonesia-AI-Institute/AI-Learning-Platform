@@ -11,45 +11,38 @@ import (
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/utils"
 )
 
+// ClassHandler is the teacher routes for classes: a teacher creates and
+// runs their own classes (an admin passes too, with every class in scope).
+// detailMessage is a {"detail": ...} body.
+type detailMessage struct {
+	Detail string `json:"detail"`
+}
+
 type ClassHandler struct{ svc *service.ClassService }
 
 func NewClassHandler(svc *service.ClassService) *ClassHandler { return &ClassHandler{svc: svc} }
 
-func classList(cs []model.Class) []model.ClassResponse {
+func (h *ClassHandler) classList(cs []model.Class) []model.ClassResponse {
+	now := h.svc.Now()
 	out := make([]model.ClassResponse, len(cs))
 	for i := range cs {
-		out[i] = model.NewClassResponse(&cs[i])
+		out[i] = model.NewClassResponse(&cs[i], now)
 	}
 	return out
 }
 
 func (h *ClassHandler) Create(c echo.Context) error {
 	var errs utils.Errors
-	in := parseClassCreate(&errs, middleware.Body(c))
+	user := middleware.CurrentUser(c)
+	in := parseClass(&errs, middleware.Body(c), user.IsAdmin())
 	if err := errs.Err(); err != nil {
 		return err
 	}
-	class, err := h.svc.Create(c.Request().Context(), middleware.CurrentUser(c), in)
-	if err != nil {
-		return serviceError(err, http.StatusNotFound)
-	}
-	return c.JSON(http.StatusOK, model.NewClassResponse(class))
-}
-
-// ListByCourse is open to every signed-in user: students browse a
-// course's classes before enrolling.
-func (h *ClassHandler) ListByCourse(c echo.Context) error {
-	var errs utils.Errors
-	courseID := pathUUID(c, &errs, "course_id")
-	skip, limit := skipLimit(c, &errs, 100, false)
-	if err := errs.Err(); err != nil {
-		return err
-	}
-	classes, err := h.svc.ListByCourse(c.Request().Context(), courseID, skip, limit)
+	class, err := h.svc.Create(c.Request().Context(), user, in)
 	if err != nil {
 		return serviceError(err, http.StatusBadRequest)
 	}
-	return c.JSON(http.StatusOK, classList(classes))
+	return c.JSON(http.StatusCreated, model.NewClassResponse(class, h.svc.Now()))
 }
 
 func (h *ClassHandler) ListMine(c echo.Context) error {
@@ -62,7 +55,7 @@ func (h *ClassHandler) ListMine(c echo.Context) error {
 	if err != nil {
 		return serviceError(err, http.StatusNotFound)
 	}
-	return c.JSON(http.StatusOK, classList(classes))
+	return c.JSON(http.StatusOK, h.classList(classes))
 }
 
 func (h *ClassHandler) Detail(c echo.Context) error {
@@ -75,21 +68,21 @@ func (h *ClassHandler) Detail(c echo.Context) error {
 	if err != nil {
 		return serviceError(err, http.StatusNotFound)
 	}
-	return c.JSON(http.StatusOK, model.NewClassResponse(class))
+	return c.JSON(http.StatusOK, model.NewClassResponse(class, h.svc.Now()))
 }
 
 func (h *ClassHandler) Update(c echo.Context) error {
 	var errs utils.Errors
 	id := pathUUID(c, &errs, "class_id")
-	fields := parseClassUpdate(&errs, middleware.Body(c))
+	in := parseClass(&errs, middleware.Body(c), false)
 	if err := errs.Err(); err != nil {
 		return err
 	}
-	class, err := h.svc.Update(c.Request().Context(), middleware.CurrentUser(c), id, fields)
+	class, err := h.svc.Update(c.Request().Context(), middleware.CurrentUser(c), id, in)
 	if err != nil {
-		return serviceError(err, http.StatusNotFound)
+		return notFoundOr400(err)
 	}
-	return c.JSON(http.StatusOK, model.NewClassResponse(class))
+	return c.JSON(http.StatusOK, model.NewClassResponse(class, h.svc.Now()))
 }
 
 func (h *ClassHandler) Delete(c echo.Context) error {

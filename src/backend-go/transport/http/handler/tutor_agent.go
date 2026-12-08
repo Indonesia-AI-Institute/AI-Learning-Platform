@@ -14,7 +14,7 @@ import (
 
 // AgentHandler is tutor agents: their management under /admin/agents
 // (admin only) and the picker list under /agents (anyone who manages
-// courses). See the access map in routes.go.
+// classes). See the access map in routes.go.
 type AgentHandler struct{ svc *service.TutorAgentService }
 
 func NewAgentHandler(svc *service.TutorAgentService) *AgentHandler { return &AgentHandler{svc: svc} }

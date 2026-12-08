@@ -18,10 +18,10 @@ func TestAssemblePromptFullAgent(t *testing.T) {
 		ResponseStyle: "At most four sentences.",
 	}
 	got := AssemblePrompt(a, PromptContext{
-		CourseName: "Physics 11", TaskTitle: "Newton's laws", TaskInstructions: strp("Explain the second law."), StudentName: "Alya",
+		ClassName: "Physics 11", TaskTitle: "Newton's laws", TaskInstructions: strp("Explain the second law."), StudentName: "Alya",
 	})
 	want := "Context\n" +
-		`You are tutoring a student in the course "Physics 11" on the task "Newton's laws". ` +
+		`You are tutoring a student in the class "Physics 11" on the task "Newton's laws". ` +
 		"Task instructions: Explain the second law." +
 		"\n\n## Persona\nYou are a patient tutor." +
 		"\n\n## Teaching approach\nAsk one guiding question at a time." +
@@ -36,8 +36,8 @@ func TestAssemblePromptFullAgent(t *testing.T) {
 // without instructions says nothing about them.
 func TestAssemblePromptSkipsWhatIsMissing(t *testing.T) {
 	a := &model.TutorAgent{Persona: "You are helpful.", ResponseStyle: "  "}
-	got := AssemblePrompt(a, PromptContext{CourseName: "C", TaskTitle: "T"})
-	want := "Context\n" + `You are tutoring a student in the course "C" on the task "T".` + "\n\n## Persona\nYou are helpful."
+	got := AssemblePrompt(a, PromptContext{ClassName: "C", TaskTitle: "T"})
+	want := "Context\n" + `You are tutoring a student in the class "C" on the task "T".` + "\n\n## Persona\nYou are helpful."
 	if got != want {
 		t.Fatalf("prompt:\n got  %q\n want %q", got, want)
 	}
@@ -47,10 +47,10 @@ func TestAssemblePromptSkipsWhatIsMissing(t *testing.T) {
 // is one pass over the sections only, so a task description that happens
 // to contain "{student_name}" is passed through as the teacher wrote it.
 func TestAssemblePromptFillsPlaceholders(t *testing.T) {
-	a := &model.TutorAgent{Persona: "Call the student {student_name}. The course is {course_name}; the task is {task_title}: {task_instructions} {unknown}"}
-	got := AssemblePrompt(a, PromptContext{CourseName: "Bio", TaskTitle: "Cells", TaskInstructions: strp("Use {student_name}."), StudentName: "Bima"})
-	want := "Context\n" + `You are tutoring a student in the course "Bio" on the task "Cells". Task instructions: Use {student_name}.` +
-		"\n\n## Persona\nCall the student Bima. The course is Bio; the task is Cells: Use {student_name}. {unknown}"
+	a := &model.TutorAgent{Persona: "Call the student {student_name}. The class is {class_name}; the task is {task_title}: {task_instructions} {unknown}"}
+	got := AssemblePrompt(a, PromptContext{ClassName: "Bio", TaskTitle: "Cells", TaskInstructions: strp("Use {student_name}."), StudentName: "Bima"})
+	want := "Context\n" + `You are tutoring a student in the class "Bio" on the task "Cells". Task instructions: Use {student_name}.` +
+		"\n\n## Persona\nCall the student Bima. The class is Bio; the task is Cells: Use {student_name}. {unknown}"
 	if got != want {
 		t.Fatalf("prompt:\n got  %q\n want %q", got, want)
 	}

@@ -197,7 +197,7 @@ func (h *AdminHandler) Reactivate(c echo.Context) error {
 // ChangeRole changes an account's role. It is deliberately not one of
 // the statusChange actions above: the service refuses it with a 409 when
 // the change would leave the platform without an admin, demote the caller
-// themselves, or orphan the courses or enrollments that still reference
+// themselves, or orphan the classes or enrollments that still reference
 // the account.
 func (h *AdminHandler) ChangeRole(c echo.Context) error {
 	var errs utils.Errors

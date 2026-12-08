@@ -127,7 +127,7 @@ func TestOpenAIStreamAndRouting(t *testing.T) {
 		temperature: 0.7, maxTokens: 100, timeout: 5 * time.Second,
 		providerOrder: []string{"a", "b"}, allowFallbacks: false, requireParameters: true})
 	temp := 0.3
-	s, err := p.OpenStream(context.Background(), []Message{{"user", "hi"}}, Params{Temperature: &temp})
+	s, err := p.OpenStream(context.Background(), []Message{{Role: "user", Content: "hi"}}, Params{Temperature: &temp})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,7 +159,7 @@ func TestOpenAIErrorsBeforeStreaming(t *testing.T) {
 	}))
 	defer srv.Close()
 	p := newOpenAICompatible(openAICompatible{label: "openai", model: "m", baseURL: srv.URL, timeout: time.Second})
-	_, err := p.OpenStream(context.Background(), []Message{{"user", "hi"}}, Params{})
+	_, err := p.OpenStream(context.Background(), []Message{{Role: "user", Content: "hi"}}, Params{})
 	var apiErr *APIError
 	if !errors.As(err, &apiErr) || apiErr.Status != 401 || calls != 1 {
 		t.Fatalf("got %v after %d calls; a 401 must fail at once", err, calls)
@@ -182,7 +182,7 @@ func TestAnthropicStream(t *testing.T) {
 	)
 	p := newAnthropic("k", "claude-x", 50, 5*time.Second)
 	p.url = srv.URL
-	s, err := p.OpenStream(context.Background(), []Message{{"system", "tutor"}, {"system", "extra"}, {"user", "hi"}}, Params{})
+	s, err := p.OpenStream(context.Background(), []Message{{Role: "system", Content: "tutor"}, {Role: "system", Content: "extra"}, {Role: "user", Content: "hi"}}, Params{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -209,7 +209,7 @@ func TestSSEReaderIdleTimeout(t *testing.T) {
 	}))
 	defer srv.Close()
 	p := newOpenAICompatible(openAICompatible{label: "custom", model: "m", baseURL: srv.URL, timeout: 200 * time.Millisecond})
-	s, err := p.OpenStream(context.Background(), []Message{{"user", "hi"}}, Params{})
+	s, err := p.OpenStream(context.Background(), []Message{{Role: "user", Content: "hi"}}, Params{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -227,5 +227,31 @@ func TestSSEReaderIdleTimeout(t *testing.T) {
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("a stalled stream did not time out")
+	}
+}
+
+// Task images (PRD p.26) in each provider's format: OpenAI-style parts
+// with a data URL, Anthropic image blocks before the text.
+func TestImagesInPayloads(t *testing.T) {
+	img := Image{ContentType: "image/png", Data: []byte("png!")}
+	m := Message{Role: "user", Content: "look", Images: []Image{img}}
+	b, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"content":[{"text":"look","type":"text"},{"image_url":{"url":"data:image/png;base64,cG5nIQ=="},"type":"image_url"}],"role":"user"}`
+	if string(b) != want {
+		t.Errorf("openai:\n%s\nwant\n%s", b, want)
+	}
+	plain, _ := json.Marshal(Message{Role: "user", Content: "hi"})
+	if string(plain) != `{"role":"user","content":"hi"}` {
+		t.Errorf("plain message: %s", plain)
+	}
+
+	p := newAnthropic("k", "m", 100, time.Second)
+	body, _ := json.Marshal(p.body([]Message{{Role: "system", Content: "tutor"}, m, {Role: "assistant", Content: "ok"}}, Params{}, false))
+	wantTurns := `"messages":[{"content":[{"source":{"data":"cG5nIQ==","media_type":"image/png","type":"base64"},"type":"image"},{"text":"look","type":"text"}],"role":"user"},{"role":"assistant","content":"ok"}]`
+	if !strings.Contains(string(body), wantTurns) || !strings.Contains(string(body), `"system":"tutor"`) {
+		t.Errorf("anthropic body:\n%s", body)
 	}
 }

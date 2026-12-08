@@ -104,12 +104,6 @@ func (h *AnalyticsHandler) ClassClassifications(c echo.Context) error {
 	})
 }
 
-func (h *AnalyticsHandler) CourseClassifications(c echo.Context) error {
-	return scoped(c, "course_id", "students", "Failed to fetch course classifications.", func(id uuid.UUID, t *uuid.UUID) ([]model.ClassificationStats, error) {
-		return h.analytics.ClassificationsByCourse(c.Request().Context(), id, t)
-	})
-}
-
 func (h *AnalyticsHandler) Task(c echo.Context) error {
 	return scoped(c, "task_id", "students", "Failed to fetch task analytics.", func(id uuid.UUID, t *uuid.UUID) ([]model.StudentAnalytics, error) {
 		return h.analytics.ForTask(c.Request().Context(), id, t)
@@ -129,7 +123,7 @@ func (h *AnalyticsHandler) StudentClassifications(c echo.Context) error {
 }
 
 // Session is one ended session's analytics, for the teacher who owns its
-// course.
+// class.
 func (h *AnalyticsHandler) Session(c echo.Context) error {
 	var errs utils.Errors
 	id := pathUUID(c, &errs, "session_id")

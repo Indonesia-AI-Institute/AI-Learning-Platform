@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -10,46 +11,110 @@ import (
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/utils"
 )
 
+// ClassInput is a class's fields (PRD p.6). Name (3–80) and description
+// (≤ 300) lengths are checked by the request parsers; the rules that need
+// the database or both dates are checked here.
 type ClassInput struct {
 	Name        string
 	Description *string
-	CourseID    string
-	IsActive    bool
+	StartDate   time.Time
+	EndDate     time.Time
+	// OwnerID is the owning teacher. An admin names one (create, or
+	// reassign on update); a teacher's own classes are theirs, so it is
+	// nil or their own id.
+	OwnerID *uuid.UUID
 }
 
+const (
+	msgNoClass      = "Class not found."
+	msgNoTeacher    = "Choose an active teacher."
+	msgDateOrder    = "End date must be on or after the start date."
+	msgNameTaken    = "You already have a class with this name."
+	msgNameTakenFor = "This teacher already has a class with this name."
+)
+
+// ClassService is classes for the teacher routes and the admin screens:
+// admins manage every class, teachers their own (PRD p.3).
 type ClassService struct {
-	classes repository.ClassRepository
-	courses repository.CourseRepository
+	classes     repository.ClassRepository
+	users       repository.UserRepository
+	enrollments repository.EnrollmentRepository
+	files       []ClassFiles
+	now         func() time.Time
 }
 
-func NewClassService(classes repository.ClassRepository, courses repository.CourseRepository) *ClassService {
-	return &ClassService{classes: classes, courses: courses}
+// ClassFiles is a kind of file a class keeps in object storage (materials
+// now, task images with the editor). The database cascades remove the
+// rows when a class is deleted; the objects are removed through this.
+type ClassFiles interface {
+	ObjectKeys(ctx context.Context, classID uuid.UUID) ([]string, error)
+	RemoveObjects(ctx context.Context, keys []string)
+}
+
+// AddFiles registers a kind of stored file for class deletes.
+func (s *ClassService) AddFiles(f ClassFiles) { s.files = append(s.files, f) }
+
+func NewClassService(classes repository.ClassRepository, users repository.UserRepository,
+	enrollments repository.EnrollmentRepository) *ClassService {
+	return &ClassService{classes: classes, users: users, enrollments: enrollments, now: utils.Now}
+}
+
+func (s *ClassService) Now() time.Time { return s.now() }
+
+// owner is the teacher a class belongs to: the teacher themselves, or for
+// an admin the active teacher they name.
+func (s *ClassService) owner(ctx context.Context, user *model.User, requested *uuid.UUID) (uuid.UUID, error) {
+	if !user.IsAdmin() {
+		if requested != nil && *requested != user.ID {
+			return uuid.Nil, permissionErr("Only an admin can choose a class's teacher.")
+		}
+		return user.ID, nil
+	}
+	if requested == nil {
+		return uuid.Nil, valueErr(msgNoTeacher)
+	}
+	t, err := s.users.Get(ctx, *requested)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	if t == nil || t.IsDeleted || t.Role != model.RoleTeacher || t.Status != model.StatusActive {
+		return uuid.Nil, valueErr(msgNoTeacher)
+	}
+	return t.ID, nil
+}
+
+func (s *ClassService) check(ctx context.Context, user *model.User, owner uuid.UUID, in ClassInput, except *uuid.UUID) error {
+	if model.DateOnly(in.EndDate).Before(model.DateOnly(in.StartDate)) {
+		return valueErr(msgDateOrder)
+	}
+	taken, err := s.classes.NameTaken(ctx, owner, in.Name, except, model.SchoolDay(s.now()))
+	if err != nil {
+		return err
+	}
+	if taken {
+		if owner == user.ID {
+			return conflictErr(msgNameTaken)
+		}
+		return conflictErr(msgNameTakenFor)
+	}
+	return nil
 }
 
 func (s *ClassService) Create(ctx context.Context, user *model.User, in ClassInput) (*model.Class, error) {
-	if !user.ManagesCourses() {
-		return nil, permissionErr("Only teachers can create class.")
+	if !user.ManagesClasses() {
+		return nil, permissionErr("Only teachers can create classes.")
 	}
-	// course_id is a plain string in the Python schema; an id that is not
-	// a UUID cannot name a course.
-	courseID, err := uuid.Parse(in.CourseID)
-	if err != nil {
-		return nil, valueErr("Course not found.")
-	}
-	course, err := s.courses.Get(ctx, courseID)
+	owner, err := s.owner(ctx, user, in.OwnerID)
 	if err != nil {
 		return nil, err
 	}
-	if course == nil {
-		return nil, valueErr("Course not found.")
+	if err := s.check(ctx, user, owner, in, nil); err != nil {
+		return nil, err
 	}
-	if !user.Manages(course) {
-		return nil, permissionErr("You do not own this course.")
-	}
-	now := utils.Now()
-	active := in.IsActive
+	now := s.now()
 	c := &model.Class{
-		ID: uuid.New(), CourseID: courseID, Name: in.Name, Description: in.Description, IsActive: &active, CreatedAt: &now,
+		ID: uuid.New(), OwnerID: owner, Name: in.Name, Description: in.Description,
+		StartDate: model.DateOnly(in.StartDate), EndDate: model.DateOnly(in.EndDate), CreatedAt: &now,
 	}
 	if err := s.classes.Create(ctx, c); err != nil {
 		return nil, err
@@ -57,51 +122,72 @@ func (s *ClassService) Create(ctx context.Context, user *model.User, in ClassInp
 	return c, nil
 }
 
+// ListMine is a teacher's own classes, or every class for an admin.
 func (s *ClassService) ListMine(ctx context.Context, user *model.User, skip, limit int) ([]model.Class, error) {
-	if !user.ManagesCourses() {
+	if !user.ManagesClasses() {
 		return nil, permissionErr("Only teachers can access this.")
 	}
 	return s.classes.ListByTeacher(ctx, user.TeacherScope(), skip, limit)
 }
 
-// ListByCourse is open to any signed-in user, as in the Python backend:
-// students use it to find a class to join.
-func (s *ClassService) ListByCourse(ctx context.Context, courseID uuid.UUID, skip, limit int) ([]model.Class, error) {
-	return s.classes.ListByCourse(ctx, courseID, skip, limit)
+// Get is a class the user may manage.
+func (s *ClassService) Get(ctx context.Context, user *model.User, id uuid.UUID) (*model.Class, error) {
+	c, err := s.classes.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if c == nil {
+		return nil, valueErr(msgNoClass)
+	}
+	if !user.Manages(c) {
+		return nil, permissionErr("You do not own this class.")
+	}
+	return c, nil
 }
 
+// Detail is a class its owner, an admin, or an enrolled student may see.
 func (s *ClassService) Detail(ctx context.Context, user *model.User, id uuid.UUID) (*model.Class, error) {
 	c, err := s.classes.Get(ctx, id)
 	if err != nil {
 		return nil, err
 	}
 	if c == nil {
-		return nil, valueErr("Class not found.")
+		return nil, valueErr(msgNoClass)
 	}
-	if user.Role == model.RoleTeacher && (c.Course == nil || c.Course.TeacherID != user.ID) {
-		return nil, permissionErr("Access denied.")
+	if user.Manages(c) {
+		return c, nil
 	}
-	return c, nil
+	if user.Role == model.RoleStudent {
+		e, err := s.enrollments.Find(ctx, user.ID, id)
+		if err != nil {
+			return nil, err
+		}
+		if e != nil {
+			return c, nil
+		}
+	}
+	return nil, permissionErr("Access denied.")
 }
 
-func (s *ClassService) owned(ctx context.Context, user *model.User, id uuid.UUID) (*model.Class, error) {
-	c, err := s.classes.Get(ctx, id)
+// Update replaces the class's fields. Only an admin moves a class to
+// another teacher (PRD: owner reassignable by the Admin).
+func (s *ClassService) Update(ctx context.Context, user *model.User, id uuid.UUID, in ClassInput) (*model.Class, error) {
+	c, err := s.Get(ctx, user, id)
 	if err != nil {
 		return nil, err
 	}
-	if c == nil {
-		return nil, valueErr("Class not found.")
+	owner := c.OwnerID
+	if in.OwnerID != nil && *in.OwnerID != c.OwnerID {
+		if owner, err = s.owner(ctx, user, in.OwnerID); err != nil {
+			return nil, err
+		}
 	}
-	if !user.Manages(c.Course) {
-		return nil, permissionErr("You do not own this class.")
-	}
-	return c, nil
-}
-
-func (s *ClassService) Update(ctx context.Context, user *model.User, id uuid.UUID, fields map[string]any) (*model.Class, error) {
-	c, err := s.owned(ctx, user, id)
-	if err != nil {
+	if err := s.check(ctx, user, owner, in, &c.ID); err != nil {
 		return nil, err
+	}
+	fields := map[string]any{
+		"name": in.Name, "description": in.Description, "owner_id": owner,
+		"start_date": model.DateOnly(in.StartDate), "end_date": model.DateOnly(in.EndDate),
 	}
 	if err := s.classes.Update(ctx, c, fields); err != nil {
 		return nil, err
@@ -109,9 +195,28 @@ func (s *ClassService) Update(ctx context.Context, user *model.User, id uuid.UUI
 	return c, nil
 }
 
+// Delete removes the class with its tasks, chats, materials and
+// enrollments (the schema's cascades), then its stored objects. Keys are
+// read before the delete, since the rows that hold them go with it.
 func (s *ClassService) Delete(ctx context.Context, user *model.User, id uuid.UUID) error {
-	if _, err := s.owned(ctx, user, id); err != nil {
+	if _, err := s.Get(ctx, user, id); err != nil {
 		return err
 	}
-	return s.classes.Delete(ctx, id)
+	keys := make([][]string, len(s.files))
+	for i, f := range s.files {
+		k, err := f.ObjectKeys(ctx, id)
+		if err != nil {
+			return err
+		}
+		keys[i] = k
+	}
+	if err := s.classes.Delete(ctx, id); err != nil {
+		return err
+	}
+	for i, f := range s.files {
+		if len(keys[i]) > 0 {
+			f.RemoveObjects(ctx, keys[i])
+		}
+	}
+	return nil
 }

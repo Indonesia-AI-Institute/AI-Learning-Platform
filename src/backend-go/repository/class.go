@@ -2,31 +2,34 @@ package repository
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/model"
-	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/utils"
 )
 
 type ClassRepository interface {
 	Create(ctx context.Context, c *model.Class) error
-	// Get loads the class with its course.
+	// Get loads the class with its owner.
 	Get(ctx context.Context, id uuid.UUID) (*model.Class, error)
-	// GetOwnedByTeacher loads the class if its course belongs to the
-	// teacher; a nil teacher (an admin's scope) matches every class.
+	// GetOwnedByTeacher loads the class if the teacher owns it; a nil
+	// teacher (an admin's scope) matches every class.
 	GetOwnedByTeacher(ctx context.Context, id uuid.UUID, teacherID *uuid.UUID) (*model.Class, error)
-	ListByCourse(ctx context.Context, courseID uuid.UUID, skip, limit int) ([]model.Class, error)
-	// ListByTeacher lists the classes of the teacher's courses, or every
-	// class for a nil teacher.
+	// ListByTeacher lists the teacher's own classes, or every class for a
+	// nil teacher, newest first.
 	ListByTeacher(ctx context.Context, teacherID *uuid.UUID, skip, limit int) ([]model.Class, error)
 	Count(ctx context.Context) (int64, error)
 	ListByIDs(ctx context.Context, ids []uuid.UUID) ([]model.Class, error)
 	Update(ctx context.Context, c *model.Class, fields map[string]any) error
-	// Delete removes the class and its enrollments and detaches its tasks,
-	// as the Python ORM relationships did.
+	// Delete removes the class; the schema cascades to its tasks (and their
+	// chats), materials and enrollments.
 	Delete(ctx context.Context, id uuid.UUID) error
+	// NameTaken reports whether the owner has another class with this name
+	// (case-insensitive) that has not ended by today (PRD: unique among the
+	// owner's active classes; "active" read as not Ended).
+	NameTaken(ctx context.Context, ownerID uuid.UUID, name string, except *uuid.UUID, today time.Time) (bool, error)
 }
 
 type classRepository struct{ db *gorm.DB }
@@ -34,7 +37,7 @@ type classRepository struct{ db *gorm.DB }
 func NewClassRepository(db *gorm.DB) ClassRepository { return &classRepository{db: db} }
 
 func (r *classRepository) Create(ctx context.Context, c *model.Class) error {
-	if err := r.db.WithContext(ctx).Omit("Course").Create(c).Error; err != nil {
+	if err := r.db.WithContext(ctx).Omit("Owner").Create(c).Error; err != nil {
 		return err
 	}
 	fresh, err := r.Get(ctx, c.ID)
@@ -45,31 +48,22 @@ func (r *classRepository) Create(ctx context.Context, c *model.Class) error {
 }
 
 func (r *classRepository) Get(ctx context.Context, id uuid.UUID) (*model.Class, error) {
-	return findOne[model.Class](r.db.WithContext(ctx).Preload("Course").Where("id = ?", id))
+	return findOne[model.Class](r.db.WithContext(ctx).Preload("Owner").Where("id = ?", id))
 }
 
 func (r *classRepository) GetOwnedByTeacher(ctx context.Context, id uuid.UUID, teacherID *uuid.UUID) (*model.Class, error) {
-	q := r.db.WithContext(ctx).Preload("Course").
-		Joins("JOIN courses ON courses.id = classes.course_id").
-		Where("classes.id = ?", id)
+	q := r.db.WithContext(ctx).Preload("Owner").Where("id = ?", id)
 	if teacherID != nil {
-		q = q.Where("courses.teacher_id = ?", *teacherID)
+		q = q.Where("owner_id = ?", *teacherID)
 	}
 	return findOne[model.Class](q)
 }
 
-func (r *classRepository) ListByCourse(ctx context.Context, courseID uuid.UUID, skip, limit int) ([]model.Class, error) {
-	var out []model.Class
-	err := page(r.db.WithContext(ctx).Preload("Course").Where("course_id = ?", courseID), skip, limit).Find(&out).Error
-	return out, err
-}
-
 func (r *classRepository) ListByTeacher(ctx context.Context, teacherID *uuid.UUID, skip, limit int) ([]model.Class, error) {
 	var out []model.Class
-	q := r.db.WithContext(ctx).Preload("Course").
-		Joins("JOIN courses ON courses.id = classes.course_id")
+	q := r.db.WithContext(ctx).Preload("Owner").Order("created_at DESC, number DESC")
 	if teacherID != nil {
-		q = q.Where("courses.teacher_id = ?", *teacherID)
+		q = q.Where("owner_id = ?", *teacherID)
 	}
 	err := page(q, skip, limit).Find(&out).Error
 	return out, err
@@ -86,7 +80,7 @@ func (r *classRepository) ListByIDs(ctx context.Context, ids []uuid.UUID) ([]mod
 		return nil, nil
 	}
 	var out []model.Class
-	err := page(r.db.WithContext(ctx).Where("id IN ?", ids), 0, 100).Find(&out).Error
+	err := r.db.WithContext(ctx).Preload("Owner").Where("id IN ?", ids).Order("start_date DESC, number DESC").Find(&out).Error
 	return out, err
 }
 
@@ -104,14 +98,16 @@ func (r *classRepository) Update(ctx context.Context, c *model.Class, fields map
 }
 
 func (r *classRepository) Delete(ctx context.Context, id uuid.UUID) error {
-	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Model(&model.Task{}).Where("class_id = ?", id).
-			Updates(map[string]any{"class_id": nil, "updated_at": utils.Now()}).Error; err != nil {
-			return err
-		}
-		if err := tx.Where("class_id = ?", id).Delete(&model.Enrollment{}).Error; err != nil {
-			return err
-		}
-		return tx.Where("id = ?", id).Delete(&model.Class{}).Error
-	})
+	return r.db.WithContext(ctx).Where("id = ?", id).Delete(&model.Class{}).Error
+}
+
+func (r *classRepository) NameTaken(ctx context.Context, ownerID uuid.UUID, name string, except *uuid.UUID, today time.Time) (bool, error) {
+	q := r.db.WithContext(ctx).Model(&model.Class{}).
+		Where("owner_id = ? AND lower(btrim(name)) = lower(btrim(?)) AND end_date >= ?", ownerID, name, today)
+	if except != nil {
+		q = q.Where("id <> ?", *except)
+	}
+	var n int64
+	err := q.Count(&n).Error
+	return n > 0, err
 }

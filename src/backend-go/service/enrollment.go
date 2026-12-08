@@ -3,21 +3,24 @@ package service
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/model"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/repository"
+	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/utils"
 )
 
 type EnrollmentService struct {
 	enrollments repository.EnrollmentRepository
 	classes     repository.ClassRepository
+	now         func() time.Time
 }
 
 func NewEnrollmentService(enrollments repository.EnrollmentRepository, classes repository.ClassRepository) *EnrollmentService {
-	return &EnrollmentService{enrollments: enrollments, classes: classes}
+	return &EnrollmentService{enrollments: enrollments, classes: classes, now: utils.Now}
 }
 
 func (s *EnrollmentService) Enroll(ctx context.Context, student *model.User, classID uuid.UUID) (*model.Enrollment, error) {
@@ -31,7 +34,7 @@ func (s *EnrollmentService) Enroll(ctx context.Context, student *model.User, cla
 	if c == nil {
 		return nil, valueErr("Class not found.")
 	}
-	if c.IsActive == nil || !*c.IsActive {
+	if model.ClassState(c.StartDate, c.EndDate, s.now()) == model.ClassEnded {
 		return nil, valueErr("Class is not active.")
 	}
 	existing, err := s.enrollments.Find(ctx, student.ID, classID)
@@ -49,6 +52,32 @@ func (s *EnrollmentService) Enroll(ctx context.Context, student *model.User, cla
 		return nil, err
 	}
 	return e, nil
+}
+
+// Join enrolls a student through an invitation code's class (PRD C-4). A
+// student already in the class is not an error: the join is ignored and
+// their enrollment returned, with created false.
+func (s *EnrollmentService) Join(ctx context.Context, student *model.User, classID uuid.UUID) (*model.Enrollment, bool, error) {
+	if student.Role != model.RoleStudent {
+		return nil, false, permissionErr("Only students can enroll in class.")
+	}
+	existing, err := s.enrollments.Find(ctx, student.ID, classID)
+	if err != nil {
+		return nil, false, err
+	}
+	if existing != nil {
+		return existing, false, nil
+	}
+	e, err := s.Enroll(ctx, student, classID)
+	if ve, ok := IsValueError(err); ok && ve.Msg == "Already enrolled in this class." {
+		// Lost a race with a second join of the same student.
+		existing, ferr := s.enrollments.Find(ctx, student.ID, classID)
+		if ferr != nil || existing == nil {
+			return nil, false, err
+		}
+		return existing, false, nil
+	}
+	return e, err == nil, err
 }
 
 func (s *EnrollmentService) Unenroll(ctx context.Context, student *model.User, id uuid.UUID) error {
@@ -76,7 +105,7 @@ func (s *EnrollmentService) ListMine(ctx context.Context, student *model.User, s
 }
 
 func (s *EnrollmentService) ListByClass(ctx context.Context, user *model.User, classID uuid.UUID, skip, limit int) ([]model.Enrollment, error) {
-	if !user.ManagesCourses() {
+	if !user.ManagesClasses() {
 		return nil, permissionErr("Only teachers can view class enrollments.")
 	}
 	c, err := s.classes.GetOwnedByTeacher(ctx, classID, user.TeacherScope())

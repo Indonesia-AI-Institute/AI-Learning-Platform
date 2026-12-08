@@ -66,6 +66,18 @@ func serviceError(err error, valueStatus int) error {
 	return err
 }
 
+// taskError maps a refused task write: missing class, task or agent is
+// 404 (as before), refused instructions are 422 with the PRD's text.
+func taskError(err error) error {
+	if ve, ok := service.IsValueError(err); ok {
+		switch ve.Msg {
+		case service.MsgNoInstructions, service.MsgTooManyImages:
+			return utils.NewHTTPError(http.StatusUnprocessableEntity, ve.Msg)
+		}
+	}
+	return serviceError(err, http.StatusNotFound)
+}
+
 func notEmpty(requiredMsg string) func(string) (string, error) {
 	return func(v string) (string, error) {
 		v = strings.TrimFunc(v, isPySpace)
@@ -97,4 +109,21 @@ func isPySpace(r rune) bool {
 func noContent(c echo.Context) error {
 	c.Response().Header().Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
 	return c.NoContent(http.StatusNoContent)
+}
+
+// queryEnum reads an optional query parameter that must be one of values;
+// "" when absent or empty.
+func queryEnum(c echo.Context, errs *utils.Errors, name string, values ...string) string {
+	v := query(c, name)
+	if v == nil || *v == "" {
+		return ""
+	}
+	for _, ok := range values {
+		if *v == ok {
+			return *v
+		}
+	}
+	errs.Add("enum", []any{"query", name}, "Input should be "+strings.Join(values, ", "), *v,
+		map[string]any{"expected": strings.Join(values, ", ")})
+	return ""
 }

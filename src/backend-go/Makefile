@@ -1,10 +1,10 @@
-.PHONY: build run test vet fmt parity docker-build generate-model generate-service generate-handler
+.PHONY: build run test vet fmt docker-build generate-model generate-service generate-handler
 
 # Build the binary into bin/
 build:
 	go build -o bin/backend-go .
 
-# Run against the repo-root .env.be (same settings as the Python backend)
+# Run against the repo-root .env.be
 run:
 	go run .
 
@@ -13,15 +13,10 @@ test:
 	go test ./...
 
 vet:
-	go vet ./... && go vet -tags parity ./tests/parity
+	go vet ./...
 
 fmt:
 	gofmt -w .
-
-# Compare every route with the Python backend on a throwaway database
-# (needs Docker and the Python API image; see tests/parity/run.sh)
-parity:
-	tests/parity/run.sh
 
 docker-build:
 	docker build -t ai-learning-platform-api-go:dev .

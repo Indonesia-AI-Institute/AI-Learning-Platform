@@ -15,12 +15,12 @@ type SessionRepository interface {
 	ListByStudent(ctx context.Context, studentID uuid.UUID, skip, limit int) ([]model.ChatSession, error)
 	ListByStudentAndTask(ctx context.Context, studentID, taskID uuid.UUID, skip, limit int) ([]model.ChatSession, error)
 	// ListForTeacher returns a student's sessions on tasks in the teacher's
-	// courses, optionally for one task, with the task loaded.
+	// classes, optionally for one task, with the task loaded.
 	// ListForTeacher and GetForTeacher only see sessions on the teacher's
-	// courses; a nil teacher (an admin's scope) sees all of them.
+	// classes; a nil teacher (an admin's scope) sees all of them.
 	ListForTeacher(ctx context.Context, teacherID *uuid.UUID, studentID uuid.UUID, taskID *uuid.UUID, skip, limit int) ([]model.ChatSession, error)
 	// GetForTeacher returns the session only if its task is in one of the
-	// teacher's courses.
+	// teacher's classes.
 	GetForTeacher(ctx context.Context, id uuid.UUID, teacherID *uuid.UUID) (*model.ChatSession, error)
 	Update(ctx context.Context, s *model.ChatSession, fields map[string]any) error
 	Delete(ctx context.Context, id uuid.UUID) error
@@ -62,9 +62,9 @@ func (r *sessionRepository) ListByStudentAndTask(ctx context.Context, studentID,
 func (r *sessionRepository) ownedByTeacher(ctx context.Context, teacherID *uuid.UUID) *gorm.DB {
 	q := r.db.WithContext(ctx).Model(&model.ChatSession{}).
 		Joins("JOIN tasks ON chat_sessions.task_id = tasks.id").
-		Joins("JOIN courses ON tasks.course_id = courses.id")
+		Joins("JOIN classes ON tasks.class_id = classes.id")
 	if teacherID != nil {
-		q = q.Where("courses.teacher_id = ?", *teacherID)
+		q = q.Where("classes.owner_id = ?", *teacherID)
 	}
 	return q
 }

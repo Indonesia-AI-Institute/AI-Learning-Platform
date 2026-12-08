@@ -1,22 +1,17 @@
-# AI Learning Platform API — Go version
+# AI Learning Platform API (Go)
 
-A Go implementation of the backend in [`../backend`](../backend), built on the
+The API of the AI Learning Platform, built on the
 [hexa-go](https://github.com/erwinhermantodev/hexa-go) layout (Echo, GORM,
-zerolog, viper). It is a drop-in alternative to the Python API, not a
-replacement: same routes under `/api/v1`, same request validation and error
-bodies (pydantic-style 422s), same JSON shapes, cookies, status codes and SSE
-stream format, on the **same database**. Point the frontend's
-`NEXT_PUBLIC_API_URL` at it and nothing else changes.
+zerolog, viper): every route under `/api/v1`, REST and the SSE chat stream,
+on PostgreSQL. It began as a port of a FastAPI backend, which was retired
+on 2026-12-08 (decision D-002); its request validation and error bodies
+(pydantic-style 422s) and cookies are kept, because the web app reads them.
+Behaviour follows the PRD (`/Users/Project/IAII/docs/prd/prd.txt`) and the
+decisions in `docs/decisions.md`.
 
-The Python API is the contract. `tests/parity` runs one scenario of ~170
-requests (every route, the error paths, the chat stream, analytics) against
-both backends on one throwaway database and requires identical responses,
-apart from the deliberate differences listed below.
-
-**Except for accounts.** The admin role, admin approval of every
-registration, account status and first-run setup are implemented here
-only (see [Accounts and approval](#accounts-and-approval-go-only)). The web
-app depends on them, so it needs this API, not the Python one.
+The product is **class-centric** (decision D-001): a class has one owning
+teacher, a start and an end date, and its own tasks and files. There are no
+courses.
 
 ## Layout
 
@@ -25,50 +20,50 @@ main.go                      wiring: config -> DB -> repos -> services -> handle
 transport/http/routes/       routes.json (route table) + routes.go (access rules)
 transport/http/handler/      one file per resource; request parsing in requests.go
 transport/http/middleware/   auth, body decoding, CORS, trailing-slash redirects
-service/                     business rules and ownership checks (ports src/backend/services)
+service/                     business rules (PRD) and ownership checks
 repository/                  GORM queries
+repository/storage/          file bytes in an S3 bucket (MinIO); storage.Memory for tests
 repository/llm/              LLM providers: OpenAI-compatible (openai, openrouter, gemini, custom), Anthropic
-repository/agent/            direct and socratic tutors, prompt classifier; prompts/ embeds the Python YAML
+repository/agent/            direct and socratic tutors, prompt classifier; prompts/ embeds their YAML
 model/                       entities (the Alembic schema) and response bodies
 utils/                       config, DB, JWT, passwords, pydantic-compatible validation and JSON
 utils/guardrail/             keyword banlist
-tests/parity/                the Python-vs-Go comparison (build tag "parity")
 ```
 
 ## Running it
 
-The schema is created and migrated only by the Python backend's Alembic
-migrations (`src/backend/alembic`); this backend never changes it. At start it
-checks the `alembic_version` revision and logs a warning if it is not the one
-it was written for (`utils.SchemaRevision`).
+The schema is created and migrated only by the Alembic revisions in
+`src/backend` (the `migrate` service in Compose); this backend never
+changes it. At start it checks the `alembic_version` revision and logs a
+warning if it is not the one it was written for (`utils.SchemaRevision`).
 
-Configuration is the repo-root `.env.be`, the same file and variable names
-the Python backend reads (`DATABASE_URL`, `SECRET_KEY`, `CORS_ORIGINS`,
-`DEFAULT_LLM_PROVIDER`, the provider keys, `ENABLE_BANLIST_FILTER`, ...).
-Variables set in the environment win over the file.
+Configuration is the repo-root `.env.be` (`DATABASE_URL`, `SECRET_KEY`,
+`CORS_ORIGINS`, `DEFAULT_LLM_PROVIDER`, the provider keys,
+`ENABLE_BANLIST_FILTER`, ...). Variables set in the environment win over
+the file.
 
 ```bash
-# from src/backend-go, with the dev stack's database up (docker compose up -d db)
-DATABASE_URL=postgresql+asyncpg://USER:PASSWORD@localhost:5432/ai_learning PORT=8001 go run .
+# from src/backend-go, with the dev stack's database and storage up
+# (docker compose up -d db migrate minio). MinIO's S3 port is not
+# published by default: add "127.0.0.1:9000:9000" to the minio service's
+# ports in your local docker-compose.yml first.
+DATABASE_URL=postgresql+asyncpg://USER:PASSWORD@localhost:5432/ai_learning \
+  S3_ENDPOINT=localhost:9000 PORT=8001 go run .
 ```
 
-`DATABASE_URL` is overridden here only because `.env.be` points at the
-`db` host, which resolves inside Docker Compose only.
+`DATABASE_URL` and `S3_ENDPOINT` are overridden here only because
+`.env.be` points at the `db` and `minio` hosts, which resolve inside
+Docker Compose only. The API refuses to start without storage
+(`S3_ENDPOINT`, `MINIO_ROOT_USER`, `MINIO_ROOT_PASSWORD`; decision D-011:
+it uses MinIO's root user from the same `.env.be` the `minio` container
+reads), creates the bucket (`S3_BUCKET`, default `ailearning`) if it is
+missing, and `GET /api/v1/health/ready` answers 503 while the bucket
+cannot be reached.
 
 ### With the dev stack and the frontend
 
-The repo-root `docker-compose.go.yml` overlay runs this backend next to the
-Python one (on host port 8001, same `.env.be` and database) and points the
-frontend at it:
-
-```bash
-# from the repo root
-docker compose -f docker-compose.yml -f docker-compose.go.yml build api-go
-docker compose -f docker-compose.yml -f docker-compose.go.yml up -d api-go frontend
-docker compose up -d frontend      # back to the Python backend
-```
-
-The Python `api` service stays up: it is the one that applies migrations.
+`docker compose up -d --build` from the repo root runs `migrate` (Alembic),
+then this API as the `api` service on port 8000, then the frontend.
 
 ### Docker
 
@@ -76,64 +71,62 @@ The Python `api` service stays up: it is the one that applies migrations.
 make docker-build        # ai-learning-platform-api-go:dev, ~40 MB
 ```
 
-Like the Python image: no `EXPOSE`, `HOST`/`PORT` are runtime-only (default
-`0.0.0.0:8000`), and a `HEALTHCHECK` on `/api/v1/health/live`. It runs no
-migrations. Give it the settings through Compose's `env_file: .env.be`
-rather than `docker run --env-file`: `.env.be` builds `DATABASE_URL` from
+No `EXPOSE`; `HOST`/`PORT` are runtime-only (default `0.0.0.0:8000`), and a
+`HEALTHCHECK` on `/api/v1/health/live`. It runs no migrations. Give it the
+settings through Compose's `env_file: .env.be` rather than
+`docker run --env-file`: `.env.be` builds `DATABASE_URL` from
 `${POSTGRES_*}`, which Compose expands and `docker run` does not.
 
 ## Tests
 
 ```bash
-make test      # unit tests, no database
-make parity    # needs Docker and the Python API image
-GO_IMAGE=ai-learning-platform-api-go:dev tests/parity/run.sh   # same, against the Go image
+make test                  # unit and service tests, no database
+go test -race ./...
+go vet ./...
 ```
 
-`tests/parity/run.sh` starts a Postgres container and the Python API
-image (which applies the migrations), builds and starts this backend with a
-clean environment, and runs a fake OpenAI-compatible LLM in the test
-process, so no real key or dev data is involved. It also compares the
-requests each backend sends to the LLM, and checks that accounts and tokens
-from one backend work on the other.
+The PRD's rules are tested in `service/` against in-memory repositories
+(`service/fakes_test.go`): class names, dates and states, invitation codes,
+joining, chats in Upcoming/Ended classes, files, R-3. The request limits
+are tested in `transport/http/handler/class_requests_test.go`, the route
+table in `transport/http/routes/routes_test.go`. The schema's own tests
+(data moves, downgrade/upgrade) are in `src/backend/tests`.
 
-## Deliberate differences from the Python backend
+File storage is tested against `storage.Memory`; the MinIO adapter has
+its own test against a real server, skipped unless `S3_TEST_ENDPOINT` is
+set (CI's `test-storage-integration` job runs it):
 
-Each is a case where the Python backend fails (a 500, a broken stream) or
-does something unsafe; the parity test checks the Go behaviour for each.
+```bash
+docker run -d --name minio-test -p 9100:9000 -e MINIO_ROOT_USER=test -e MINIO_ROOT_PASSWORD=testtest \
+  cgr.dev/chainguard/minio@sha256:b76ffa2ab2e8ce1e2616995370c6c512c8acca40643f3c4240be6b1a67ae504c server /data
+S3_TEST_ENDPOINT=localhost:9100 S3_TEST_ACCESS_KEY=test S3_TEST_SECRET_KEY=testtest \
+  go test ./repository/storage/ -run TestMinIO -v
+docker rm -f minio-test
+```
 
-| Case | Python | Go |
-|---|---|---|
-| Error before a chat reply starts (session not found/ended, banned word, provider down) | `200` stream that breaks | `404`/`403`/`400`, provider failure `502` |
-| Stream fails or client disconnects mid-reply | message left `streaming` | message marked `aborted` (left out of later context) |
-| Logout | revokes only a Bearer token | also revokes the cookie's token (what the web app uses) |
-| Logout twice with the same token | `400` | `200` |
-| Delete a course that still has classes/tasks | `500` | `409` with a message |
-| Task update with an unknown or another teacher's `class_id` | `500` / accepted | `404` / `403` |
-| Class create with a non-UUID `course_id` | `500` | `404 "Course not found."` |
-| Negative `skip`/`limit` where unbounded | `500` | treated as `0` |
-| `null` for `title` or task `is_active` in an update | `500` | ignored |
-| `null` course `is_active` in an update | stored, then every read of the course is a `500` | ignored |
-| Registering the email of a deleted account | `500` | `400 "Email already registered"` |
-| `/chat/direct/generate` with a banned word | `500` | `400` with the banlist message |
-| Anthropic provider, several system messages | keeps only the last | joins them |
-| `GET /` `docs` | `"/docs"` outside production | `null` (no API docs served) |
-| Session chat system prompt (`/chat/sessions/{id}/stream`) | the `direct_tutor` YAML prompt | the task's tutor agent prompt (see below) |
-| Task responses | no `agent_id` | `agent_id` (null = the default agent); create and update accept it |
+### Behaviour worth knowing
 
-Shared quirks kept on purpose: the banlist checks every user message in the
-session's context, so after one banned message every later message in that
-session is refused too; `/classes/course/{id}` is open to any signed-in user.
+| Case | Behaviour |
+|---|---|
+| Error before a chat reply starts (session not found/ended, class not Active, banned word, provider down) | an HTTP error (`404`/`403`/`400`, provider failure `502`), never a stream that breaks |
+| Stream fails or client disconnects mid-reply | message marked `aborted` and left out of later context |
+| Logout | revokes the cookie's token as well as a Bearer token; logging out twice is `200` |
+| Negative `skip`/`limit` where unbounded | treated as `0` |
+| `null` for `title`, `is_active` or `agent_id` in a task update | ignored (a task always has an agent) |
+| Anthropic provider, several system messages | joined into one |
 
-## Accounts and approval (Go only)
+The banlist checks every user message in the session's context, so after
+one banned message every later message in that session is refused too.
+
+## Accounts and approval
 
 Accounts have a role (`student`, `teacher`, `admin`) and a status
-(`pending`, `active`, `rejected`, `suspended`). The schema comes from the
-Python project's Alembic migration `0b4656e6c1bd`, which backfilled every
-existing account as `active`.
+(`pending`, `active`, `rejected`, `suspended`). The schema comes from
+Alembic revision `0b4656e6c1bd`, which backfilled every existing account as
+`active`.
 
 - **Registration** (`POST /auth/register`) takes `id_number` (the school
-  ID, required) besides the Python fields, accepts only `student` or
+  ID, required) besides name, email and password, accepts only `student` or
   `teacher`, and creates a **pending** account: `201` with the user, no
   token, no cookie.
 - **Sign-in** checks the password first, then the status. A pending,
@@ -153,9 +146,10 @@ existing account as `active`.
   hyphens don't matter. Once an admin exists, setup answers `409` for
   good.
 - **Admins** manage accounts under `/admin/users` and also get the teacher
-  view of **every** course, class, task, enrollment list and analytics
-  page. Creating a course as an admin requires `teacher_id`, naming an
-  active teacher.
+  view of **every** class, task, enrollment list and analytics page.
+  Creating a class as an admin requires `owner_id`, naming an active
+  teacher. A teacher who still owns classes cannot be suspended (`409`,
+  PRD R-3): reassign the classes first.
 
 | Route | Access | Does |
 |---|---|---|
@@ -164,7 +158,7 @@ existing account as `active`.
 | `POST /setup/admin` | public | creates the first admin (`setup_code`, `full_name`, `email`, `id_number`, `password`) |
 | `POST /auth/change-password` | signed in | `current_password`, `new_password`; clears `must_change_password` |
 | `GET /admin/users` | admin | filters `status`, `role`, `q` (name, email, ID), `skip`, `limit` |
-| `GET /admin/users/summary` | admin | counts by status, active counts by role, courses, classes |
+| `GET /admin/users/summary` | admin | counts by status, active counts by role, classes |
 | `GET /admin/users/{id}` | admin | one account with its classes, last status change (and who made it), session and prompt totals, and the (always null) literacy scores |
 | `POST /admin/users` | admin | creates an active account of any role; returns a one-time `temporary_password` |
 | `POST /admin/users/{id}/approve` | admin | pending or rejected → active |
@@ -200,36 +194,33 @@ always the number of rows).
 
 A role change runs under the same advisory lock as a status change and is
 refused with a `409` when it would demote the caller themselves, take the
-last active admin out of the admin role, make a course-owning teacher a
+last active admin out of the admin role, make a teacher who owns classes a
 student, or move an enrolled student to another role; the message says how
-many courses or classes stand in the way. Asking for the role the account
-already has writes nothing and answers `200`. Teacher → admin is allowed
-even with courses: an admin manages every course.
+many classes stand in the way. Asking for the role the account already has
+writes nothing and answers `200`. Teacher → admin is allowed even with
+classes: an admin manages every class.
 
-## Tutor agents (Go only)
+## Tutor agents
 
 A tutor agent is a named set of instructions that decides how the AI tutor
 behaves in a task's chats: a persona (required) and an optional teaching
 approach, guardrails and response style. The schema is Alembic revision
 `31b79c141d01`, which seeds **Default assistant** with the `direct_tutor`
-prompt word for word, so tasks behave as before until someone picks
-another agent. The parity test proves it: Go's session-chat prompt, with
-the task context removed, matches Python's.
+prompt word for word.
 
 - **The prompt** a session chat sends is `service.AssemblePrompt`: a
-  context paragraph (course, task title, task instructions), then each
+  context paragraph (class, task title, task instructions), then each
   non-empty section under a `## Persona` / `## Teaching approach` /
-  `## Guardrails` / `## Response style` heading. `{course_name}`,
+  `## Guardrails` / `## Response style` heading. `{class_name}`,
   `{task_title}`, `{task_instructions}` and `{student_name}` in a section
   are filled in. It goes in through `injectSystemPrompt`, first, like
   every agent prompt (Critical Rule 4). `/chat/direct/*` is unchanged.
-- **Which agent:** the task's `agent_id`, or the default agent when it is
-  null or names a deleted agent; with no default row at all, the YAML
-  prompt.
-- **Make default** shares the agent and pins tasks that followed the old
-  default to it, so existing tasks keep their tutor. **Delete** refuses
-  the default (`409`); a deleted agent's tasks fall back to the default
-  (`ON DELETE SET NULL`).
+- **Every task has an agent** (PRD p.7; `tasks.agent_id` is NOT NULL since
+  revision `5d2c7a91e4b3`, which gave the default agent to tasks that had
+  none).
+- **Make default** shares the agent. **Delete** refuses the default, and
+  an agent tasks still use (`409`, with the count: give those tasks
+  another agent first).
 - A task may name a shared agent, its teacher's own private one, or any
   agent for an admin; otherwise `404 "Tutor agent not found."`.
 
@@ -238,10 +229,83 @@ the task context removed, matches Python's.
 | `GET /admin/agents` | admin | every agent with owner and `tasks_count`, default first |
 | `POST /admin/agents` | admin | `name`, `description`, `persona`, `approach`, `guardrails`, `response_style`; shared, owned by the admin |
 | `PUT /admin/agents/{id}` | admin | same body, replaces the agent's text |
-| `DELETE /admin/agents/{id}` | admin | `204`; `409` for the default |
+| `DELETE /admin/agents/{id}` | admin | `204`; `409` for the default or an agent in use |
 | `POST /admin/agents/{id}/default` | admin | makes it the default (and shared); returns the list |
 | `POST /admin/agents/{id}/duplicate` | admin | `"<name> (copy)"`, shared, owned by the admin |
 | `GET /agents` | teacher, admin | what the user may attach to a task: shared and own (every agent for an admin) |
+
+## Classes
+
+Alembic revision `5d2c7a91e4b3` made the schema class-centric (D-001,
+D-006): courses are gone; each class got an owner (its course's teacher),
+dates, and its own copy of its course's tasks and files; chats moved to
+the copy in the student's class.
+
+- **Fields** (PRD p.6): name 3–80, unique among the owner's classes that
+  have not ended (any case); description up to 300; `start_date` and
+  `end_date` as `YYYY-MM-DD`, end on or after start. An admin names the
+  owner (`owner_id`, an active teacher) and may reassign it; a teacher's
+  classes are their own.
+- **State** is derived, never stored: **Upcoming** before the start date,
+  **Active** from the start to the end date (inclusive), **Ended** after,
+  on the school day in Asia/Jakarta.
+- **Invitation codes** (PRD C-1–C-4): 8 characters from `A–Z` and `2–9`
+  without `O` and `I`; valid 10 minutes; asking again returns the same
+  code while it is valid, `renew` replaces it; an Ended class gets none
+  (`409`). A student joins with `POST /enrollments/join` while the class
+  is Upcoming or Active. An unknown or expired code answers `404` "This
+  code is not valid. Ask your teacher for a new one." (SS-1); joining a
+  class again returns the same enrollment with `200`.
+- **Chats** open only while the class is Active: in an Upcoming class
+  starting a chat is `403` "Chats open on <date>.", in an Ended class
+  sending is `403` (read-only).
+- **Tasks** (PRD p.7): title 3–120, instructions (required), optional
+  due date (the web app saves 23:59 Asia/Jakarta, D-012), an agent;
+  newest first. Deleting a task deletes its chats and images; deleting a
+  class deletes its tasks, files, images, enrollments and chats.
+- **Instructions** are sanitised HTML (D-009): paragraphs, headings 2–4,
+  bold, italic, lists, line breaks, `http(s)`/`mailto` links (given
+  `rel="noreferrer noopener" target="_blank"`) and images with captions.
+  Anything else is dropped, keeping its text. Empty instructions (no text
+  and no image) are `422` "Enter the instructions for students."; more
+  than 10 images `422` "A task can have up to 10 images." Plain text
+  written before the editor was converted to `<p>` blocks by revision
+  `c4a9e2d17f58`.
+- **Task images** (PRD p.7): PNG, JPG or WebP by their bytes, up to 5 MB,
+  stored under `task-images/<class_id>/<id>`. An upload has no task until
+  a save uses it (`<img src="/task-images/<id>">`); an image of another
+  class or task is stripped on save; one an edit removes is deleted; one
+  no save used is swept after 24 hours. Readers: the class's admin and
+  owner and its enrolled students; anyone else gets `404`.
+- **The tutor** gets the title and the instructions as text, images named
+  `[Image n: caption]`. With `DEFAULT_LLM_MULTIMODAL=true` (default
+  `false`) the images go too, on the first student turn of every request
+  (OpenAI-style `image_url` parts or Anthropic `image` blocks, base64:
+  the providers cannot reach the private bucket).
+- **Files** (PRD T-10, T-11): PDF, DOCX, PPTX, XLSX, TXT, PNG, JPG; up to
+  25 MB each and 500 MB per class; a name already in the class gets a
+  numbered suffix (`notes (2).pdf`). The bytes are in the storage bucket
+  under `materials/<class_id>/<id>` (D-010), streamed through the API on
+  download; deleting a file or its class removes the objects.
+  Download only: nothing indexes them and the tutor does not read them.
+- **ICAP and literacy** fields are always `null` until those features
+  exist; the screens show placeholders.
+
+| Route | Access | Does |
+|---|---|---|
+| `GET /admin/classes?state=&q=` | admin | class cards: owner, dates, state, task/student/file counts |
+| `POST /admin/classes`, `GET/PUT/DELETE /admin/classes/{id}` | admin | body `name`, `description`, `owner_id`, `start_date`, `end_date` |
+| `POST /admin/classes/{id}/invite-code` | admin | `{"renew": bool}` optional; `{code, expires_at}` |
+| `GET/POST /admin/classes/{id}/tasks`, `PUT/DELETE /admin/tasks/{id}` | admin | tasks newest first with `agent_name` and `chats_count`; body `title`, `description`, `due_date`, `agent_id` |
+| `GET/POST /admin/classes/{id}/materials` | admin | list; upload one multipart `file` (`201`) |
+| `GET /admin/materials/{id}/download`, `DELETE /admin/materials/{id}` | admin | the stored file; delete it |
+| `GET /admin/classes/{id}/students`, `DELETE …/students/{student_id}` | admin | enrolled students with `chats_count`; remove one |
+| `GET /admin/classes/{id}/chats`, `GET …/chats/{student_id}/{task_id}` | admin | one row per student and task; that chat's transcript (the web app hides this tab until WP-6) |
+| `POST /classes/`, `GET /classes/`, `GET/PUT/DELETE /classes/{id}` | teacher (own), admin | the same class fields; a teacher is the owner |
+| `POST /tasks/class/{class_id}`, `GET /tasks/class/{class_id}` | teacher (own) / enrolled student | create / list a class's tasks |
+| `POST /enrollments/join` | student | `{"code": "..."}`; the only way into a class (D-007: there is no enrol-by-class-ID route) |
+| `POST /classes/{class_id}/task-images` | teacher (own), admin | one multipart `file`; `201 {id, url}`. Under `/classes`, not `/admin`, so the owning teacher's editor can use it too |
+| `GET /task-images/{id}` | class admin, owner, enrolled student | the image, `Cache-Control: private, immutable`, `nosniff` |
 
 ## Adding a route
 
@@ -249,7 +313,8 @@ the task context removed, matches Python's.
 2. In `routes.go`, give it an access rule in `access` unless it is for any
    signed-in user (the default; nothing is public by accident), and list it
    in `withBody` if it takes a JSON body.
-3. Add it to the parity scenario if the Python backend has it too.
+3. Test its rules in `service/` and its parser in `handler/`; add it to
+   `routes_test.go` if its path could match another route.
 
 `hexa-go add ...` can scaffold a model/service/handler, but its output uses
 hexa-go's own response envelope and validator, so adapt it to the patterns

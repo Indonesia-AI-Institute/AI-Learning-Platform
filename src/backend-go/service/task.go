@@ -2,184 +2,154 @@ package service
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/model"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/repository"
+	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/utils"
 )
 
+// TaskInput is a task's fields. Title length (3–120) is checked by the
+// request parsers; the agent is required (PRD p.7).
 type TaskInput struct {
 	Title       string
 	Description *string
 	DueDate     *time.Time
-	IsActive    bool
-	// AgentID is the tutor agent; nil follows the default agent.
-	AgentID *uuid.UUID
+	AgentID     uuid.UUID
 }
 
-// TaskView is a task with the class the Python _build_response attaches:
-// for a teacher the course's first class, for a student their own class.
+const msgNoTask = "Task not found."
+
+// TaskView is a task with its class.
 type TaskView struct {
 	Task  model.Task
 	Class *model.Class
 }
 
+// TaskService is a class's tasks, for its owner, an admin (both manage
+// them) and its enrolled students (who read them).
 type TaskService struct {
-	tasks       repository.TaskRepository
-	courses     repository.CourseRepository
-	classes     repository.ClassRepository
-	enrollments repository.EnrollmentRepository
-	agents      *TutorAgentService
+	tasks        repository.TaskRepository
+	classes      repository.ClassRepository
+	enrollments  repository.EnrollmentRepository
+	agents       *TutorAgentService
+	instructions TaskInstructions
+	now          func() time.Time
 }
 
-func NewTaskService(tasks repository.TaskRepository, courses repository.CourseRepository, classes repository.ClassRepository,
+// TaskInstructions cleans a task's rich-text instructions and keeps its
+// images in step with them (D-009); TaskImageService implements it.
+type TaskInstructions interface {
+	Clean(ctx context.Context, classID uuid.UUID, taskID *uuid.UUID, raw string) (string, []uuid.UUID, error)
+	Attach(ctx context.Context, taskID uuid.UUID, ids []uuid.UUID) error
+	TaskObjectKeys(ctx context.Context, taskID uuid.UUID) ([]string, error)
+	RemoveObjects(ctx context.Context, keys []string)
+}
+
+// SetInstructions turns on cleaning and image tracking. Without it (some
+// tests) instructions are only checked for being present.
+func (s *TaskService) SetInstructions(i TaskInstructions) { s.instructions = i }
+
+// clean is the stored form of the instructions and the images they use.
+// Instructions are required (PRD p.7, TS-4).
+func (s *TaskService) clean(ctx context.Context, classID uuid.UUID, taskID *uuid.UUID, raw *string) (string, []uuid.UUID, error) {
+	if raw == nil || strings.TrimSpace(*raw) == "" {
+		return "", nil, valueErr(MsgNoInstructions)
+	}
+	if s.instructions == nil {
+		return *raw, nil, nil
+	}
+	return s.instructions.Clean(ctx, classID, taskID, *raw)
+}
+
+func NewTaskService(tasks repository.TaskRepository, classes repository.ClassRepository,
 	enrollments repository.EnrollmentRepository, agents *TutorAgentService) *TaskService {
-	return &TaskService{tasks: tasks, courses: courses, classes: classes, enrollments: enrollments, agents: agents}
+	return &TaskService{tasks: tasks, classes: classes, enrollments: enrollments, agents: agents, now: utils.Now}
 }
 
 // checkAgent refuses a tutor agent the user may not attach (a private agent
 // of someone else's, or one that does not exist) as not found.
-func (s *TaskService) checkAgent(ctx context.Context, user *model.User, id *uuid.UUID) error {
-	if id == nil || s.agents == nil {
+func (s *TaskService) checkAgent(ctx context.Context, user *model.User, id uuid.UUID) error {
+	if s.agents == nil {
 		return nil
 	}
-	return s.agents.CheckUsable(ctx, user, *id)
+	return s.agents.CheckUsable(ctx, user, id)
 }
 
-// enrolledClass is the first class of the course the student is enrolled in.
-func (s *TaskService) enrolledClass(ctx context.Context, studentID, courseID uuid.UUID) (*model.Class, error) {
-	classes, err := s.classes.ListByCourse(ctx, courseID, 0, 100)
+// class loads a class and checks the user may read its tasks: manage it,
+// or be enrolled in it.
+func (s *TaskService) class(ctx context.Context, user *model.User, id uuid.UUID, manage bool) (*model.Class, error) {
+	c, err := s.classes.Get(ctx, id)
 	if err != nil {
 		return nil, err
 	}
-	for i := range classes {
-		e, err := s.enrollments.Find(ctx, studentID, classes[i].ID)
-		if err != nil {
-			return nil, err
-		}
-		if e != nil {
-			return &classes[i], nil
-		}
+	if c == nil {
+		return nil, valueErr(msgNoClass)
 	}
-	return nil, nil
-}
-
-func (s *TaskService) firstClass(ctx context.Context, courseID uuid.UUID) (*model.Class, error) {
-	classes, err := s.classes.ListByCourse(ctx, courseID, 0, 100)
-	if err != nil || len(classes) == 0 {
+	if user.Manages(c) {
+		return c, nil
+	}
+	if manage || user.Role != model.RoleStudent {
+		return nil, permissionErr("You do not own this class.")
+	}
+	e, err := s.enrollments.Find(ctx, user.ID, id)
+	if err != nil {
 		return nil, err
 	}
-	return &classes[0], nil
-}
-
-func views(tasks []model.Task, class *model.Class) []TaskView {
-	out := make([]TaskView, len(tasks))
-	for i := range tasks {
-		out[i] = TaskView{Task: tasks[i], Class: class}
+	if e == nil {
+		return nil, permissionErr("You are not enrolled in this class.")
 	}
-	return out
+	return c, nil
 }
 
-func (s *TaskService) Create(ctx context.Context, user *model.User, courseID uuid.UUID, in TaskInput) (*model.Task, error) {
-	if !user.ManagesCourses() {
+func (s *TaskService) Create(ctx context.Context, user *model.User, classID uuid.UUID, in TaskInput) (*model.Task, error) {
+	if !user.ManagesClasses() {
 		return nil, permissionErr("Only teachers can create tasks.")
 	}
-	course, err := s.courses.Get(ctx, courseID)
-	if err != nil {
+	if _, err := s.class(ctx, user, classID, true); err != nil {
 		return nil, err
-	}
-	if course == nil {
-		return nil, valueErr("Course not found.")
-	}
-	if !user.Manages(course) {
-		return nil, permissionErr("You do not own this course.")
 	}
 	if err := s.checkAgent(ctx, user, in.AgentID); err != nil {
 		return nil, err
 	}
-	t := &model.Task{
-		ID: uuid.New(), CourseID: courseID, Title: in.Title, Description: in.Description, IsActive: in.IsActive,
-		AgentID: in.AgentID,
+	desc, images, err := s.clean(ctx, classID, nil, in.Description)
+	if err != nil {
+		return nil, err
 	}
-	t.DueDate = in.DueDate
+	now := s.now()
+	t := &model.Task{
+		ID: uuid.New(), ClassID: classID, Title: in.Title, Description: &desc, DueDate: in.DueDate,
+		IsActive: true, AgentID: in.AgentID, CreatedAt: now, UpdatedAt: now,
+	}
 	if err := s.tasks.Create(ctx, t); err != nil {
 		return nil, err
+	}
+	if s.instructions != nil {
+		if err := s.instructions.Attach(ctx, t.ID, images); err != nil {
+			return nil, err
+		}
 	}
 	return t, nil
 }
 
-func (s *TaskService) ListByCourse(ctx context.Context, user *model.User, courseID uuid.UUID, skip, limit int) ([]TaskView, error) {
-	course, err := s.courses.Get(ctx, courseID)
-	if err != nil {
-		return nil, err
-	}
-	if course == nil {
-		return nil, valueErr("Course not found.")
-	}
-	var class *model.Class
-	if user.ManagesCourses() {
-		if !user.Manages(course) {
-			return nil, permissionErr("Access denied.")
-		}
-		tasks, err := s.tasks.ListByCourse(ctx, courseID, skip, limit)
-		if err != nil {
-			return nil, err
-		}
-		if class, err = s.firstClass(ctx, courseID); err != nil {
-			return nil, err
-		}
-		return views(tasks, class), nil
-	}
-	if class, err = s.enrolledClass(ctx, user.ID, course.ID); err != nil {
-		return nil, err
-	}
-	if class == nil {
-		return nil, permissionErr("You are not enrolled in this course.")
-	}
-	tasks, err := s.tasks.ListByCourse(ctx, courseID, skip, limit)
-	if err != nil {
-		return nil, err
-	}
-	return views(tasks, class), nil
-}
-
-// ListByClass returns every task of the class's course, as the Python
-// backend does (tasks are attached to courses, not classes).
+// ListByClass is the class's tasks, newest first.
 func (s *TaskService) ListByClass(ctx context.Context, user *model.User, classID uuid.UUID, skip, limit int) ([]TaskView, error) {
-	class, err := s.classes.Get(ctx, classID)
+	class, err := s.class(ctx, user, classID, false)
 	if err != nil {
 		return nil, err
 	}
-	if class == nil {
-		return nil, valueErr("Class not found.")
-	}
-	course, err := s.courses.Get(ctx, class.CourseID)
+	tasks, err := s.tasks.ListByClass(ctx, classID, skip, limit)
 	if err != nil {
 		return nil, err
 	}
-	if course == nil {
-		return nil, valueErr("Course not found.")
+	out := make([]TaskView, len(tasks))
+	for i := range tasks {
+		out[i] = TaskView{Task: tasks[i], Class: class}
 	}
-	if user.ManagesCourses() {
-		if !user.Manages(course) {
-			return nil, permissionErr("Access denied.")
-		}
-	} else {
-		e, err := s.enrollments.Find(ctx, user.ID, classID)
-		if err != nil {
-			return nil, err
-		}
-		if e == nil {
-			return nil, permissionErr("You are not enrolled in this class.")
-		}
-	}
-	tasks, err := s.tasks.ListByCourse(ctx, course.ID, skip, limit)
-	if err != nil {
-		return nil, err
-	}
-	return views(tasks, class), nil
+	return out, nil
 }
 
 func (s *TaskService) Detail(ctx context.Context, user *model.User, id uuid.UUID) (*TaskView, error) {
@@ -188,91 +158,98 @@ func (s *TaskService) Detail(ctx context.Context, user *model.User, id uuid.UUID
 		return nil, err
 	}
 	if t == nil {
-		return nil, valueErr("Task not found.")
+		return nil, valueErr(msgNoTask)
 	}
-	course, err := s.courses.Get(ctx, t.CourseID)
+	class, err := s.class(ctx, user, t.ClassID, false)
 	if err != nil {
-		return nil, err
-	}
-	var class *model.Class
-	if user.ManagesCourses() {
-		if !user.Manages(course) {
+		if _, ok := err.(*PermissionError); ok {
 			return nil, permissionErr("Access denied.")
 		}
-		if class, err = s.firstClass(ctx, course.ID); err != nil {
-			return nil, err
-		}
-		return &TaskView{Task: *t, Class: class}, nil
-	}
-	if class, err = s.enrolledClass(ctx, user.ID, t.CourseID); err != nil {
 		return nil, err
-	}
-	if class == nil {
-		return nil, permissionErr("Access denied.")
 	}
 	return &TaskView{Task: *t, Class: class}, nil
 }
 
-func (s *TaskService) owned(ctx context.Context, user *model.User, id uuid.UUID) (*model.Task, error) {
+// Owned is a task the user may manage, with its class.
+func (s *TaskService) Owned(ctx context.Context, user *model.User, id uuid.UUID) (*model.Task, *model.Class, error) {
 	t, err := s.tasks.Get(ctx, id)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if t == nil {
-		return nil, valueErr("Task not found.")
+		return nil, nil, valueErr(msgNoTask)
 	}
-	course, err := s.courses.Get(ctx, t.CourseID)
+	class, err := s.classes.Get(ctx, t.ClassID)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	if !user.Manages(course) {
-		return nil, permissionErr("You do not own this task.")
+	if !user.Manages(class) {
+		return nil, nil, permissionErr("You do not own this task.")
 	}
-	return t, nil
+	return t, class, nil
 }
 
-// Update applies the fields present in the request. class_id, when given
-// as a string, must name a class the teacher owns: the Python backend
-// stored whatever it was sent, failing with a 500 for an id that was not a
-// UUID or not a class, and accepting another teacher's class.
-func (s *TaskService) Update(ctx context.Context, user *model.User, id uuid.UUID, fields map[string]any, classID *string) (*model.Task, error) {
-	t, err := s.owned(ctx, user, id)
+// Update applies the fields present in the request (title, description,
+// due_date, is_active, agent_id). Keeping the agent a task already has is
+// always allowed, even one the user could not pick now.
+func (s *TaskService) Update(ctx context.Context, user *model.User, id uuid.UUID, fields map[string]any) (*model.Task, error) {
+	t, _, err := s.Owned(ctx, user, id)
 	if err != nil {
 		return nil, err
 	}
-	if classID != nil {
-		cid, err := uuid.Parse(*classID)
-		if err != nil {
-			return nil, valueErr("Class not found.")
-		}
-		class, err := s.classes.Get(ctx, cid)
-		if err != nil {
+	if agentID, ok := fields["agent_id"].(uuid.UUID); ok && agentID != t.AgentID {
+		if err := s.checkAgent(ctx, user, agentID); err != nil {
 			return nil, err
 		}
-		if class == nil {
-			return nil, valueErr("Class not found.")
-		}
-		if !user.Manages(class.Course) {
-			return nil, permissionErr("You do not own this class.")
-		}
-		fields["class_id"] = cid
 	}
-	if id, ok := fields["agent_id"].(uuid.UUID); ok {
-		if err := s.checkAgent(ctx, user, &id); err != nil {
+	// Instructions can be changed, never cleared (PRD p.7).
+	var images []uuid.UUID
+	raw, setDesc := fields["description"]
+	if setDesc {
+		in, _ := raw.(*string)
+		if v, ok := raw.(string); ok {
+			in = &v
+		}
+		desc, ids, err := s.clean(ctx, t.ClassID, &t.ID, in)
+		if err != nil {
 			return nil, err
 		}
+		fields["description"] = desc
+		images = ids
 	}
 	if len(fields) > 0 {
+		fields["updated_at"] = s.now()
 		if err := s.tasks.Update(ctx, t, fields); err != nil {
 			return nil, err
 		}
 	}
+	if setDesc && s.instructions != nil {
+		if err := s.instructions.Attach(ctx, t.ID, images); err != nil {
+			return nil, err
+		}
+	}
 	return t, nil
 }
 
+// Delete removes the task with its chats and images (the schema's
+// cascades), then the images' objects.
 func (s *TaskService) Delete(ctx context.Context, user *model.User, id uuid.UUID) error {
-	if _, err := s.owned(ctx, user, id); err != nil {
+	if _, _, err := s.Owned(ctx, user, id); err != nil {
 		return err
 	}
-	return s.tasks.Delete(ctx, id)
+	var keys []string
+	if s.instructions != nil {
+		k, err := s.instructions.TaskObjectKeys(ctx, id)
+		if err != nil {
+			return err
+		}
+		keys = k
+	}
+	if err := s.tasks.Delete(ctx, id); err != nil {
+		return err
+	}
+	if len(keys) > 0 {
+		s.instructions.RemoveObjects(ctx, keys)
+	}
+	return nil
 }

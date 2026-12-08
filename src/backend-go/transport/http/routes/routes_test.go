@@ -105,17 +105,18 @@ func TestPasswordChangeRoutes(t *testing.T) {
 // services are never touched.
 func testRouter() *Router {
 	return &Router{
-		Health:     handler.NewHealthHandler(),
+		Health:     handler.NewHealthHandler(nil),
 		Auth:       handler.NewAuthHandler(nil, &utils.Config{}),
-		Course:     handler.NewCourseHandler(nil),
 		Class:      handler.NewClassHandler(nil),
-		Enrollment: handler.NewEnrollmentHandler(nil),
+		Enrollment: handler.NewEnrollmentHandler(nil, nil),
 		Task:       handler.NewTaskHandler(nil),
 		Chat:       handler.NewChatHandler(nil, nil),
 		Analytics:  handler.NewAnalyticsHandler(nil, nil),
 		Setup:      handler.NewSetupHandler(nil),
 		Admin:      handler.NewAdminHandler(nil),
 		Agent:      handler.NewAgentHandler(nil),
+		Catalog:    handler.NewCatalogHandler(nil, nil),
+		TaskImage:  handler.NewTaskImageHandler(nil),
 	}
 }
 
@@ -180,6 +181,45 @@ func TestImportIsNotShadowedByUserDetail(t *testing.T) {
 	for _, target := range []string{prefix + "import", prefix + "import/validate"} {
 		if path, id := matchedMethod(t, http.MethodPost, target); path != target || id != "" {
 			t.Errorf("POST %s matched %q with user_id=%q", target, path, id)
+		}
+	}
+}
+
+// The catalog routes nest parameters (a class's chat is
+// /chats/:student_id/:task_id) and /enrollments/join sits beside
+// /enrollments/:enrollment_id. Each request must reach its own route.
+func TestCatalogRoutesMatchThemselves(t *testing.T) {
+	const id = "1f5b2a0c-8f7d-4c1e-9a3b-2d6e7c8a9b01"
+	cases := []struct{ method, target, want string }{
+		{http.MethodPost, "/api/v1/enrollments/join", "/api/v1/enrollments/join"},
+		{http.MethodGet, "/api/v1/admin/classes/" + id + "/tasks", "/api/v1/admin/classes/:class_id/tasks"},
+		{http.MethodPost, "/api/v1/admin/classes/" + id + "/materials", "/api/v1/admin/classes/:class_id/materials"},
+		{http.MethodPost, "/api/v1/tasks/class/" + id, "/api/v1/tasks/class/:class_id"},
+		{http.MethodGet, "/api/v1/tasks/class/" + id, "/api/v1/tasks/class/:class_id"},
+		{http.MethodGet, "/api/v1/admin/materials/" + id + "/download", "/api/v1/admin/materials/:material_id/download"},
+		{http.MethodGet, "/api/v1/admin/classes/" + id + "/chats/" + id + "/" + id,
+			"/api/v1/admin/classes/:class_id/chats/:student_id/:task_id"},
+		{http.MethodDelete, "/api/v1/admin/classes/" + id + "/students/" + id,
+			"/api/v1/admin/classes/:class_id/students/:student_id"},
+	}
+	for _, c := range cases {
+		if path, _ := matchedMethod(t, c.method, c.target); path != c.want {
+			t.Errorf("%s %s matched %q, want %q", c.method, c.target, path, c.want)
+		}
+	}
+}
+
+// PRD C-4 and S-2, decision D-007: a student joins a class only with its
+// invitation code. No route may enroll by class ID, which would let anyone
+// who learns a class's UUID skip the code.
+func TestJoiningNeedsAnInvitationCode(t *testing.T) {
+	rf, err := loadRoutes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range rf.Routes {
+		if r.Method == http.MethodPost && strings.HasPrefix(r.Path, "/enrollments") && r.Path != "/enrollments/join" {
+			t.Errorf("POST %s enrolls without a code", r.Path)
 		}
 	}
 }

@@ -2,26 +2,54 @@ name: ai-learning-platform
 
 services:
 
-  # BACKEND API
-  api:
-    image: ghcr.io/indonesia-ai-institute/ai-learning-platform-api:${IMAGE_TAG:-latest}
-    container_name: ailearning-api
+  # FILE STORAGE
+  # MinIO (PRD p.13, D-010), Chainguard's build pinned by digest (the MinIO
+  # project no longer publishes images). No host ports: only the API
+  # reaches it. Credentials are MINIO_ROOT_USER / MINIO_ROOT_PASSWORD in
+  # .env.be (D-011). Back up the miniodata volume with the database.
+  minio:
+    image: cgr.dev/chainguard/minio@sha256:b76ffa2ab2e8ce1e2616995370c6c512c8acca40643f3c4240be6b1a67ae504c
+    container_name: ailearning-minio
     restart: unless-stopped
+    command: ["server", "/data"]
+    env_file:
+      - .env.be
+    volumes:
+      - miniodata:/data
+    networks:
+      - ai-learning-net
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  # MIGRATIONS
+  # One-shot: applies the Alembic migrations to the external Postgres in
+  # .env.be and exits. api-go waits for it, so `up -d` migrates first.
+  migrate:
+    image: ghcr.io/indonesia-ai-institute/ai-learning-platform-migrate:${IMAGE_TAG:-latest}
+    container_name: ailearning-migrate
+    restart: "no"
     env_file:
       - .env.be
     networks:
       - ai-learning-net
 
-  # BACKEND API (GO)
-  # Same routes, same database as `api` above. Runs no migrations — those
-  # belong to the Python image, which applies them on start. Like `api`,
-  # no host port mapping (CLAUDE.md Critical Rule 2).
+  # BACKEND API (Go)
+  # No host port mapping (CLAUDE.md Critical Rule 2).
   api-go:
     image: ghcr.io/indonesia-ai-institute/ai-learning-platform-api-go:${IMAGE_TAG:-latest}
     container_name: ailearning-api-go
     restart: unless-stopped
     env_file:
       - .env.be
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      minio:
+        condition: service_healthy
     networks:
       - ai-learning-net
 
@@ -39,3 +67,7 @@ networks:
   ai-learning-net:
     name: ai-learning-net
     driver: bridge
+
+volumes:
+  miniodata:
+    driver: local

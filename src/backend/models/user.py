@@ -69,12 +69,8 @@ class User(BaseModel, SoftDeleteMixin):
 
     status_changed_at = Column(DateTime(timezone=True), nullable=True)
 
-    # Teacher → courses
-    course = relationship(
-        "Course",
-        back_populates="teacher",
-        cascade="all, delete-orphan"
-    )
+    # Teacher → the classes they own
+    owned_classes = relationship("Class", back_populates="owner")
 
     # Student → enroll
     enrollments = relationship(

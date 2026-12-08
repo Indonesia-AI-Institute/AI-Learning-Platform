@@ -1,13 +1,13 @@
 ---
 name: new-model
-description: Scaffold a brand-new SQLAlchemy model — the table + relationships + repository + registering it for Alembic to see. Use when asked to add a new database table/resource, as opposed to a new endpoint on an existing one (see new-endpoint for that, which assumes the model already exists).
+description: Add a brand-new table to the shared schema — the SQLAlchemy model, its relationships, registering it for Alembic, and the migration. Use when asked to add a new database table. The Go API (src/backend-go) then gets its own model for the table.
 ---
 
 # New backend model
 
-`new-endpoint` starts at "add a schema," assuming the underlying table
-already exists. This skill is the step before that — a genuinely new
-resource, not new behavior on an existing one.
+`src/backend` is schema-only: the models exist so Alembic can see the
+tables. The Go API (`src/backend-go`) is the only API and has its own
+model structs for the same tables.
 
 Read `src/backend/CLAUDE.md` first if you haven't already this session.
 
@@ -37,20 +37,13 @@ Read `src/backend/CLAUDE.md` first if you haven't already this session.
    not just the new model's side) — check every model named in a
    `ForeignKey(...)` call and add the matching relationship there too.
 
-4. **Create the repository** in
-   `src/backend/repositories/<resource>_repository.py`, extending
-   `BaseRepository[<Resource>]` (generic `create`/`get`/`get_all`/
-   `update`/`delete`/`filter_by` come for free) — add custom query
-   methods only for what the generic methods don't cover, following
-   `TaskRepository`'s style.
-
-5. **Generate and review the initial migration** — use the `db-migrate`
+4. **Generate and review the initial migration** — use the `db-migrate`
    skill now that the model is registered. Confirm the generated
    migration actually creates the new table (if it comes back empty,
    step 2 was likely missed).
 
-6. **From here, use `new-endpoint`** for the schema/service/route layer
-   on top of this new model.
+5. **Mirror the table in Go**: a struct in `src/backend-go/model/` with
+   the same column names, then the repository, service and handler there.
 
 ## Before finishing
 

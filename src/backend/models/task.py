@@ -7,7 +7,7 @@ Ini adalah root cause dari semua bug:
 """
 
 from backend.models.base import BaseModel
-from sqlalchemy import Boolean, Column, DateTime, ForeignKey, String, Text
+from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Index, String, Text
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.orm import relationship
 
@@ -15,17 +15,10 @@ from sqlalchemy.orm import relationship
 class Task(BaseModel):
     __tablename__ = "tasks"
 
-    course_id = Column(
-        PGUUID(as_uuid=True),
-        ForeignKey("courses.id", ondelete="CASCADE"),
-        nullable=False,
-        index=True,
-    )
-
     class_id = Column(
         PGUUID(as_uuid=True),
         ForeignKey("classes.id", ondelete="CASCADE"),
-        nullable=True,
+        nullable=False,
         index=True,
     )
 
@@ -38,14 +31,16 @@ class Task(BaseModel):
     # Kolom yang hilang — ini root cause semua bug
     is_active = Column(Boolean, default=True, nullable=False)
 
-    # The tutor agent this task's chats use; null means the default agent,
-    # which is also where a task lands when its agent is deleted.
+    # Required (PRD); an agent in use cannot be deleted.
     agent_id = Column(
         PGUUID(as_uuid=True),
-        ForeignKey("tutor_agents.id", ondelete="SET NULL"),
-        nullable=True,
+        ForeignKey("tutor_agents.id", ondelete="RESTRICT"),
+        nullable=False,
         index=True,
     )
+
+    # Newest first in every list (PRD: no manual ordering).
+    __table_args__ = (Index("ix_tasks_class_created", "class_id", "created_at"),)
 
     classes = relationship(
         "Class",
@@ -53,10 +48,6 @@ class Task(BaseModel):
         lazy="joined",
     )
 
-    course = relationship(
-        "Course", 
-        back_populates="task",
-    )
     chat_sessions = relationship(
         "ChatSession",
         back_populates="task",

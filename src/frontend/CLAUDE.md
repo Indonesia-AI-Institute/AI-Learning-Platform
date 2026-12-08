@@ -244,6 +244,15 @@ correctly, not just that a mocked function got called.
   and resolves the real module first. Every test file that needs a
   router mock in this suite follows this pattern; copy it rather than
   using a static import.
+- A `mock.module(...)` stub can leak into **other test files** of the
+  same run: several integration tests stub `@/components/layout/Sidebar`
+  with `() => null`, and `Sidebar.test.tsx` then rendered that stub
+  instead of the real Sidebar, but only on Linux (CI failed, macOS passed
+  with the same Bun 1.4.2 and file order; reproduced in
+  `oven/bun:1.4.2-alpine`). Don't render-test a module another file
+  stubs: test its logic from a separate module instead (the menus are in
+  `components/layout/navItems.ts`, tested in `tests/unit/`). To check a
+  test-order problem, run the suite in that Linux image, not only on a Mac.
 - `NextRequest`'s constructor `headers: { cookie: "..." }` option
   silently doesn't work once `tests/dom.setup.ts` has registered
   happy-dom's global `Headers` polyfill (it shadows the platform's own,

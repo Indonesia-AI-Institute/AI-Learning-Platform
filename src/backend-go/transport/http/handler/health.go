@@ -10,14 +10,22 @@ import (
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/utils"
 )
 
-// HealthHandler answers the health routes. storage, when set, is checked
-// by /health/ready (D-010: the API cannot serve files without it).
-type HealthHandler struct {
-	storage func(context.Context) error
+// ReadyCheck is one dependency /health/ready checks, such as "storage"
+// (D-010: the API cannot serve files without it) or "redis" (D-016 Q-5:
+// the API serves without it, but is not ready).
+type ReadyCheck struct {
+	Name  string
+	Check func(context.Context) error
 }
 
-func NewHealthHandler(storage func(context.Context) error) *HealthHandler {
-	return &HealthHandler{storage: storage}
+// HealthHandler answers the health routes. The worker and the scheduler
+// serve its Live and Ready too, with their own checks.
+type HealthHandler struct {
+	checks []ReadyCheck
+}
+
+func NewHealthHandler(checks ...ReadyCheck) *HealthHandler {
+	return &HealthHandler{checks: checks}
 }
 
 // Root is GET /. "docs" is null because this backend serves no API docs
@@ -43,11 +51,11 @@ func (h *HealthHandler) Health(c echo.Context) error {
 func (h *HealthHandler) Ready(c echo.Context) error {
 	checks := map[string]bool{"api": true}
 	status, code := "ready", http.StatusOK
-	if h.storage != nil {
-		ctx, cancel := context.WithTimeout(c.Request().Context(), 5*time.Second)
-		defer cancel()
-		checks["storage"] = h.storage(ctx) == nil
-		if !checks["storage"] {
+	ctx, cancel := context.WithTimeout(c.Request().Context(), 5*time.Second)
+	defer cancel()
+	for _, rc := range h.checks {
+		checks[rc.Name] = rc.Check(ctx) == nil
+		if !checks[rc.Name] {
 			status, code = "not_ready", http.StatusServiceUnavailable
 		}
 	}

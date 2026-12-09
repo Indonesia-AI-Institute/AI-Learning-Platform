@@ -1,0 +1,79 @@
+// Package worker runs queued jobs (PRD p.9, ARCH-W): the `worker` command.
+// Each task type has one handler here; the scheduler and the API only
+// enqueue.
+package worker
+
+import (
+	"context"
+	"time"
+
+	"github.com/hibiken/asynq"
+	"github.com/redis/go-redis/v9"
+	"github.com/rs/zerolog/log"
+
+	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/queue"
+)
+
+// Sweeper deletes task images nobody saved (D-012 E-4).
+type Sweeper interface {
+	Sweep(ctx context.Context) (int, error)
+}
+
+// NewMux registers the handler of every task type the worker runs.
+func NewMux(images Sweeper) *asynq.ServeMux {
+	mux := asynq.NewServeMux()
+	mux.HandleFunc(queue.TypePing, handlePing)
+	mux.HandleFunc(queue.TypeTaskImageSweep, func(ctx context.Context, _ *asynq.Task) error {
+		n, err := images.Sweep(ctx)
+		if err != nil {
+			return err
+		}
+		log.Info().Int("deleted", n).Msg("task_image.swept")
+		return nil
+	})
+	return mux
+}
+
+// handlePing is the test job: it proves a task goes from the queue to a
+// worker and back, by writing "pong" as its result.
+func handlePing(_ context.Context, t *asynq.Task) error {
+	log.Info().Str("source", t.Headers()["source"]).Msg("system.ping")
+	if w := t.ResultWriter(); w != nil {
+		_, err := w.Write([]byte("pong"))
+		return err
+	}
+	return nil
+}
+
+// Config is the worker's tuning.
+type Config struct {
+	Concurrency     int
+	ShutdownTimeout time.Duration
+}
+
+// NewServer serves the worker queues by weight.
+func NewServer(rdb redis.UniversalClient, cfg Config) *asynq.Server {
+	return asynq.NewServerFromRedisClient(rdb, asynq.Config{
+		Concurrency:     cfg.Concurrency,
+		Queues:          queue.WorkerQueues,
+		ShutdownTimeout: cfg.ShutdownTimeout,
+		Logger:          queue.NewLogger("worker"),
+		ErrorHandler: asynq.ErrorHandlerFunc(func(ctx context.Context, t *asynq.Task, err error) {
+			retried, _ := asynq.GetRetryCount(ctx)
+			log.Error().Err(err).Str("type", t.Type()).Int("retried", retried).Msg("job.failed")
+		}),
+	})
+}
+
+// Run serves until ctx ends, then stops gracefully: running jobs get
+// ShutdownTimeout to finish, and the rest go back to the queue.
+func Run(ctx context.Context, srv *asynq.Server, mux *asynq.ServeMux) error {
+	if err := srv.Start(mux); err != nil {
+		return err
+	}
+	log.Info().Interface("queues", queue.WorkerQueues).Msg("worker started")
+	<-ctx.Done()
+	srv.Shutdown()
+	log.Info().Msg("worker stopped")
+	return nil
+}

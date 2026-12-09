@@ -1,35 +1,50 @@
-// Command backend-go is the Go version of the AI Learning Platform API. It
-// serves the same routes, request/response shapes and cookies as the
-// Python backend in src/backend, against the same Alembic-managed
-// database, so the frontend can use either by changing NEXT_PUBLIC_API_URL.
+// Command backend-go is the AI Learning Platform's Go backend. One binary,
+// three commands (D-016 Q-1):
+//
+//	backend-go [api]     the HTTP API (the default)
+//	backend-go worker    runs queued jobs (Asynq, Redis)
+//	backend-go scheduler runs the scheduled jobs on one leader at a time
+//	backend-go ping      enqueues the test job and waits for a worker to
+//	                     run it (exit 0), or 30 s (exit 1): a queue check
+//
+// The schema belongs to the Alembic migrations in src/backend.
 package main
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
 
+	"github.com/hibiken/asynq"
 	"github.com/labstack/echo/v4"
 	echomw "github.com/labstack/echo/v4/middleware"
+	"github.com/redis/go-redis/v9"
 	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
 	"gorm.io/gorm"
 
+	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/queue"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/repository"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/repository/agent"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/repository/llm"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/repository/storage"
+	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/scheduler"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/service"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/transport/http/handler"
 	mw "github.com/indonesia-ai-institute/ai-learning-platform/backend-go/transport/http/middleware"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/transport/http/routes"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/utils"
+	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/worker"
 	// [IMPORTS]
 )
 
@@ -58,26 +73,74 @@ func run() error {
 	}
 	setupLogging(cfg)
 
+	command := "api"
+	if len(os.Args) > 1 {
+		command = os.Args[1]
+	}
+	switch command {
+	case "api":
+		return runAPI(cfg)
+	case "worker":
+		return runWorker(cfg)
+	case "scheduler":
+		return runScheduler(cfg)
+	case "ping":
+		return runPing(cfg)
+	default:
+		return fmt.Errorf("unknown command %q: use api, worker, scheduler or ping", command)
+	}
+}
+
+// openDB connects and checks the schema revision. Alembic owns the
+// schema; this backend never changes it, only checks that it is the
+// version it was written against.
+func openDB(cfg *utils.Config) (*gorm.DB, error) {
 	db, err := utils.InitDB(cfg)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	// The schema belongs to the Python backend's Alembic migrations; this
-	// backend never changes it, only checks that it is the version it
-	// was written against.
 	revision, matches, err := utils.CheckSchema(db)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if !matches {
 		log.Warn().Str("found", revision).Str("expected", utils.SchemaRevision).
 			Msg("database schema revision differs from the one this backend was written for")
 	}
+	return db, nil
+}
+
+func dbReady(db *gorm.DB) func(context.Context) error {
+	return func(ctx context.Context) error {
+		sqlDB, err := db.DB()
+		if err != nil {
+			return err
+		}
+		return sqlDB.PingContext(ctx)
+	}
+}
+
+func redisReady(rdb redis.UniversalClient) func(context.Context) error {
+	return func(ctx context.Context) error { return rdb.Ping(ctx).Err() }
+}
+
+func runAPI(cfg *utils.Config) error {
+	db, err := openDB(cfg)
+	if err != nil {
+		return err
+	}
+	// The API enqueues nothing yet; Redis is only reported by
+	// /health/ready, and its absence does not stop the API (D-016 Q-5).
+	rdb, err := queue.OpenRedis(cfg.RedisURL)
+	if err != nil {
+		return err
+	}
+	defer rdb.Close()
 
 	// Background work stops with the server.
 	bg, stopBackground := context.WithCancel(context.Background())
 	defer stopBackground()
-	e, err := newServer(bg, cfg, db)
+	e, err := newServer(bg, cfg, db, rdb)
 	if err != nil {
 		return err
 	}
@@ -147,7 +210,7 @@ func openStorage(ctx context.Context, cfg *utils.Config) (storage.Store, error) 
 
 // newServer wires repositories, services and handlers into an Echo app, and
 // starts the background workers, which run until bg ends.
-func newServer(bg context.Context, cfg *utils.Config, db *gorm.DB) (*echo.Echo, error) {
+func newServer(bg context.Context, cfg *utils.Config, db *gorm.DB, rdb redis.UniversalClient) (*echo.Echo, error) {
 	// [MIGRATE]
 
 	userRepo := repository.NewUserRepository(db)
@@ -197,12 +260,14 @@ func newServer(bg context.Context, cfg *utils.Config, db *gorm.DB) (*echo.Echo, 
 	classService.AddFiles(taskImageService)
 	taskService.SetInstructions(taskImageService)
 	conversationService.SetTaskImages(taskImageService, cfg.LLMMultimodal)
-	go taskImageService.RunSweep(bg, time.Hour)
 	literacyService := service.NewLiteracyService(literacyRepo)
 	teacherDashboardService := service.NewTeacherDashboardService(teacherDashboardRepo)
 	// [SERVICES-INIT]
 
-	healthHandler := handler.NewHealthHandler(store.Ready)
+	healthHandler := handler.NewHealthHandler(
+		handler.ReadyCheck{Name: "storage", Check: store.Ready},
+		handler.ReadyCheck{Name: "redis", Check: redisReady(rdb)},
+	)
 	authHandler := handler.NewAuthHandler(authService, cfg)
 	classHandler := handler.NewClassHandler(classService)
 	enrollmentHandler := handler.NewEnrollmentHandler(enrollmentService, catalogService)
@@ -258,4 +323,149 @@ func newServer(bg context.Context, cfg *utils.Config, db *gorm.DB) (*echo.Echo, 
 		},
 	}))
 	return e, nil
+}
+
+// signalContext ends on SIGINT or SIGTERM.
+func signalContext() (context.Context, context.CancelFunc) {
+	return signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+}
+
+// serveProbes serves /api/v1/health/live and /ready on HOST:PORT for the
+// worker and the scheduler, so the image's HEALTHCHECK works for all three
+// commands. It stops when ctx ends.
+func serveProbes(ctx context.Context, cfg *utils.Config, checks ...handler.ReadyCheck) {
+	h := handler.NewHealthHandler(checks...)
+	e := echo.New()
+	e.HideBanner, e.HidePort = true, true
+	e.GET("/api/v1/health/live", h.Live)
+	e.GET("/api/v1/health/ready", h.Ready)
+	go func() {
+		if err := e.Start(net.JoinHostPort(cfg.Host, cfg.Port)); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Error().Err(err).Msg("probe server stopped")
+		}
+	}()
+	go func() {
+		<-ctx.Done()
+		stop, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = e.Shutdown(stop)
+	}()
+}
+
+// openQueue opens Redis and waits until it answers: the worker and the
+// scheduler have nothing to do without it.
+func openQueue(ctx context.Context, cfg *utils.Config) (redis.UniversalClient, error) {
+	rdb, err := queue.OpenRedis(cfg.RedisURL)
+	if err != nil {
+		return nil, err
+	}
+	if err := queue.WaitForRedis(ctx, rdb); err != nil {
+		rdb.Close()
+		return nil, err
+	}
+	return rdb, nil
+}
+
+func runWorker(cfg *utils.Config) error {
+	ctx, stop := signalContext()
+	defer stop()
+	db, err := openDB(cfg)
+	if err != nil {
+		return err
+	}
+	store, err := openStorage(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	rdb, err := openQueue(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer rdb.Close()
+
+	images := service.NewTaskImageService(repository.NewTaskImageRepository(db), repository.NewClassRepository(db),
+		repository.NewEnrollmentRepository(db), store)
+	serveProbes(ctx, cfg,
+		handler.ReadyCheck{Name: "redis", Check: redisReady(rdb)},
+		handler.ReadyCheck{Name: "database", Check: dbReady(db)},
+		handler.ReadyCheck{Name: "storage", Check: store.Ready},
+	)
+	srv := worker.NewServer(rdb, worker.Config{Concurrency: cfg.WorkerConcurrency, ShutdownTimeout: 30 * time.Second})
+	return worker.Run(ctx, srv, worker.NewMux(images))
+}
+
+func runScheduler(cfg *utils.Config) error {
+	ctx, stop := signalContext()
+	defer stop()
+	overrides, err := scheduler.ParseCronOverrides(cfg.SchedulerCronOverrides)
+	if err != nil {
+		return err
+	}
+	db, err := openDB(cfg)
+	if err != nil {
+		return err
+	}
+	rdb, err := openQueue(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer rdb.Close()
+
+	jobs, err := scheduler.ApplyOverrides(scheduler.Jobs(queue.NewClient(rdb)), overrides)
+	if err != nil {
+		return err
+	}
+	if err := errors.Join(scheduler.Validate(jobs), scheduler.CheckPaused(jobs, cfg.SchedulerPausedJobs)); err != nil {
+		return err
+	}
+	runner := scheduler.NewRunner(jobs, cfg.SchedulerPausedJobs, repository.NewSchedulerRunRepository(db),
+		scheduler.NewRedisTicks(rdb), utils.Now)
+	serveProbes(ctx, cfg,
+		handler.ReadyCheck{Name: "redis", Check: redisReady(rdb)},
+		handler.ReadyCheck{Name: "database", Check: dbReady(db)},
+	)
+	for _, j := range jobs {
+		log.Info().Str("job", j.Name).Str("cron", j.Cron).Bool("paused", slices.Contains(cfg.SchedulerPausedJobs, j.Name)).
+			Msg("scheduler.job")
+	}
+	svc := scheduler.NewService(rdb, jobs, cfg.SchoolLocation, instanceID(), runner, scheduler.DefaultTiming)
+	return svc.Run(ctx)
+}
+
+// instanceID names this scheduler in the lease: the host (the container
+// id in Compose) and a random suffix, so two processes on one host differ.
+func instanceID() string {
+	host, _ := os.Hostname()
+	b := make([]byte, 4)
+	_, _ = rand.Read(b)
+	return host + "-" + hex.EncodeToString(b)
+}
+
+func runPing(cfg *utils.Config) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	rdb, err := openQueue(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer rdb.Close()
+	id := "system:ping:" + utils.Now().Format(time.RFC3339Nano)
+	if err := queue.NewClient(rdb).Enqueue(ctx, queue.Task{
+		Type: queue.TypePing, ID: id, Source: queue.SourceSystem, Retention: time.Hour,
+	}); err != nil {
+		return err
+	}
+	inspector := asynq.NewInspectorFromRedisClient(rdb)
+	for {
+		info, err := inspector.GetTaskInfo(queue.Default, id)
+		if err == nil && info.State == asynq.TaskStateCompleted {
+			log.Info().Str("id", id).Str("result", string(info.Result)).Msg("ping completed by a worker")
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("ping %s not run by a worker within 30 s (is the worker up?)", id)
+		case <-time.After(250 * time.Millisecond):
+		}
+	}
 }

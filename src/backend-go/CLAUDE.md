@@ -94,7 +94,8 @@ as raw HTML. The tutor gets `InstructionsText` (plain text, images as
 `[Image n: caption]`), and the images themselves only when
 `DEFAULT_LLM_MULTIMODAL` is on (`llm.Message.Images`, base64 parts in
 each provider's format). Unattached images older than a day are swept
-hourly (`TaskImageService.RunSweep`).
+hourly by the scheduler's `task_image_sweep` job, run in the worker
+(`TaskImageService.Sweep`, rule 12).
 
 **11. Literacy grading follows the PRD, not the designs (D-013, D-014).**
 One attempt per student; answers keep a snapshot of their question, so
@@ -107,3 +108,16 @@ admins see answers and revise; a non-grader teacher sees scores and status
 for their own classes only. A revision is a whole number from 0 to the
 question's maximum and a reason of 10–500 characters. There is no
 "Reviewed" status.
+
+**12. Background work goes through the queue, and the scheduler only
+enqueues (D-016).** One binary, three commands: `api`, `worker`,
+`scheduler`. Every task needs an ID derived from its item or tick
+(`queue.Task.ID`); `queue.ErrAlreadyQueued` means it is already there,
+which is success. A scheduled job's `Find` looks for due work and enqueues
+it; it never calls a provider or deletes files itself, the worker does.
+Only the lease holder schedules (`scheduler:leader`); a run claims its
+tick before starting, is recorded in `scheduler_runs`, and is never
+retried by Asynq (the next tick is the retry). Do not start goroutine
+tickers in the API for periodic work: register a job in
+`scheduler.Jobs` and a handler in `worker.NewMux`. Today's per-prompt
+classifier goroutine is the known exception until WP-6 (D-003).

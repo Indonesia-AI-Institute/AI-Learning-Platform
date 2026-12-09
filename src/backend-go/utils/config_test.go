@@ -35,6 +35,7 @@ ENABLE_BANLIST_FILTER=false
 S3_ENDPOINT=minio:9000
 MINIO_ROOT_USER=ailearning
 MINIO_ROOT_PASSWORD=change-me-too # inline comment
+REDIS_URL=redis://:pw@redis:6379/0
 `
 	if err := os.WriteFile(filepath.Join(root, ".env.be"), []byte(env), 0o600); err != nil {
 		t.Fatal(err)
@@ -58,6 +59,10 @@ MINIO_ROOT_PASSWORD=change-me-too # inline comment
 	if cfg.S3Endpoint != "minio:9000" || cfg.S3AccessKey != "ailearning" || cfg.S3SecretKey != "change-me-too" ||
 		cfg.S3Bucket != "ailearning" || cfg.S3Region != "us-east-1" || cfg.S3UseSSL {
 		t.Errorf("storage config: %+v", cfg)
+	}
+	if cfg.RedisURL != "redis://:pw@redis:6379/0" || cfg.WorkerConcurrency != 10 ||
+		cfg.SchoolLocation.String() != "Asia/Jakarta" || cfg.SchedulerPausedJobs != nil {
+		t.Errorf("queue config: %+v", cfg)
 	}
 }
 
@@ -86,6 +91,7 @@ func TestLoadConfigStorage(t *testing.T) {
 		t.Setenv("DATABASE_URL", "postgresql://x")
 		t.Setenv("SECRET_KEY", "0123456789abcdef0123456789abcdef")
 		t.Setenv("CORS_ORIGINS", `["http://localhost:3000"]`)
+		t.Setenv("REDIS_URL", "redis://redis:6379/0")
 	}
 	base()
 	if _, err := LoadConfig(); err == nil || !strings.Contains(err.Error(), "S3_ENDPOINT") {
@@ -126,6 +132,7 @@ func TestLoadConfigMultimodal(t *testing.T) {
 		t.Setenv("S3_ENDPOINT", "minio:9000")
 		t.Setenv("MINIO_ROOT_USER", "u")
 		t.Setenv("MINIO_ROOT_PASSWORD", "p")
+		t.Setenv("REDIS_URL", "redis://redis:6379/0")
 		if tc.value != "" {
 			t.Setenv("DEFAULT_LLM_MULTIMODAL", tc.value)
 		}
@@ -136,5 +143,64 @@ func TestLoadConfigMultimodal(t *testing.T) {
 		if cfg.LLMMultimodal != tc.want {
 			t.Errorf("DEFAULT_LLM_MULTIMODAL=%q: got %v", tc.value, cfg.LLMMultimodal)
 		}
+	}
+}
+
+// The queue settings (D-016): REDIS_URL is required, the rest have
+// defaults and are checked.
+func TestLoadConfigQueue(t *testing.T) {
+	jakarta := "Asia/Jakarta"
+	for _, tc := range []struct {
+		name        string
+		env         map[string]string
+		wantErr     string // a variable the error names
+		concurrency int
+		zone        string
+		paused      []string
+		overrides   string
+	}{
+		{"no REDIS_URL", map[string]string{}, "REDIS_URL", 0, "", nil, ""},
+		{"defaults", map[string]string{"REDIS_URL": "redis://redis:6379/0"}, "", 10, jakarta, nil, ""},
+		{"all set", map[string]string{
+			"REDIS_URL": "redis://redis:6379/0", "WORKER_CONCURRENCY": "4", "SCHOOL_TIMEZONE": "Asia/Makassar",
+			"SCHEDULER_PAUSED_JOBS": " ended_task_check , task_image_sweep ", "SCHEDULER_CRON_OVERRIDES": "ended_task_check=@every 1m",
+		}, "", 4, "Asia/Makassar", []string{"ended_task_check", "task_image_sweep"}, "ended_task_check=@every 1m"},
+		{"zero workers", map[string]string{"REDIS_URL": "redis://redis:6379/0", "WORKER_CONCURRENCY": "0"},
+			"WORKER_CONCURRENCY", 0, "", nil, ""},
+		{"workers not a number", map[string]string{"REDIS_URL": "redis://redis:6379/0", "WORKER_CONCURRENCY": "ten"},
+			"WORKER_CONCURRENCY", 0, "", nil, ""},
+		{"unknown zone", map[string]string{"REDIS_URL": "redis://redis:6379/0", "SCHOOL_TIMEZONE": "Mars/Base"},
+			"SCHOOL_TIMEZONE", 0, "", nil, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, k := range envKeys {
+				t.Setenv(k, "")
+				os.Unsetenv(k)
+			}
+			t.Chdir(t.TempDir())
+			t.Setenv("DATABASE_URL", "postgresql://x")
+			t.Setenv("SECRET_KEY", "0123456789abcdef0123456789abcdef")
+			t.Setenv("CORS_ORIGINS", `["http://localhost:3000"]`)
+			t.Setenv("S3_ENDPOINT", "minio:9000")
+			t.Setenv("MINIO_ROOT_USER", "u")
+			t.Setenv("MINIO_ROOT_PASSWORD", "p")
+			for k, v := range tc.env {
+				t.Setenv(k, v)
+			}
+			cfg, err := LoadConfig()
+			if tc.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("err = %v, want one naming %s", err, tc.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cfg.WorkerConcurrency != tc.concurrency || cfg.SchoolLocation.String() != tc.zone ||
+				!reflect.DeepEqual(cfg.SchedulerPausedJobs, tc.paused) || cfg.SchedulerCronOverrides != tc.overrides {
+				t.Errorf("queue config: %+v", cfg)
+			}
+		})
 	}
 }

@@ -8,6 +8,9 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
+	// SCHOOL_TIMEZONE loads even where the system has no zone files.
+	_ "time/tzdata"
 
 	"github.com/joho/godotenv"
 	"github.com/spf13/viper"
@@ -69,6 +72,19 @@ type Config struct {
 	S3UseSSL    bool
 	S3AccessKey string
 	S3SecretKey string
+
+	// Queue and scheduler (PRD p.9, p.27; D-016). REDIS_URL is required
+	// by all three commands; the API still starts while Redis is down.
+	RedisURL          string
+	WorkerConcurrency int
+	// SchoolLocation is the scheduler's time zone (SC-3).
+	SchoolLocation *time.Location
+	// SchedulerPausedJobs are skipped at their ticks (SC-7); a restart of
+	// the scheduler applies a change.
+	SchedulerPausedJobs []string
+	// SchedulerCronOverrides is SCHEDULER_CRON_OVERRIDES as written
+	// (`name=spec;name=spec`), parsed by the scheduler.
+	SchedulerCronOverrides string
 }
 
 func (c *Config) IsProduction() bool { return c.Environment == "production" }
@@ -85,6 +101,7 @@ var envKeys = []string{
 	"CUSTOM_LLM_API_KEY", "CUSTOM_LLM_BASE_URL",
 	"ENABLE_BANLIST_FILTER", "BANNED_KEYWORDS",
 	"S3_ENDPOINT", "S3_BUCKET", "S3_REGION", "S3_USE_SSL", "MINIO_ROOT_USER", "MINIO_ROOT_PASSWORD",
+	"REDIS_URL", "WORKER_CONCURRENCY", "SCHOOL_TIMEZONE", "SCHEDULER_PAUSED_JOBS", "SCHEDULER_CRON_OVERRIDES",
 }
 
 // LoadConfig reads the process environment, after loading .env.be from the
@@ -116,6 +133,8 @@ func LoadConfig() (*Config, error) {
 		"S3_BUCKET":                   "ailearning",
 		"S3_REGION":                   "us-east-1",
 		"S3_USE_SSL":                  "false",
+		"WORKER_CONCURRENCY":          "10",
+		"SCHOOL_TIMEZONE":             "Asia/Jakarta",
 	}
 	for k, val := range defaults {
 		v.SetDefault(k, val)
@@ -128,30 +147,33 @@ func LoadConfig() (*Config, error) {
 
 	str := func(k string) string { return strings.TrimSpace(v.GetString(k)) }
 	cfg := &Config{
-		Environment:       str("ENVIRONMENT"),
-		Host:              str("HOST"),
-		Port:              str("PORT"),
-		DatabaseURL:       str("DATABASE_URL"),
-		SecretKey:         v.GetString("SECRET_KEY"),
-		CookieDomain:      str("COOKIE_DOMAIN"),
-		LogLevel:          str("LOG_LEVEL"),
-		SetupCode:         str("SETUP_CODE"),
-		LLMProvider:       strings.ToLower(str("DEFAULT_LLM_PROVIDER")),
-		LLMModel:          str("DEFAULT_LLM_MODEL"),
-		OpenAIAPIKey:      str("OPENAI_API_KEY"),
-		OpenAIAPIBase:     str("OPENAI_API_BASE"),
-		OpenRouterAPIKey:  str("OPENROUTER_API_KEY"),
-		OpenRouterAPIBase: str("OPENROUTER_API_BASE"),
-		GeminiAPIKey:      str("GEMINI_API_KEY"),
-		GeminiAPIBase:     str("GEMINI_API_BASE"),
-		AnthropicAPIKey:   str("ANTHROPIC_API_KEY"),
-		CustomLLMAPIKey:   str("CUSTOM_LLM_API_KEY"),
-		CustomLLMBaseURL:  str("CUSTOM_LLM_BASE_URL"),
-		S3Endpoint:        str("S3_ENDPOINT"),
-		S3Bucket:          str("S3_BUCKET"),
-		S3Region:          str("S3_REGION"),
-		S3AccessKey:       str("MINIO_ROOT_USER"),
-		S3SecretKey:       v.GetString("MINIO_ROOT_PASSWORD"),
+		Environment:            str("ENVIRONMENT"),
+		Host:                   str("HOST"),
+		Port:                   str("PORT"),
+		DatabaseURL:            str("DATABASE_URL"),
+		SecretKey:              v.GetString("SECRET_KEY"),
+		CookieDomain:           str("COOKIE_DOMAIN"),
+		LogLevel:               str("LOG_LEVEL"),
+		SetupCode:              str("SETUP_CODE"),
+		LLMProvider:            strings.ToLower(str("DEFAULT_LLM_PROVIDER")),
+		LLMModel:               str("DEFAULT_LLM_MODEL"),
+		OpenAIAPIKey:           str("OPENAI_API_KEY"),
+		OpenAIAPIBase:          str("OPENAI_API_BASE"),
+		OpenRouterAPIKey:       str("OPENROUTER_API_KEY"),
+		OpenRouterAPIBase:      str("OPENROUTER_API_BASE"),
+		GeminiAPIKey:           str("GEMINI_API_KEY"),
+		GeminiAPIBase:          str("GEMINI_API_BASE"),
+		AnthropicAPIKey:        str("ANTHROPIC_API_KEY"),
+		CustomLLMAPIKey:        str("CUSTOM_LLM_API_KEY"),
+		CustomLLMBaseURL:       str("CUSTOM_LLM_BASE_URL"),
+		S3Endpoint:             str("S3_ENDPOINT"),
+		S3Bucket:               str("S3_BUCKET"),
+		S3Region:               str("S3_REGION"),
+		S3AccessKey:            str("MINIO_ROOT_USER"),
+		S3SecretKey:            v.GetString("MINIO_ROOT_PASSWORD"),
+		RedisURL:               str("REDIS_URL"),
+		SchedulerPausedJobs:    splitCSV(str("SCHEDULER_PAUSED_JOBS")),
+		SchedulerCronOverrides: str("SCHEDULER_CRON_OVERRIDES"),
 	}
 
 	var errs []error
@@ -182,6 +204,13 @@ func LoadConfig() (*Config, error) {
 	collect(wrapField("DEFAULT_LLM_MULTIMODAL", err))
 	cfg.S3UseSSL, err = parseBool(str("S3_USE_SSL"))
 	collect(wrapField("S3_USE_SSL", err))
+	cfg.WorkerConcurrency, err = strconv.Atoi(str("WORKER_CONCURRENCY"))
+	if err == nil && cfg.WorkerConcurrency < 1 {
+		err = errors.New("must be at least 1")
+	}
+	collect(wrapField("WORKER_CONCURRENCY", err))
+	cfg.SchoolLocation, err = time.LoadLocation(str("SCHOOL_TIMEZONE"))
+	collect(wrapField("SCHOOL_TIMEZONE", err))
 
 	collect(cfg.validate())
 	if len(errs) > 0 {
@@ -210,6 +239,9 @@ func (c *Config) validate() error {
 	if c.S3Endpoint == "" || c.S3AccessKey == "" || c.S3SecretKey == "" {
 		errs = append(errs, errors.New("S3_ENDPOINT, MINIO_ROOT_USER and MINIO_ROOT_PASSWORD are required "+
 			"(file storage, e.g. S3_ENDPOINT=minio:9000) — see .env.be.example"))
+	}
+	if c.RedisURL == "" {
+		errs = append(errs, errors.New("REDIS_URL is required (job queue, e.g. redis://:password@redis:6379/0) — see .env.be.example"))
 	}
 	return errors.Join(errs...)
 }

@@ -105,7 +105,7 @@ func TestPasswordChangeRoutes(t *testing.T) {
 // services are never touched.
 func testRouter() *Router {
 	return &Router{
-		Health:     handler.NewHealthHandler(nil),
+		Health:     handler.NewHealthHandler(),
 		Auth:       handler.NewAuthHandler(nil, &utils.Config{}),
 		Class:      handler.NewClassHandler(nil),
 		Enrollment: handler.NewEnrollmentHandler(nil, nil),

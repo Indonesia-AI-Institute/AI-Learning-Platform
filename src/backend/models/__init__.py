@@ -5,6 +5,7 @@ from .class_model import Class
 from .enrollment import Enrollment
 from .literacy import LiteracyAnswer, LiteracyAttempt, LiteracyGrader, LiteracyQuestion
 from .prompt_classification import PromptClassification
+from .scheduler_run import SchedulerRun
 from .session_analytics import SessionAnalytics
 from .task import Task
 from .task_image import TaskImage

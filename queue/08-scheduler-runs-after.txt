@@ -1,0 +1,12 @@
+     job_name     |  status   | items_found | items_enqueued |          started_at           
+------------------+-----------+-------------+----------------+-------------------------------
+ ended_task_check | succeeded |           0 |              0 | 2026-12-09 03:03:47.305667+00
+ task_image_sweep | succeeded |           1 |              1 | 2026-12-09 03:03:47.307679+00
+ task_image_sweep | succeeded |           1 |              1 | 2026-12-09 03:04:47.714957+00
+ ended_task_check | succeeded |           0 |              0 | 2026-12-09 03:04:47.714958+00
+ ended_task_check | succeeded |           0 |              0 | 2026-12-09 03:06:58.1983+00
+ task_image_sweep | succeeded |           1 |              1 | 2026-12-09 03:06:58.198686+00
+ task_image_sweep | succeeded |           1 |              1 | 2026-12-09 03:08:32.751643+00
+ ended_task_check | paused    |           0 |              0 | 2026-12-09 03:08:32.751741+00
+(8 rows)
+

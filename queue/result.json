@@ -1,0 +1,24 @@
+{
+  "ok": true,
+  "wp": "WP-4 (queue and scheduler slice), D-016",
+  "date": "2026-12-09",
+  "stack": "docker compose (dev): db, minio, redis 8.12.2, migrate (e5b8c2d94f17), api, worker, scheduler, frontend",
+  "accounts_created": 0,
+  "llm_calls": 0,
+  "checks": [
+    {"name": "all seven containers healthy", "ok": true, "evidence": "logs/01-compose-ps.txt"},
+    {"name": "migration e5b8c2d94f17 applied", "ok": true},
+    {"name": "API /health/ready reports redis: true", "ok": true},
+    {"name": "test job: `backend-go ping` enqueued system:ping, the worker ran it, result pong", "ok": true, "evidence": "logs/02-ping.txt, logs/03-worker.txt"},
+    {"name": "scheduler tick: task_image_sweep found 1, enqueued 1, the worker swept; ended_task_check (stub) 0/0; rows in scheduler_runs", "ok": true, "evidence": "logs/04-scheduler.txt, logs/05-scheduler-runs.txt"},
+    {"name": "leader killed (no lease release): the second scheduler leads after 55 s and keeps scheduling", "ok": true, "evidence": "logs/06-failover.txt"},
+    {"name": "leader stopped cleanly (lease released): the other leads after 6 s", "ok": true, "evidence": "logs/07-clean-stop-and-pause.txt"},
+    {"name": "SCHEDULER_PAUSED_JOBS=ended_task_check: a paused run is recorded, the other job runs", "ok": true, "evidence": "logs/07-clean-stop-and-pause.txt, logs/08-scheduler-runs-after.txt"},
+    {"name": "Redis stopped: API live 200 and serves, ready 503 with redis false; worker ready 503; Redis started: all ready, ping completes", "ok": true, "evidence": "logs/09-redis-down.txt"}
+  ],
+  "notes": [
+    "Both jobs ran every minute for this run through a temporary compose override (SCHEDULER_CRON_OVERRIDES), removed afterwards; the scheduler runs its normal specs again (*/15 and hourly).",
+    "The 03:05 tick was not run: it fell while the killed leader's lease was still valid. The next tick is the retry (SC-5).",
+    "No UI, so no video or screenshots: the proof is the logs and the scheduler_runs table."
+  ]
+}

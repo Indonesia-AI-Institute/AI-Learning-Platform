@@ -1,0 +1,153 @@
+{
+  "ok": true,
+  "checks": [
+    {
+      "name": "only teachers can be graders (422)",
+      "ok": true,
+      "detail": {
+        "detail": "Only active teachers can be graders."
+      }
+    },
+    {
+      "name": "grader assigned through the API",
+      "ok": true,
+      "detail": 200
+    },
+    {
+      "name": "dashboard tiles",
+      "ok": true,
+      "detail": {
+        "classes": "1",
+        "students": "3",
+        "chats": "1",
+        "literacy": "92"
+      }
+    },
+    {
+      "name": "my classes panel",
+      "ok": true
+    },
+    {
+      "name": "recent chats show today and yesterday",
+      "ok": true
+    },
+    {
+      "name": "my classes by default: 3 students",
+      "ok": true,
+      "detail": 4
+    },
+    {
+      "name": "Alya 83%, AI graded",
+      "ok": true
+    },
+    {
+      "name": "Bima needs manual grading, no total",
+      "ok": true
+    },
+    {
+      "name": "Dimas revised, 100%",
+      "ok": true
+    },
+    {
+      "name": "tiles: 3 submitted, 1 needs grading",
+      "ok": true
+    },
+    {
+      "name": "a grader sees every student (AS-6)",
+      "ok": true
+    },
+    {
+      "name": "status filter: Grading shows Citra only",
+      "ok": true
+    },
+    {
+      "name": "search by ID",
+      "ok": true
+    },
+    {
+      "name": "attempt: 83%, AI grade 3 / 4",
+      "ok": true
+    },
+    {
+      "name": "score above the maximum refused",
+      "ok": true
+    },
+    {
+      "name": "live total",
+      "ok": true
+    },
+    {
+      "name": "reason under 10 characters refused",
+      "ok": true
+    },
+    {
+      "name": "API refuses a short reason too (422)",
+      "ok": true,
+      "detail": {
+        "detail": "Enter a reason of 10 to 500 characters."
+      }
+    },
+    {
+      "name": "revised: total 100%, banner",
+      "ok": true
+    },
+    {
+      "name": "restore confirm text",
+      "ok": true
+    },
+    {
+      "name": "restored: back to 83%, no revision",
+      "ok": true
+    },
+    {
+      "name": "failed essay shown as needs manual grading",
+      "ok": true
+    },
+    {
+      "name": "manual grade makes the total final (1+2 of 6 = 50%)",
+      "ok": true
+    },
+    {
+      "name": "results list updated: Bima 50%, Revised",
+      "ok": true
+    },
+    {
+      "name": "non-grader dashboard: 2 students, literacy 100 (Citra still grading)",
+      "ok": true
+    },
+    {
+      "name": "no chats yet in class B",
+      "ok": true
+    },
+    {
+      "name": "non-grader sees only own classes",
+      "ok": true
+    },
+    {
+      "name": "no Review action, waiting for a grader",
+      "ok": true
+    },
+    {
+      "name": "no All students option for a non-grader",
+      "ok": true
+    },
+    {
+      "name": "API refuses all students to a non-grader (403)",
+      "ok": true,
+      "detail": 403
+    },
+    {
+      "name": "attempt page refused to a non-grader",
+      "ok": true
+    },
+    {
+      "name": "Students tab shows the final scores",
+      "ok": true
+    },
+    {
+      "name": "no console errors",
+      "ok": true,
+      "detail": []
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+== before: lease holder
+c2239fff444a-fa328379
+== scheduler-1 hostname: c2239fff444a, scheduler-2: 374c34af2d85
+== kill scheduler-1 (no clean release) at 03:05:03
+== scheduler-2 leads after 55 s
+374c34af2d85-f665c261
+2026-12-09T03:04:43Z INF scheduler.job cron="@every 1m" job=ended_task_check paused=false
+2026-12-09T03:04:43Z INF scheduler.job cron="@every 1m" job=task_image_sweep paused=false
+2026-12-09T03:05:58Z INF scheduler.leader jobs=2 location=Asia/Jakarta
+2026-12-09T03:06:58Z INF scheduler.run enqueued=0 found=0 job=ended_task_check tick=2026-12-09T03:06:00Z
+2026-12-09T03:06:58Z INF scheduler.run enqueued=1 found=1 job=task_image_sweep tick=2026-12-09T03:06:00Z

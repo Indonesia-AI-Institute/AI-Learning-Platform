@@ -1,0 +1,9 @@
+== scheduler-1 restarted with SCHEDULER_PAUSED_JOBS=ended_task_check; scheduler-2 still leads: 374c34af2d85-f665c261
+== stop scheduler-2 cleanly (SIGTERM) at 03:07:27
+== scheduler-1 leads after 6 s
+2026-12-09T03:07:27Z INF scheduler.stepped_down
+2026-12-09T03:07:17Z INF scheduler.job cron="@every 1m" job=ended_task_check paused=true
+2026-12-09T03:07:17Z INF scheduler.job cron="@every 1m" job=task_image_sweep paused=false
+2026-12-09T03:07:32Z INF scheduler.leader jobs=2 location=Asia/Jakarta
+2026-12-09T03:08:32Z INF scheduler.paused job=ended_task_check tick=2026-12-09T03:08:00Z
+2026-12-09T03:08:32Z INF scheduler.run enqueued=1 found=1 job=task_image_sweep tick=2026-12-09T03:08:00Z

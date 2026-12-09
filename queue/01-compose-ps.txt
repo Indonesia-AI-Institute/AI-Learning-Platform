@@ -1,0 +1,8 @@
+NAME                   STATUS
+ailearning-api         Up 23 seconds (healthy)
+ailearning-db          Up 31 seconds (healthy)
+ailearning-frontend    Up 31 seconds (healthy)
+ailearning-minio       Up 31 seconds (healthy)
+ailearning-redis       Up 31 seconds (healthy)
+ailearning-scheduler   Up 23 seconds (healthy)
+ailearning-worker      Up 23 seconds (healthy)

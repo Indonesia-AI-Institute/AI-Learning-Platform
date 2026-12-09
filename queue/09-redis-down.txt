@@ -1,0 +1,8 @@
+== stop redis at 03:08:53
+== API ready: 503 {"status":"not_ready","checks":{"api":true,"redis":false,"storage":true},"timestamp":"2026-12-09T03:08:59.423303+00:00"}
+== API live: 200; setup status (a DB route): 200
+== worker ready: wget: server returned error: HTTP/1.1 503 Service Unavailable
+== start redis at 03:09:00
+== API ready: 200 {"status":"ready","checks":{"api":true,"redis":true,"storage":true},"timestamp":"2026-12-09T03:09:12.349326+00:00"}
+== ping after restart:
+2026-12-09T03:09:13Z INF ping completed by a worker id=system:ping:2026-12-09T03:09:12.756774Z result=pong

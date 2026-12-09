@@ -1,0 +1,5 @@
+2026-12-09T03:02:47Z INF scheduler.job cron="@every 1m" job=ended_task_check paused=false
+2026-12-09T03:02:47Z INF scheduler.job cron="@every 1m" job=task_image_sweep paused=false
+2026-12-09T03:02:47Z INF scheduler.leader jobs=2 location=Asia/Jakarta
+2026-12-09T03:03:47Z INF scheduler.run enqueued=1 found=1 job=task_image_sweep tick=2026-12-09T03:03:00Z
+2026-12-09T03:03:47Z INF scheduler.run enqueued=0 found=0 job=ended_task_check tick=2026-12-09T03:03:00Z

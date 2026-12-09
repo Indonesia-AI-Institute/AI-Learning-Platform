@@ -3,6 +3,7 @@ from .chat_session import ChatSession
 from .class_material import ClassMaterial
 from .class_model import Class
 from .enrollment import Enrollment
+from .literacy import LiteracyAnswer, LiteracyAttempt, LiteracyGrader, LiteracyQuestion
 from .prompt_classification import PromptClassification
 from .session_analytics import SessionAnalytics
 from .task import Task

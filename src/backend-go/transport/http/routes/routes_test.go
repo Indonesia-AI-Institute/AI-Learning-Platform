@@ -117,6 +117,7 @@ func testRouter() *Router {
 		Agent:      handler.NewAgentHandler(nil),
 		Catalog:    handler.NewCatalogHandler(nil, nil),
 		TaskImage:  handler.NewTaskImageHandler(nil),
+		Literacy:   handler.NewLiteracyHandler(nil, nil),
 	}
 }
 

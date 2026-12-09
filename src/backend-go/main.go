@@ -161,6 +161,8 @@ func newServer(bg context.Context, cfg *utils.Config, db *gorm.DB) (*echo.Echo, 
 	catalogRepo := repository.NewAdminCatalogRepository(db)
 	materialRepo := repository.NewMaterialRepository(db)
 	taskImageRepo := repository.NewTaskImageRepository(db)
+	literacyRepo := repository.NewLiteracyRepository(db)
+	teacherDashboardRepo := repository.NewTeacherDashboardRepository(db)
 	// [REPOS-INIT]
 
 	store, err := openStorage(bg, cfg)
@@ -196,6 +198,8 @@ func newServer(bg context.Context, cfg *utils.Config, db *gorm.DB) (*echo.Echo, 
 	taskService.SetInstructions(taskImageService)
 	conversationService.SetTaskImages(taskImageService, cfg.LLMMultimodal)
 	go taskImageService.RunSweep(bg, time.Hour)
+	literacyService := service.NewLiteracyService(literacyRepo)
+	teacherDashboardService := service.NewTeacherDashboardService(teacherDashboardRepo)
 	// [SERVICES-INIT]
 
 	healthHandler := handler.NewHealthHandler(store.Ready)
@@ -210,6 +214,7 @@ func newServer(bg context.Context, cfg *utils.Config, db *gorm.DB) (*echo.Echo, 
 	agentHandler := handler.NewAgentHandler(tutorAgentService)
 	catalogHandler := handler.NewCatalogHandler(catalogService, materialService)
 	taskImageHandler := handler.NewTaskImageHandler(taskImageService)
+	literacyHandler := handler.NewLiteracyHandler(literacyService, teacherDashboardService)
 	// [HANDLERS-INIT]
 
 	router := routes.Router{
@@ -225,6 +230,7 @@ func newServer(bg context.Context, cfg *utils.Config, db *gorm.DB) (*echo.Echo, 
 		Agent:      agentHandler,
 		Catalog:    catalogHandler,
 		TaskImage:  taskImageHandler,
+		Literacy:   literacyHandler,
 	}
 	// [ROUTER-HANDLERS-INIT]
 

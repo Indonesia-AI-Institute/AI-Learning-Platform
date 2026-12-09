@@ -1,5 +1,5 @@
 import {
-  BarChart2, Bot, ClipboardList, LayoutDashboard, MessageSquare, UserCog, Users, type LucideIcon,
+  BarChart2, BookOpenCheck, Bot, ClipboardList, LayoutDashboard, MessageSquare, UserCog, Users, type LucideIcon,
 } from "lucide-react";
 
 export interface NavItem {
@@ -25,8 +25,11 @@ const ADMIN_NAV: NavItem[] = [
   { label: "Analytics", href: "/analytics", icon: BarChart2 },
 ];
 
+// D-014 Q-1: the design's order; Tasks and Analytics stay until WP-8
+// replaces them, and Tutor agents comes with T-15.
 const TEACHER_NAV: NavItem[] = [
   { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
+  { label: "Literacy test", href: "/literacy/results", icon: BookOpenCheck },
   { label: "Classes", href: "/classes", icon: Users },
   { label: "Tasks", href: "/tasks", icon: ClipboardList },
   { label: "Analytics", href: "/analytics", icon: BarChart2 },

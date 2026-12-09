@@ -95,3 +95,15 @@ as raw HTML. The tutor gets `InstructionsText` (plain text, images as
 `DEFAULT_LLM_MULTIMODAL` is on (`llm.Message.Images`, base64 parts in
 each provider's format). Unattached images older than a day are swept
 hourly (`TaskImageService.RunSweep`).
+
+**11. Literacy grading follows the PRD, not the designs (D-013, D-014).**
+One attempt per student; answers keep a snapshot of their question, so
+editing or deleting a question never changes a submitted attempt. An
+essay is `PENDING`, `AI_GRADED`, `REVISED` or `FAILED`; the score is final
+only when no essay is Pending or Failed, and the stored score is always
+recomputed inside the revision's transaction (`repository.UpdateAnswer`,
+`FOR UPDATE`). Only graders (`literacy_graders`, set by an admin) and
+admins see answers and revise; a non-grader teacher sees scores and status
+for their own classes only. A revision is a whole number from 0 to the
+question's maximum and a reason of 10–500 characters. There is no
+"Reviewed" status.

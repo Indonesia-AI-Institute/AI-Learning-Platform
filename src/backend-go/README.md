@@ -159,7 +159,7 @@ Alembic revision `0b4656e6c1bd`, which backfilled every existing account as
 | `POST /auth/change-password` | signed in | `current_password`, `new_password`; clears `must_change_password` |
 | `GET /admin/users` | admin | filters `status`, `role`, `q` (name, email, ID), `skip`, `limit` |
 | `GET /admin/users/summary` | admin | counts by status, active counts by role, classes |
-| `GET /admin/users/{id}` | admin | one account with its classes, last status change (and who made it), session and prompt totals, and the (always null) literacy scores |
+| `GET /admin/users/{id}` | admin | one account with its classes, last status change (and who made it), session and prompt totals, and the literacy scores (still always null here) |
 | `POST /admin/users` | admin | creates an active account of any role; returns a one-time `temporary_password` |
 | `POST /admin/users/{id}/approve` | admin | pending or rejected → active |
 | `POST /admin/users/{id}/reject` | admin | pending → rejected |
@@ -288,8 +288,10 @@ the copy in the student's class.
   under `materials/<class_id>/<id>` (D-010), streamed through the API on
   download; deleting a file or its class removes the objects.
   Download only: nothing indexes them and the tutor does not read them.
-- **ICAP and literacy** fields are always `null` until those features
-  exist; the screens show placeholders.
+- **ICAP** fields are always `null` until that feature exists. A
+  student's **Literacy Score** (Students tab, T-5) is their final
+  literacy percentage, `literacy_grading: true` while an essay still
+  waits for a grade, and `null` if they have not taken the test.
 
 | Route | Access | Does |
 |---|---|---|
@@ -319,3 +321,22 @@ the copy in the student's class.
 `hexa-go add ...` can scaffold a model/service/handler, but its output uses
 hexa-go's own response envelope and validator, so adapt it to the patterns
 here.
+
+## Literacy test and teacher dashboard (D-013, D-014)
+
+Nobody takes the test through the app yet (the student test, question
+authoring and AI grading come in WP-7); these routes read and grade
+attempts that exist.
+
+| Route | Access | Does |
+|---|---|---|
+| `GET /teacher/dashboard` | teacher, admin | the caller's classes by state (top 5 listed), students, chats since 00:00 WIB, recent chats, literacy average of final attempts |
+| `GET /literacy/results?class=&status=&q=&skip=&limit=` | teacher, admin | `can_grade`, tiles, class options and one row per submitted attempt. `class` is `mine` (default), `all` (graders and admins only, else `403`) or a class id in scope; `status` is `needs_manual_grading`, `grading`, `ai_graded` or `revised` |
+| `GET /literacy/attempts/{id}` | grader, admin | every answer with the student's choice or essay, AI grade, feedback and revision |
+| `PUT /literacy/attempts/{id}/answers/{answer_id}/revision` | grader, admin | `score` (whole number, 0..max), `reason` (10–500 characters); essays only |
+| `DELETE /literacy/attempts/{id}/answers/{answer_id}/revision` | grader, admin | back to the AI grade (`409` if none, or not revised) |
+| `GET/PUT /admin/literacy/graders` | admin | the graders; body `user_ids`, active teachers only (`422`) |
+
+The total is `(mc + essay) / (mc_max + essay_max)` rounded to a whole
+percent, and only once no essay is Pending or Failed. A Failed essay is
+"Needs manual grading": a revision grades it by hand.

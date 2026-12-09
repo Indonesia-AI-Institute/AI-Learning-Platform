@@ -154,6 +154,8 @@ only `.env.be`/`.env.fe`, no third orchestration-only env file) — if
 | `src/app/(dashboard)/admin/users/page.tsx` | Admin only: account approval and management |
 | `src/app/(dashboard)/admin/agents/page.tsx` | Admin only: tutor agents, the instructions a task's AI tutor follows |
 | `src/app/(dashboard)/admin/classes/**` | Admin only: every class (owner, dates, state), its students and invitation code. There are no courses (D-001). Built from the `Admin-Classes` / `Admin-ClassDetail` designs with the PRD's behaviour (D-008): the detail has Students, Tasks (list, New task, Edit, delete) and Materials tabs; `ClassChatsTab` is built but hidden until WP-6 |
+| `src/app/(dashboard)/literacy/results/**` | Teachers and admins: literacy results (`TeacherLiteracyScreen`), and for graders and admins an attempt's answers with Revise / Restore AI grade (`LiteracyAttemptScreen`, `ReviseGradeDialog`). PRD rules over the designs (D-013): no "Reviewed" status, non-graders see scores only |
+| `src/lib/literacy.ts`, `src/hooks/useLiteracy.ts` | Review-status labels, totals (mirroring the API), the revision checks (0..max, reason 10–500), dates in Asia/Jakarta; the grade mutations, which refresh results, the dashboard and the admin Students tab |
 | `src/app/(dashboard)/**/page.tsx` | Protected pages — classes, tasks, chat, analytics; `/enrollments/join` takes an 8-character invitation code only |
 | `src/proxy.ts` | Route guard — presence-only cookie check, see Critical Rule 2 |
 | `src/hooks/useAuth.ts` | login/register/logout mutations; login routes on `must_change_password` and on account-status 403s |
@@ -173,7 +175,7 @@ only `.env.be`/`.env.fe`, no third orchestration-only env file) — if
 | `src/lib/catalog.ts`, `src/hooks/useCatalog.ts` | Class screen helpers (upload staging that mirrors the API's checks, class dates as plain `YYYY-MM-DD` days, today in Asia/Jakarta, invitation-code normalising, search) and their mutations, which refresh every catalog list |
 | `src/lib/agents.ts` | Tutor-agent prompt preview (mirrors the Go API's `AssemblePrompt`), search and labels |
 | `src/components/chat/` | `ChatInput`, `ChatMessage`, `ChatHeader`, `StreamingMessage` |
-| `src/components/dashboard/` | `StudentDashboard`, `TeacherDashboard`, `AdminDashboard`, `StatCard` |
+| `src/components/dashboard/` | `StudentDashboard`, `TeacherDashboard` (one `GET /teacher/dashboard`: tiles, My classes, Recent student chats), `AdminDashboard`, `StatCard` |
 | `src/components/layout/` | `DashboardLayout`, `Navbar`, `Sidebar` |
 | `entrypoint.sh` | Generates `public/env-config.js` from runtime env, then `exec bun server.js` |
 | `tests/` | Bun test suite — `unit/` and `integration/`, see "Testing" below |

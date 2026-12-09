@@ -430,6 +430,41 @@
       "method": "POST",
       "path": "/enrollments/join",
       "handler": "Enrollment.JoinByCode"
+    },
+    {
+      "method": "GET",
+      "path": "/teacher/dashboard",
+      "handler": "Literacy.TeacherDashboard"
+    },
+    {
+      "method": "GET",
+      "path": "/literacy/results",
+      "handler": "Literacy.Results"
+    },
+    {
+      "method": "GET",
+      "path": "/literacy/attempts/:attempt_id",
+      "handler": "Literacy.Attempt"
+    },
+    {
+      "method": "PUT",
+      "path": "/literacy/attempts/:attempt_id/answers/:answer_id/revision",
+      "handler": "Literacy.Revise"
+    },
+    {
+      "method": "DELETE",
+      "path": "/literacy/attempts/:attempt_id/answers/:answer_id/revision",
+      "handler": "Literacy.Restore"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/literacy/graders",
+      "handler": "Literacy.Graders"
+    },
+    {
+      "method": "PUT",
+      "path": "/admin/literacy/graders",
+      "handler": "Literacy.SetGraders"
     }
   ]
 }

@@ -327,7 +327,8 @@ func (h *CatalogHandler) ListStudents(c echo.Context) error {
 	out := make([]model.ClassStudentResponse, len(rows))
 	for i, r := range rows {
 		out[i] = model.ClassStudentResponse{StudentID: r.StudentID, FullName: r.FullName, Email: r.Email,
-			IDNumber: r.IDNumber, Status: r.Status.APIValue(), EnrolledAt: utils.PyTimePtr(r.EnrolledAt), ChatsCount: r.ChatsCount}
+			IDNumber: r.IDNumber, Status: r.Status.APIValue(), EnrolledAt: utils.PyTimePtr(r.EnrolledAt), ChatsCount: r.ChatsCount,
+			LiteracyScore: r.LiteracyScore, LiteracyGrading: r.LiteracyGrading}
 	}
 	return c.JSON(http.StatusOK, out)
 }

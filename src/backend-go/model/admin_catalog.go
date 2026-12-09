@@ -75,9 +75,10 @@ type ClassStudentResponse struct {
 	Status     string        `json:"status"`
 	EnrolledAt *utils.PyTime `json:"enrolled_at"`
 	ChatsCount int64         `json:"chats_count"`
-	// Literacy results and ICAP have no source yet: always null.
-	LiteracyScore   *float64    `json:"literacy_score"`
-	LiteracyAttempt *int        `json:"literacy_attempt"`
+	// LiteracyScore is the final literacy percentage (PRD T-5), null when
+	// not taken or while grading (LiteracyGrading). ICAP has no source yet.
+	LiteracyScore   *int        `json:"literacy_score"`
+	LiteracyGrading bool        `json:"literacy_grading"`
 	ICAP            *ICAPShares `json:"icap"`
 }
 

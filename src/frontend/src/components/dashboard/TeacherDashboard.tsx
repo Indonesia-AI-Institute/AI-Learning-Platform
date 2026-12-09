@@ -1,117 +1,111 @@
 "use client";
 
+import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
+
 import { StatCard } from "@/components/dashboard/StatCard";
-import { classService } from "@/services/class.service";
-import { useRouter } from "next/navigation";
-import { Button } from "@/components/ui/button";
-import { ClassStateBadge } from "@/components/classes/ClassStateBadge";
+import { Alert } from "@/components/ui/alert";
+import { literacyService } from "@/services/literacy.service";
+import { classesNote, plural, recentLabel } from "@/lib/literacy";
 
-export function TeacherDashboard({ fullName }: { fullName: string }) {
-  const router = useRouter();
+// The teacher dashboard (Teacher-Dashboard design, D-013 = A): four tiles,
+// the teacher's newest classes and the latest student chats. The literacy
+// tile is the average of final scores, one per student (one attempt each,
+// A-9), not a "best score".
 
-  const { data: classes, isLoading } = useQuery({
-    queryKey: ["myClasses"],
-    queryFn: () => classService.getMyClasses(),
+function Panel({ id, title, link, href, empty, children }: {
+  id: string;
+  title: string;
+  link: string;
+  href: string;
+  empty: string | null;
+  children: React.ReactNode;
+}) {
+  return (
+    <section aria-labelledby={id} className="flex min-w-0 flex-col overflow-hidden rounded-lg border border-border bg-card">
+      <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-3">
+        <h2 id={id} className="font-display text-[15px] font-semibold">{title}</h2>
+        <Link href={href} className="text-sm font-semibold text-primary hover:underline">{link}</Link>
+      </div>
+      {empty ? <p className="px-4 py-6 text-center text-sm text-muted-foreground">{empty}</p> : <ul>{children}</ul>}
+    </section>
+  );
+}
+
+function Row({ title, sub, side, href }: { title: string; sub: string; side: string; href?: string }) {
+  const body = (
+    <>
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="font-semibold [overflow-wrap:anywhere]">{title}</span>
+        <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{sub}</span>
+      </span>
+      <span className="shrink-0 text-xs text-ink-body tabular-nums">{side}</span>
+    </>
+  );
+  const cls = "flex items-center gap-3 border-b border-border px-4 py-[11px] text-sm last:border-b-0";
+  return (
+    <li>
+      {href ? <Link href={href} className={`${cls} hover:bg-muted/50`}>{body}</Link> : <div className={cls}>{body}</div>}
+    </li>
+  );
+}
+
+const STATE_LABEL = { active: "Active", upcoming: "Upcoming", ended: "Ended" } as const;
+
+export function TeacherDashboard() {
+  const { data, isLoading, isError } = useQuery({
+    queryKey: ["teacherDashboard"],
+    queryFn: literacyService.teacherDashboard,
   });
 
-  const activeClasses = classes?.filter((c) => c.state === "active").length ?? 0;
-  const totalClasses = classes?.length ?? 0;
+  const dash = (v: string | number | undefined) => (isLoading || v === undefined ? "—" : v);
 
   return (
-    <div className="space-y-6">
-
-      {/* Welcome */}
-      <div>
-        <h2 className="text-2xl font-semibold">Welcome back, {fullName}</h2>
-        <p className="text-muted-foreground mt-1">
-          Manage your classes and monitor student AI activity.
-        </p>
+    <div className="space-y-5">
+      <div className="space-y-1">
+        <h2 className="type-page-title">Dashboard</h2>
+        <p className="text-muted-foreground">Your classes and what your students did lately.</p>
       </div>
 
-      {/* Stats */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      {isError && <Alert variant="error">The dashboard could not be loaded. Please try again.</Alert>}
+
+      <div className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(200px,1fr))]">
         <StatCard
-          title="Total Classes"
-          value={isLoading ? "—" : totalClasses}
-          description="Classes you manage"
+          title="My classes"
+          value={dash(data?.classes)}
+          description={data ? classesNote(data.classes, data.classes_by_state) : undefined}
         />
+        <StatCard title="Students" value={dash(data?.students)} description="Across your classes" />
+        <StatCard title="Chats today" value={dash(data?.chats_today)} description="Tutor sessions started" />
         <StatCard
-          title="Active Classes"
-          value={isLoading ? "—" : activeClasses}
-          description="Currently active classes"
-        />
-        <StatCard
-          title="Other Classes"
-          value={isLoading ? "—" : totalClasses - activeClasses}
-          description="Upcoming or ended"
+          title="Literacy average"
+          value={data ? (data.literacy_average === null ? "—" : data.literacy_average) : dash(undefined)}
+          description={data && data.literacy_count > 0 ? `${plural(data.literacy_count, "submitted test")}` : "Submitted tests"}
         />
       </div>
 
-      {/* Quick actions */}
-      <div className="rounded-lg border p-4 space-y-3">
-        <p className="text-sm font-medium">Quick actions</p>
-        <div className="flex flex-wrap gap-2">
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={() => router.push("/classes/create")}
-          >
-            Create class
-          </Button>
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={() => router.push("/tasks/create")}
-          >
-            Create task
-          </Button>
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={() => router.push("/analytics")}
-          >
-            View analytics
-          </Button>
-        </div>
-      </div>
-
-      {/* Class list preview */}
-      {classes && classes.length > 0 && (
-        <div className="space-y-2">
-          <p className="text-sm font-medium">Your classes</p>
-          <div className="space-y-2">
-            {classes.slice(0, 5).map((cls) => (
-              <div
-                key={cls.id}
-                className="flex items-center justify-between rounded-lg border p-3 hover:bg-muted/50 cursor-pointer transition-colors"
-                onClick={() => router.push(`/classes/${cls.id}`)}
-              >
-                <div>
-                  <p className="text-sm font-medium">{cls.name}</p>
-                  {cls.description && (
-                    <p className="text-xs text-muted-foreground truncate max-w-sm">
-                      {cls.description}
-                    </p>
-                  )}
-                </div>
-                <ClassStateBadge state={cls.state} />
-              </div>
+      {data && (
+        <div className="grid items-start gap-3 pb-3 [grid-template-columns:repeat(auto-fit,minmax(340px,1fr))]">
+          <Panel id="my-classes" title="My classes" link="View all" href="/classes"
+            empty={data.my_classes.length === 0 ? "No classes yet." : null}>
+            {data.my_classes.map((c) => (
+              <Row
+                key={c.id}
+                href={`/classes/${c.id}`}
+                title={c.name}
+                sub={`${c.description?.trim() || STATE_LABEL[c.state]} · ${plural(c.tasks, "task")}`}
+                side={plural(c.students, "student")}
+              />
             ))}
-          </div>
-          {classes.length > 5 && (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => router.push("/classes")}
-              className="w-full text-muted-foreground"
-            >
-              View all {classes.length} classes
-            </Button>
-          )}
+          </Panel>
+          <Panel id="recent-chats" title="Recent student chats" link="Open classes" href="/classes"
+            empty={data.recent_chats.length === 0 ? "No student chats yet." : null}>
+            {data.recent_chats.map((r) => (
+              <Row key={r.session_id} title={r.student_name} sub={r.task_title} side={recentLabel(r.at)} />
+            ))}
+          </Panel>
         </div>
       )}
-
     </div>
   );
 }

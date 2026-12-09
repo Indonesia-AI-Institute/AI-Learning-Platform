@@ -1,6 +1,113 @@
 # CHANGELOG
 
 
+## v2.0.0 (2026-12-09)
+
+### Build System
+
+- Go-only stack with MinIO in both compose files; storage job in CI
+  ([`7061d85`](https://github.com/Indonesia-AI-Institute/AI-Learning-Platform/commit/7061d85160a84c5882e85444f4e6993c94a8611b))
+
+- docker-compose.yml and docker-compose.prod.yml run migrate, the Go API and the frontend;
+  docker-compose.go.yml is removed. MinIO (cgr.dev/chainguard/minio, pinned by digest) holds class
+  files and task images; the API waits for it to be healthy. - CI builds the -migrate, -api-go and
+  -frontend images and runs a new test-storage-integration job against a real MinIO. -
+  .env.be.example documents the storage settings and DEFAULT_LLM_MULTIMODAL.
+
+BREAKING CHANGE: the API needs object storage. Set MINIO_ROOT_USER, MINIO_ROOT_PASSWORD and
+  S3_ENDPOINT (plus S3_BUCKET, S3_REGION, S3_USE_SSL if not the defaults) in .env.be; the API does
+  not start without them. The prod compose file now runs a minio service.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+### Documentation
+
+- Plans and project docs for the class-centric platform
+  ([`719818d`](https://github.com/Indonesia-AI-Institute/AI-Learning-Platform/commit/719818d0bd3d1418aa875522ace43285c24fa03b))
+
+Design plans for the course/class screens, the class-centric revision, retiring the Python API, file
+  storage on MinIO and the task editor, each with the changes found while building. Root, Go and
+  frontend CLAUDE.md, READMEs and the full-stack skills describe the Go-only stack, MinIO, sanitised
+  task instructions and the multimodal setting.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+### Features
+
+- **backend-go**: Classes per PRD, MinIO file storage, task images and a multimodal tutor
+  ([`dc9005d`](https://github.com/Indonesia-AI-Institute/AI-Learning-Platform/commit/dc9005d87f3e34939d2a248861f88fc7f45f6b21))
+
+- Classes (D-001, D-008): owner, dates, state from the dates in Asia/Jakarta (Upcoming, Active,
+  Ended), 8-character invitation codes valid 10 minutes, join by code only (D-007), chats open only
+  while Active. Admin catalog routes for classes, tasks, materials, students and chats. Course
+  routes are removed. - Materials (PRD T-10, T-11): PDF, DOCX, PPTX, XLSX, TXT, PNG, JPG, up to 25
+  MB each and 500 MB per class, stored in MinIO through repository/storage (minio-go). /health/ready
+  checks the bucket. - Task instructions (D-009): sanitised HTML (bluemonday allowlist), required,
+  at most 10 images. Task images (PNG, JPG, WebP by bytes, 5 MB) are uploaded with POST
+  /classes/{id}/task-images, read with GET /task-images/{id} by the class's admin, owner and
+  students, attached on save, deleted when an edit drops them, swept after 24 h unused, and removed
+  with their task or class. - Tutor: the instructions as text, images as [Image n: caption]; with
+  DEFAULT_LLM_MULTIMODAL=true the images go too (OpenAI image_url parts, Anthropic image blocks). -
+  The parity suite against the Python API is removed with that API.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+- **frontend**: Admin classes, class detail and the CKEditor task editor
+  ([`270202a`](https://github.com/Indonesia-AI-Institute/AI-Learning-Platform/commit/270202a5ae1ac24dec0316beeefba2c20363808f))
+
+- Admin Classes and class detail from the designs with the PRD's rules (D-008): cards with owner,
+  dates and counts; Students, Tasks and Materials tabs; invitation code dialog; material upload and
+  download. Courses pages are removed; students join with a code only. - Task editor (D-009, D-012):
+  CKEditor 5 (GPL) in a 720 px modal for New task and Edit, and on the teacher's create and edit
+  pages. Title, required instructions with images and captions, due day saved as 23:59 WIB,
+  searchable agent picker; Save waits for title, instructions and agent; unsaved changes ask first.
+  Balloons render inside the modal; AutoLink is off (it deleted a new link's text on Enter). -
+  RichText shows instructions through an allowlist, never as raw HTML; task images load with the
+  session as blob: URLs (CSP img-src blob:).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+- **schema**: Retire the Python API; class-centric schema, object storage, task images
+  ([`a5584de`](https://github.com/Indonesia-AI-Institute/AI-Learning-Platform/commit/a5584de657278ad2b09cca01d153474c6424c095))
+
+src/backend is now the schema only: SQLAlchemy models and Alembic revisions, shipped as the one-shot
+  -migrate image (D-002). The FastAPI app, its services, agents, LLM clients and tests are removed.
+
+New revisions: - 83c8d292c46e: course and class admin fields. - 5d2c7a91e4b3: class-centric (D-001,
+  D-006). Courses are gone; each class gets an owner, start and end dates and its own copy of its
+  course's tasks and files; chats move with them. - b81e4f0c3a6d: class_materials keeps an
+  object_key and content_type instead of bytea (D-010). Refuses to run while the table has rows. -
+  c4a9e2d17f58: task_images, and plain-text task instructions converted to <p> blocks (D-009,
+  D-012); back to text on downgrade.
+
+Migration tests cover each revision up and down.
+
+BREAKING CHANGE: the Python API service and its image are removed; the Go API serves every route.
+  Courses no longer exist: run the migrations to move their tasks and files into their classes.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+### Testing
+
+- **frontend**: Test the sidebar menus without rendering a stubbed module
+  ([`f964aa8`](https://github.com/Indonesia-AI-Institute/AI-Learning-Platform/commit/f964aa80a8a59b349bdf0650dae5a4aa921f0930))
+
+The Sidebar render test failed in CI: other integration files stub @/components/layout/Sidebar with
+  mock.module, and on Linux that stub leaked into Sidebar.test.tsx, which then rendered nothing
+  (macOS passed with the same Bun and file order; reproduced in oven/bun:1.4.2-alpine).
+
+The menus move to components/layout/navItems.ts, which Sidebar uses and a unit test checks (no
+  Courses item for any role, each role's Classes link). The frontend CLAUDE.md notes the leak.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+### Breaking Changes
+
+- The API needs object storage. Set MINIO_ROOT_USER, MINIO_ROOT_PASSWORD and S3_ENDPOINT (plus
+  S3_BUCKET, S3_REGION, S3_USE_SSL if not the defaults) in .env.be; the API does not start without
+  them. The prod compose file now runs a minio service.
+
+
 ## v1.6.0 (2026-12-07)
 
 ### Documentation

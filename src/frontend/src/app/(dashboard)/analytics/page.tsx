@@ -5,7 +5,6 @@ import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { classService } from "@/services/class.service";
-import { courseService } from "@/services/course.service";
 import { taskService } from "@/services/task.service";
 import { analyticsService, PromptClassificationRow } from "@/services/analytics.service";
 import { Input } from "@/components/ui/input";
@@ -18,10 +17,10 @@ import {
   ResponsiveContainer,
 } from "recharts";
 
-type FilterLevel = "course" | "class" | "task";
+type FilterLevel = "class" | "task";
 
 // Structural type covering just what the selector list actually reads —
-// classes, courses, and tasks each satisfy this without needing to
+// classes and tasks each satisfy this without needing to
 // reconcile their full, unrelated shapes into one union.
 type SelectableItem = { id: string; name?: string; title?: string };
 
@@ -153,7 +152,6 @@ export default function TeacherAnalyticsPage() {
   const router = useRouter();
   const [filterLevel, setFilterLevel] = useState<FilterLevel>("class");
   const [selectedClassId, setSelectedClassId] = useState<string | null>(null);
-  const [selectedCourseId, setSelectedCourseId] = useState<string | null>(null);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [selectorSearch, setSelectorSearch] = useState("");
 
@@ -162,28 +160,19 @@ export default function TeacherAnalyticsPage() {
     queryFn: () => classService.getMyClasses(),
   });
 
-  const { data: courses } = useQuery({
-    queryKey: ["myCourses"],
-    queryFn: () => courseService.getMyCourses(),
-  });
-
   const { data: tasks } = useQuery({
     queryKey: ["tasksByClass", selectedClassId],
     queryFn: () => taskService.getTasksByClass(selectedClassId!),
     enabled: filterLevel === "task" && !!selectedClassId,
   });
 
-  const activeId =
-    filterLevel === "class" ? selectedClassId :
-    filterLevel === "course" ? selectedCourseId :
-    selectedTaskId;
+  const activeId = filterLevel === "class" ? selectedClassId : selectedTaskId;
 
   const { data: classificationData, isLoading } = useQuery({
     queryKey: ["classifications", filterLevel, activeId],
     queryFn: async (): Promise<PromptClassificationRow[]> => {
       if (!activeId) return [];
       if (filterLevel === "class") return analyticsService.getClassClassifications(activeId);
-      if (filterLevel === "course") return analyticsService.getCourseClassifications(activeId);
       if (filterLevel === "task") return analyticsService.getTaskClassifications(activeId);
       return [];
     },
@@ -191,21 +180,17 @@ export default function TeacherAnalyticsPage() {
   });
 
   const filteredItems = useMemo(() => {
-    const allItems: SelectableItem[] =
-      filterLevel === "class" ? (classes ?? []) :
-      filterLevel === "course" ? (courses ?? []) :
-      (tasks ?? []);
+    const allItems: SelectableItem[] = filterLevel === "class" ? (classes ?? []) : (tasks ?? []);
     if (!selectorSearch) return allItems;
     return allItems.filter((item) =>
       (item.name ?? item.title ?? "").toLowerCase().includes(selectorSearch.toLowerCase())
     );
-  }, [filterLevel, classes, courses, tasks, selectorSearch]);
+  }, [filterLevel, classes, tasks, selectorSearch]);
 
   const getItemLabel = (item: SelectableItem) => item.name ?? item.title ?? item.id;
 
   const handleSelectItem = (id: string) => {
     if (filterLevel === "class") { setSelectedClassId(id); setSelectedTaskId(null); }
-    else if (filterLevel === "course") { setSelectedCourseId(id); setSelectedTaskId(null); }
     else { setSelectedTaskId(id); }
   };
 
@@ -216,7 +201,7 @@ export default function TeacherAnalyticsPage() {
   const handleLevelChange = (level: FilterLevel) => {
     setFilterLevel(level);
     setSelectorSearch("");
-    // Only reset the task pick — class/course selection stays so switching
+    // Only reset the task pick — the class selection stays so switching
     // back to "task" doesn't lose which class it was scoped to.
     if (level !== "task") setSelectedTaskId(null);
   };
@@ -234,7 +219,7 @@ export default function TeacherAnalyticsPage() {
 
         {/* Filter level tabs */}
         <div className="flex gap-2 border-b pb-3">
-          {(["course", "class", "task"] as FilterLevel[]).map((level) => (
+          {(["class", "task"] as FilterLevel[]).map((level) => (
             <button
               key={level}
               onClick={() => handleLevelChange(level)}

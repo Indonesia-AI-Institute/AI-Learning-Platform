@@ -81,7 +81,11 @@ func (s *TutorAgentService) Update(ctx context.Context, id uuid.UUID, in AgentIn
 
 func (s *TutorAgentService) Delete(ctx context.Context, id uuid.UUID) error {
 	err := s.agents.Delete(ctx, id)
+	var inUse *repository.AgentInUseError
 	switch {
+	case errors.As(err, &inUse):
+		return conflictErr("This agent is used by " + plural(inUse.N, "task", "tasks") +
+			". Give those tasks another agent first.")
 	case errors.Is(err, repository.ErrDefaultAgent):
 		return conflictErr("The default agent cannot be deleted. Make another agent the default first.")
 	case errors.Is(err, gorm.ErrRecordNotFound):

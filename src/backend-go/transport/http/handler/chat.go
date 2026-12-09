@@ -285,7 +285,7 @@ func (h *ChatHandler) History(c echo.Context) error {
 }
 
 // TeacherStudentSessions lists a student's sessions in the caller's own
-// courses.
+// classes.
 func (h *ChatHandler) TeacherStudentSessions(c echo.Context) error {
 	var errs utils.Errors
 	studentID := pathUUID(c, &errs, "student_id")

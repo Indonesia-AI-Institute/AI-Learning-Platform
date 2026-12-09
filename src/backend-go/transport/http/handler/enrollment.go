@@ -2,7 +2,6 @@ package handler
 
 import (
 	"net/http"
-	"strings"
 
 	"github.com/labstack/echo/v4"
 
@@ -12,10 +11,14 @@ import (
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/utils"
 )
 
-type EnrollmentHandler struct{ svc *service.EnrollmentService }
+type EnrollmentHandler struct {
+	svc *service.EnrollmentService
+	// codes resolves invitation codes (Go only); nil disables joining by code.
+	codes *service.AdminCatalogService
+}
 
-func NewEnrollmentHandler(svc *service.EnrollmentService) *EnrollmentHandler {
-	return &EnrollmentHandler{svc: svc}
+func NewEnrollmentHandler(svc *service.EnrollmentService, codes *service.AdminCatalogService) *EnrollmentHandler {
+	return &EnrollmentHandler{svc: svc, codes: codes}
 }
 
 func enrollmentList(es []model.Enrollment) []model.EnrollmentResponse {
@@ -26,26 +29,35 @@ func enrollmentList(es []model.Enrollment) []model.EnrollmentResponse {
 	return out
 }
 
-func (h *EnrollmentHandler) Enroll(c echo.Context) error {
+// JoinByCode enrolls the student in the class an invitation code opens.
+// It is the only way into a class (PRD C-4, S-2; decision D-007): there is
+// no route that enrolls by class ID. An unknown or expired code is a 404.
+func (h *EnrollmentHandler) JoinByCode(c echo.Context) error {
 	var errs utils.Errors
-	classID := parseEnrollmentCreate(&errs, middleware.Body(c))
+	code := parseJoinCode(&errs, middleware.Body(c))
 	if err := errs.Err(); err != nil {
 		return err
 	}
-	e, err := h.svc.Enroll(c.Request().Context(), middleware.CurrentUser(c), classID)
+	if h.codes == nil {
+		return utils.NewHTTPError(http.StatusNotFound, "Not Found")
+	}
+	user := middleware.CurrentUser(c)
+	if user.Role != model.RoleStudent {
+		return utils.NewHTTPError(http.StatusForbidden, "Only students can enroll in class.")
+	}
+	class, err := h.codes.ClassForInviteCode(c.Request().Context(), code)
 	if err != nil {
-		if ve, ok := service.IsValueError(err); ok {
-			msg := strings.ToLower(ve.Msg)
-			switch {
-			case strings.Contains(msg, "not found"):
-				return utils.NewHTTPError(http.StatusNotFound, ve.Msg)
-			case strings.Contains(msg, "already enrolled"):
-				return utils.NewHTTPError(http.StatusConflict, ve.Msg)
-			}
-		}
+		return serviceError(err, http.StatusNotFound)
+	}
+	e, created, err := h.svc.Join(c.Request().Context(), user, class.ID)
+	if err != nil {
 		return serviceError(err, http.StatusBadRequest)
 	}
-	return c.JSON(http.StatusCreated, model.NewEnrollmentResponse(e))
+	status := http.StatusCreated
+	if !created {
+		status = http.StatusOK
+	}
+	return c.JSON(status, model.NewEnrollmentResponse(e))
 }
 
 func (h *EnrollmentHandler) Unenroll(c echo.Context) error {

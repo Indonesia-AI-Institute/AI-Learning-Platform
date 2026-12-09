@@ -23,12 +23,58 @@ services:
       retries: 5
       start_period: 10s
 
-  # BACKEND API
-  api:
+  # FILE STORAGE
+  # MinIO (PRD p.13, D-010): class materials and task images. The MinIO
+  # project no longer publishes its own images; this is Chainguard's build
+  # (MinIO RELEASE.2026-12-07T00-10-36Z), pinned by digest. It reads
+  # MINIO_ROOT_USER / MINIO_ROOT_PASSWORD from .env.be, which the API also
+  # uses (D-011).
+  minio:
+    image: cgr.dev/chainguard/minio@sha256:b76ffa2ab2e8ce1e2616995370c6c512c8acca40643f3c4240be6b1a67ae504c
+    container_name: ailearning-minio
+    restart: unless-stopped
+    command: ["server", "/data", "--console-address", ":9001"]
+    env_file:
+      - .env.be
+    volumes:
+      - miniodata:/data
+    networks:
+      - ai-learning-net
+    ports:
+      # The S3 API stays inside the network (the browser downloads through
+      # the API); only the console is reachable, and only from this machine.
+      - "127.0.0.1:9001:9001"
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  # MIGRATIONS
+  # One-shot: applies the Alembic migrations (src/backend, schema only)
+  # and exits. The API waits for it to finish.
+  migrate:
     build:
       context: ./src/backend
       dockerfile: Dockerfile
-    image: ghcr.io/indonesia-ai-institute/ai-learning-platform-api:latest
+    image: ghcr.io/indonesia-ai-institute/ai-learning-platform-migrate:latest
+    container_name: ailearning-migrate
+    restart: "no"
+    env_file:
+      - .env.be
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - ai-learning-net
+
+  # BACKEND API (Go, src/backend-go)
+  api:
+    build:
+      context: ./src/backend-go
+      dockerfile: Dockerfile
+    image: ghcr.io/indonesia-ai-institute/ai-learning-platform-api-go:latest
     container_name: ailearning-api
     restart: unless-stopped
     env_file:
@@ -36,16 +82,15 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+      minio:
+        condition: service_healthy
     ports:
       # Host:container — container side must match PORT in .env.be if changed
       - "8000:8000"
     networks:
       - ai-learning-net
-    volumes:
-      # Uncomment for hot reload
-      # - ./src/backend:/app/backend
-      - ./src/backend/alembic:/app/backend/alembic
-      - ./src/backend/alembic.ini:/app/backend/alembic.ini
 
   # FRONTEND
   frontend:
@@ -71,4 +116,6 @@ networks:
 
 volumes:
   pgdata:
+    driver: local
+  miniodata:
     driver: local

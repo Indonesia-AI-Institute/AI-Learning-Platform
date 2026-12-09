@@ -18,6 +18,8 @@ interface PaginationProps {
   /** Shows the "Items per page" select when provided. */
   onPageSizeChange?: (pageSize: number) => void
   pageSizeOptions?: number[]
+  /** Names what is counted ("classes"): "Showing 1–12 of 16 classes". */
+  noun?: string
   className?: string
 }
 
@@ -30,6 +32,7 @@ function Pagination({
   onPageChange,
   onPageSizeChange,
   pageSizeOptions = [5, 10, 20, 50],
+  noun,
   className,
 }: PaginationProps) {
   const totalPages = getTotalPages(total, pageSize)
@@ -47,7 +50,9 @@ function Pagination({
       )}
     >
       <p className="text-muted-foreground">
-        {total === 0 ? "No results" : `Showing ${start} to ${end} of ${total}`}
+        {noun
+          ? total === 0 ? `0 ${noun}` : `Showing ${start}–${end} of ${total} ${noun}`
+          : total === 0 ? "No results" : `Showing ${start} to ${end} of ${total}`}
       </p>
 
       <div className="flex items-center gap-3.5">

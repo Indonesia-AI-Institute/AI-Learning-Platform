@@ -1,15 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useParams, useRouter } from "next/navigation";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { taskService } from "@/services/task.service";
-import { getErrorMessage } from "@/lib/errors";
-import { classService } from "@/services/class.service";
 import { Task } from "@/types/task.types";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -19,215 +16,83 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { ArrowLeft, AlertCircle } from "lucide-react";
-import { TutorAgentSelect } from "@/components/tasks/TutorAgentSelect";
+import { TaskEditorForm, type TaskEditorValues } from "@/components/tasks/TaskEditorForm";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 
-function resolveInitialClassId(task: Task): string {
-  // The API returns class_id directly on some responses, class_info.id on others
-  return task.class_id || task.class_info?.id || "";
-}
-
-function resolveInitialDueDate(task: Task): string {
-  // due_date is an ISO datetime string; the date input only wants YYYY-MM-DD
-  return task.due_date ? task.due_date.substring(0, 10) : "";
-}
-
-// Split from the page component so its form fields can initialize their
-// state directly from the already-loaded `task` prop (lazy useState
-// initializers) instead of syncing it in via a useEffect — the effect
-// version triggers an extra render every time the query resolves.
+// The same form as the admin's task dialog (D-009), on a page: the
+// instructions are rich text with images, so a textarea would show HTML.
 function EditTaskForm({ task }: { task: Task }) {
   const { taskId } = useParams<{ taskId: string }>();
   const router = useRouter();
   const queryClient = useQueryClient();
-
-  const [title, setTitle] = useState(task.title ?? "");
-  const [description, setDescription] = useState(task.description ?? "");
-  const [classId, setClassId] = useState(resolveInitialClassId(task));
-  const [dueDate, setDueDate] = useState(resolveInitialDueDate(task));
   const [isActive, setIsActive] = useState(task.is_active ?? true);
-  // Only sent when changed: a task following the default keeps following it.
-  const [agentId, setAgentId] = useState<string | null>(task.agent_id ?? null);
-  const [formError, setFormError] = useState("");
+  const [dirty, setDirty] = useState(false);
+  const [confirming, setConfirming] = useState(false);
 
-  const { data: classes, isLoading: loadingClasses } = useQuery({
-    queryKey: ["myClasses"],
-    queryFn: () => classService.getMyClasses(),
-  });
-
-  const updateMutation = useMutation({
-    mutationFn: () => {
-      if (!title.trim()) throw new Error("Title is required");
-
-      return taskService.updateTask(taskId, {
-        title: title.trim(),
-        description: description.trim() || null,
-        class_id: classId || undefined,
-        due_date: dueDate ? new Date(dueDate + "T00:00:00").toISOString() : null,
-        is_active: isActive,
-        ...(agentId !== (task.agent_id ?? null) ? { agent_id: agentId } : {}),
-      });
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["task", taskId] });
-      queryClient.invalidateQueries({ queryKey: ["myTasks"] });
-      queryClient.invalidateQueries({ queryKey: ["tasksByClass"] });
-      router.push(`/tasks/${taskId}`);
-    },
-    onError: (err: unknown) => {
-      const fallback = err instanceof Error ? err.message : "Failed to update task. Please try again.";
-      setFormError(getErrorMessage(err, fallback));
-    },
-  });
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    setFormError("");
-
-    if (!title.trim()) {
-      setFormError("Title cannot be empty.");
-      return;
-    }
-
-    updateMutation.mutate();
+  const save = async (values: TaskEditorValues) => {
+    const { agent_id, ...rest } = values;
+    await taskService.updateTask(taskId, {
+      ...rest,
+      is_active: isActive,
+      // Only sent when changed: keeping an agent the user could not pick now is allowed.
+      ...(agent_id !== task.agent_id ? { agent_id } : {}),
+    });
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["task", taskId] }),
+      queryClient.invalidateQueries({ queryKey: ["myTasks"] }),
+      queryClient.invalidateQueries({ queryKey: ["tasksByClass"] }),
+    ]);
+    router.push(`/tasks/${taskId}`);
   };
 
   return (
     <DashboardLayout title={`Edit: ${task.title}`}>
-      <div className="max-w-2xl space-y-6">
-
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => router.back()}
-          className="text-muted-foreground -ml-2"
-        >
+      <div className="max-w-[720px] space-y-6">
+        <Button variant="ghost" size="sm" onClick={() => (dirty ? setConfirming(true) : router.back())} className="text-muted-foreground -ml-2">
           <ArrowLeft className="w-4 h-4" />
           Back
         </Button>
 
         <div>
-          <h2 className="text-2xl font-semibold">Edit Task</h2>
-          <p className="text-sm text-muted-foreground mt-1">
-            Update the task details below
-          </p>
+          <h2 className="text-2xl font-semibold">Edit task</h2>
+          <p className="text-sm text-muted-foreground mt-1">{task.class_info?.name ?? "This task's class"}</p>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-5 border rounded-lg p-6">
-
-          <div className="space-y-2">
-            <Label htmlFor="title">
-              Task Title <span className="text-destructive">*</span>
-            </Label>
-            <Input
-              id="title"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="Enter task title"
-              required
-            />
-          </div>
-
-          <div className="space-y-2">
-            <Label htmlFor="description">Description</Label>
-            <textarea
-              id="description"
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="Describe what students should do in this task..."
-              className="w-full border rounded-md p-3 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-ring min-h-[120px]"
-              rows={5}
-            />
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-
-            <div className="space-y-2">
-              <Label>Class</Label>
-              {loadingClasses ? (
-                <div className="h-10 border rounded-md flex items-center px-3">
-                  <p className="text-sm text-muted-foreground">Loading...</p>
-                </div>
-              ) : (
-                <Select
-                  value={classId}
-                  onValueChange={setClassId}
-                >
+        <div className="border rounded-lg p-6">
+          <TaskEditorForm
+            classId={task.class_id}
+            task={task}
+            onSubmit={save}
+            onCancel={() => (dirty ? setConfirming(true) : router.back())}
+            onDirtyChange={setDirty}
+            extraDirty={isActive !== (task.is_active ?? true)}
+            extra={
+              <div className="space-y-2">
+                <Label>Status</Label>
+                <Select value={isActive ? "active" : "inactive"} onValueChange={(val) => setIsActive(val === "active")}>
                   <SelectTrigger>
-                    <SelectValue placeholder="Select a class" />
+                    <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    {classes?.map((cls) => (
-                      <SelectItem key={cls.id} value={cls.id}>
-                        {cls.name}
-                      </SelectItem>
-                    ))}
+                    <SelectItem value="active">Active — visible to students</SelectItem>
+                    <SelectItem value="inactive">Inactive — hidden from students</SelectItem>
                   </SelectContent>
                 </Select>
-              )}
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="due-date">Due Date</Label>
-              <Input
-                id="due-date"
-                type="date"
-                value={dueDate}
-                onChange={(e) => setDueDate(e.target.value)}
-              />
-            </div>
-          </div>
-
-          <div className="space-y-2">
-            <Label>Status</Label>
-            <Select
-              value={isActive ? "active" : "inactive"}
-              onValueChange={(val) => setIsActive(val === "active")}
-            >
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="active">Active — visible to students</SelectItem>
-                <SelectItem value="inactive">Inactive — hidden from students</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-
-          <TutorAgentSelect value={agentId} onChange={setAgentId} />
-
-          {formError && (
-            <div className="flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2">
-              <AlertCircle className="w-4 h-4 text-destructive shrink-0 mt-0.5" />
-              <p className="text-sm text-destructive">{formError}</p>
-            </div>
-          )}
-
-          <div className="flex gap-3 pt-2">
-            <Button
-              type="submit"
-              disabled={updateMutation.isPending}
-            >
-              {updateMutation.isPending ? (
-                <span className="flex items-center gap-2">
-                  <span className="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin" />
-                  Saving...
-                </span>
-              ) : (
-                "Save changes"
-              )}
-            </Button>
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={() => router.back()}
-              disabled={updateMutation.isPending}
-            >
-              Cancel
-            </Button>
-          </div>
-
-        </form>
+              </div>
+            }
+          />
+        </div>
       </div>
+      <ConfirmDialog
+        open={confirming}
+        onOpenChange={setConfirming}
+        title="Discard changes?"
+        description="Your changes to this task will be lost."
+        confirmLabel="Discard"
+        cancelLabel="Keep editing"
+        destructive
+        onConfirm={() => router.back()}
+      />
     </DashboardLayout>
   );
 }

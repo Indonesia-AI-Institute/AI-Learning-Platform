@@ -2,7 +2,7 @@ import api from "@/lib/api";
 import type { AgentInput, TutorAgent } from "@/types/agent.types";
 
 // Tutor agents: management is admin only (/admin/agents); /agents is the
-// task form's picker, for anyone who manages courses.
+// task form's picker, for anyone who manages classes.
 export const agentService = {
   list: async (): Promise<TutorAgent[]> => {
     const response = await api.get<TutorAgent[]>("/admin/agents");

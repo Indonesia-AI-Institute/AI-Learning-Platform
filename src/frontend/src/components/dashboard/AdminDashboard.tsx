@@ -51,7 +51,7 @@ export function AdminDashboard({ fullName, userId }: { fullName: string; userId:
         <StatCard
           title="Classes"
           value={stat(summary?.classes)}
-          description={summary ? `In ${summary.courses} courses` : "Across all courses"}
+          description="Across the school"
         />
       </div>
 
@@ -96,7 +96,7 @@ export function AdminDashboard({ fullName, userId }: { fullName: string; userId:
         <div className="flex flex-wrap gap-2">
           <Button size="sm" variant="secondary" onClick={() => setCreating(true)}>Add user</Button>
           <Button size="sm" variant="secondary" onClick={() => router.push("/admin/users")}>Manage users</Button>
-          <Button size="sm" variant="secondary" onClick={() => router.push("/courses/create")}>Create course</Button>
+          <Button size="sm" variant="secondary" onClick={() => router.push("/admin/classes")}>Manage classes</Button>
           <Button size="sm" variant="secondary" onClick={() => router.push("/analytics")}>View analytics</Button>
         </div>
       </div>

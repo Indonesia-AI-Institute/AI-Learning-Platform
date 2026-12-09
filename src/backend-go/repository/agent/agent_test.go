@@ -39,7 +39,7 @@ func TestDirectTutorPromptAlwaysFirst(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := rec.msgs[0]
-	if len(got) != 3 || got[0].Role != "system" || got[0].Content != a.cfg.SystemPrompt || got[1] != in[0] {
+	if len(got) != 3 || got[0].Role != "system" || got[0].Content != a.cfg.SystemPrompt || got[1].Role != in[0].Role || got[1].Content != in[0].Content {
 		t.Fatalf("messages: %+v", got)
 	}
 	p := rec.params[0]

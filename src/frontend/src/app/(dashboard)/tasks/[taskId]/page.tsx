@@ -5,7 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useParams, useRouter } from "next/navigation";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
-import { managesCourses } from "@/lib/roles";
+import { managesClasses } from "@/lib/roles";
 import { taskService } from "@/services/task.service";
 import { chatService } from "@/services/chat.service";
 import { Button } from "@/components/ui/button";
@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ChatSession } from "@/types/chat.types";
+import { RichText } from "@/components/tasks/RichText";
 
 function SessionCard({
   session,
@@ -94,7 +95,7 @@ export default function TaskDetailPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const { user } = useCurrentUser();
-  const isTeacher = managesCourses(user);
+  const isTeacher = managesClasses(user);
 
   const [newSessionTitle, setNewSessionTitle] = useState("");
   const [showTitleInput, setShowTitleInput] = useState(false);
@@ -195,11 +196,8 @@ export default function TaskDetailPage() {
                 )}
               </div>
 
-              {task?.description && (
-                <p className="text-muted-foreground text-sm leading-relaxed">
-                  {task.description}
-                </p>
-              )}
+              {/* PRD S-10: the full instructions, images with their captions. */}
+              <RichText html={task?.description} />
             </div>
 
             {!isTeacher && (

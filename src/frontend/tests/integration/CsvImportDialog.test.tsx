@@ -451,7 +451,7 @@ describe("AdminUsersScreen header", () => {
       http.get(`${API}/admin/users/summary`, () =>
         HttpResponse.json({
           pending: 0, active: 0, rejected: 0, suspended: 0,
-          teachers: 0, students: 0, admins: 0, courses: 0, classes: 0,
+          teachers: 0, students: 0, admins: 0, classes: 0,
         })
       ),
       http.get(`${API}/admin/users`, () => HttpResponse.json([]))

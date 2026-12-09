@@ -14,7 +14,7 @@ describe("previewPrompt", () => {
   it("adds the context and only the sections that have text", () => {
     expect(previewPrompt({ persona: " You are patient. ", approach: "  ", guardrails: "Never give answers.", response_style: "" }))
       .toBe(
-        'Context\nYou are tutoring a student in the course "{course_name}" on the task "{task_title}". ' +
+        'Context\nYou are tutoring a student in the class "{class_name}" on the task "{task_title}". ' +
         "Task instructions: {task_instructions}" +
         "\n\n## Persona\nYou are patient." +
         "\n\n## Guardrails\nNever give answers.",

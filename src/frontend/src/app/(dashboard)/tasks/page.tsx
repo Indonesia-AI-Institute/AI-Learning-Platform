@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
-import { managesCourses } from "@/lib/roles";
+import { managesClasses } from "@/lib/roles";
 import { taskService } from "@/services/task.service";
 import { enrollmentService } from "@/services/enrollment.service";
 import { classService } from "@/services/class.service";
@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ClipboardList, Calendar, Search } from "lucide-react";
 import { Task } from "@/types/task.types";
+import { instructionsText } from "@/lib/richText";
 
 interface TaskWithClass extends Task {
   className?: string;
@@ -22,7 +23,7 @@ interface TaskWithClass extends Task {
 export default function TasksPage() {
   const router = useRouter();
   const { user } = useCurrentUser();
-  const isTeacher = managesCourses(user);
+  const isTeacher = managesClasses(user);
 
   const [search, setSearch] = useState("");
   const [filterClass, setFilterClass] = useState<string>("all");
@@ -81,7 +82,7 @@ export default function TasksPage() {
     return tasksWithClass.filter((t) => {
       const matchSearch =
         t.title.toLowerCase().includes(search.toLowerCase()) ||
-        (t.description ?? "").toLowerCase().includes(search.toLowerCase()) ||
+        instructionsText(t.description).toLowerCase().includes(search.toLowerCase()) ||
         (t.className ?? "").toLowerCase().includes(search.toLowerCase());
       const matchClass =
         filterClass === "all" ? true : t.classId === filterClass;
@@ -146,8 +147,8 @@ export default function TasksPage() {
               {search || filterClass !== "all" ? "No tasks match your filter" : "No tasks yet"}
             </p>
             {!isTeacher && !search && filterClass === "all" && (
-              <Button size="sm" className="mt-3" onClick={() => router.push("/courses")}>
-                Browse courses
+              <Button size="sm" className="mt-3" onClick={() => router.push("/enrollments/join")}>
+                Join with a code
               </Button>
             )}
           </div>
@@ -170,7 +171,7 @@ export default function TasksPage() {
                     )}
                     {task.description && (
                       <p className="text-xs text-muted-foreground line-clamp-1">
-                        {task.description}
+                        {instructionsText(task.description)}
                       </p>
                     )}
                   </div>

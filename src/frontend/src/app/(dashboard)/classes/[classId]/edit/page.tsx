@@ -10,7 +10,6 @@ import { Class } from "@/types/class.types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Switch } from "@/components/ui/switch";
 import { ArrowLeft, AlertCircle } from "lucide-react";
 
 // Split from the page component so its form fields can initialize their
@@ -24,7 +23,8 @@ function EditClassForm({ cls }: { cls: Class }) {
 
   const [name, setName] = useState(cls.name ?? "");
   const [description, setDescription] = useState(cls.description ?? "");
-  const [isActive, setIsActive] = useState(cls.is_active ?? true);
+  const [startDate, setStartDate] = useState(cls.start_date);
+  const [endDate, setEndDate] = useState(cls.end_date);
   const [nameError, setNameError] = useState("");
   const [formError, setFormError] = useState("");
 
@@ -33,12 +33,12 @@ function EditClassForm({ cls }: { cls: Class }) {
       classService.updateClass(classId, {
         name: name.trim(),
         description: description.trim() || null,
-        is_active: isActive,
+        start_date: startDate,
+        end_date: endDate,
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["class", classId] });
       queryClient.invalidateQueries({ queryKey: ["myClasses"] });
-      queryClient.invalidateQueries({ queryKey: ["classesByCourse"] });
       router.push(`/classes/${classId}`);
     },
     onError: (err: unknown) => {
@@ -51,8 +51,17 @@ function EditClassForm({ cls }: { cls: Class }) {
     setFormError("");
     setNameError("");
 
-    if (!name.trim()) {
-      setNameError("Class name is required and cannot be empty.");
+    const trimmed = name.trim();
+    if (trimmed.length < 3 || trimmed.length > 80) {
+      setNameError("Name must be 3 to 80 characters.");
+      return;
+    }
+    if (description.trim().length > 300) {
+      setFormError("Description must be 300 characters or fewer.");
+      return;
+    }
+    if (!startDate || !endDate || endDate < startDate) {
+      setFormError("End date must be on or after the start date.");
       return;
     }
 
@@ -76,7 +85,7 @@ function EditClassForm({ cls }: { cls: Class }) {
         <div>
           <h2 className="text-2xl font-semibold">Edit Class</h2>
           <p className="text-sm text-muted-foreground mt-1">
-            Update class details and visibility
+            Update class details and dates
           </p>
         </div>
 
@@ -94,6 +103,7 @@ function EditClassForm({ cls }: { cls: Class }) {
                 if (e.target.value.trim()) setNameError("");
               }}
               placeholder="Enter class name"
+              maxLength={80}
               className={nameError ? "border-destructive focus-visible:ring-destructive" : ""}
             />
             {nameError && (
@@ -111,24 +121,21 @@ function EditClassForm({ cls }: { cls: Class }) {
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder="Class description (optional)"
+              maxLength={300}
               className="w-full border rounded-md p-3 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-ring min-h-[100px]"
               rows={4}
             />
           </div>
 
-          <div className="flex items-center justify-between border rounded-lg p-4">
-            <div className="space-y-0.5">
-              <p className="text-sm font-medium">Class Status</p>
-              <p className="text-xs text-muted-foreground">
-                {isActive
-                  ? "Active — students can enroll and access tasks"
-                  : "Inactive — hidden from students, enrollment disabled"}
-              </p>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-2">
+              <Label htmlFor="start_date">Start date</Label>
+              <Input id="start_date" type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
             </div>
-            <Switch
-              checked={isActive}
-              onCheckedChange={setIsActive}
-            />
+            <div className="space-y-2">
+              <Label htmlFor="end_date">End date</Label>
+              <Input id="end_date" type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} />
+            </div>
           </div>
 
           {formError && (

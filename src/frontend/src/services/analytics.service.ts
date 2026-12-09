@@ -33,11 +33,6 @@ export const analyticsService = {
     return response.data.students;
   },
 
-  getCourseClassifications: async (courseId: string): Promise<PromptClassificationRow[]> => {
-    const response = await api.get<{ students: PromptClassificationRow[] }>(`/analytics/course/${courseId}/classifications`);
-    return response.data.students;
-  },
-
   getTaskClassifications: async (taskId: string): Promise<PromptClassificationRow[]> => {
     const response = await api.get<{ students: PromptClassificationRow[] }>(`/analytics/task/${taskId}/classifications`);
     return response.data.students;

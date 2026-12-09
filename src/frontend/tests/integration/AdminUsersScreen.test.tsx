@@ -35,7 +35,7 @@ const TEST_ADMIN = {
 
 const SUMMARY = {
   pending: 0, active: 0, rejected: 0, suspended: 0,
-  teachers: 0, students: 0, admins: 0, courses: 0, classes: 0,
+  teachers: 0, students: 0, admins: 0, classes: 0,
 };
 
 // One row of GET /admin/users: a user plus the admin-only columns.

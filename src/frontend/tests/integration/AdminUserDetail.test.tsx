@@ -35,7 +35,7 @@ const TEST_ADMIN = {
 
 const SUMMARY = {
   pending: 0, active: 0, rejected: 0, suspended: 0,
-  teachers: 0, students: 0, admins: 0, courses: 0, classes: 0,
+  teachers: 0, students: 0, admins: 0, classes: 0,
 };
 
 // GET /admin/users/:user_id — every User field inlined, plus the detail
@@ -158,7 +158,7 @@ describe("AdminUserDetailScreen role change", () => {
   }
 
   it("surfaces the server's 409 message verbatim, because it names the remedy", async () => {
-    const message = "This user still owns 3 courses. Reassign or delete them before changing the role.";
+    const message = "This user still owns 3 classes. Reassign or delete them before changing the role.";
     renderDetail(makeDetail({ role: "teacher" }), [
       http.patch(`${API}/admin/users/user-7/role`, () =>
         HttpResponse.json({ detail: message }, { status: 409 })

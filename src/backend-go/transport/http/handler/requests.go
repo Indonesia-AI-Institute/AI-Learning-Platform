@@ -1,6 +1,11 @@
 package handler
 
 import (
+	"fmt"
+	"strings"
+	"time"
+	"unicode/utf8"
+
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/model"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/repository/llm"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/service"
@@ -172,26 +177,7 @@ func boolOr(v *bool, def bool) bool {
 	return *v
 }
 
-func parseCourseCreate(errs *utils.Errors, raw any) service.CourseInput {
-	obj, ok := errs.BodyObject(raw)
-	if !ok {
-		return service.CourseInput{}
-	}
-	title, _ := errs.Str(obj, body, "title", utils.StrRule{Field: required, MaxLen: 255,
-		After: notEmpty("Course title is required and cannot be empty.")})
-	desc, _ := errs.Str(obj, body, "description", utils.StrRule{Field: optionalNil, MaxLen: 5000})
-	active, _ := errs.Bool(obj, body, "is_active", optional)
-	teacherID, _ := errs.UUID(obj, body, "teacher_id", optionalNil)
-	if errs.Len() > 0 {
-		return service.CourseInput{}
-	}
-	return service.CourseInput{Title: *title, Description: desc, IsActive: boolOr(active, true), TeacherID: teacherID}
-}
-
-// updateFields collects the fields an update body sets. A null is stored
-// where the column allows it, as the Python backend does (a null
-// is_active makes a class inactive); otherwise it is ignored, where the
-// Python backend failed with a 500.
+// updateFields collects the fields an update body sets.
 type updateFields map[string]any
 
 func (u updateFields) str(name string, v *string, set, nullable bool) {
@@ -215,59 +201,8 @@ func (u updateFields) boolean(name string, v *bool, set, nullable bool) {
 	}
 }
 
-func parseCourseUpdate(errs *utils.Errors, raw any) map[string]any {
-	obj, ok := errs.BodyObject(raw)
-	if !ok {
-		return nil
-	}
-	f := updateFields{}
-	title, set := errs.Str(obj, body, "title", utils.StrRule{Field: optionalNil, MaxLen: 255,
-		After: notEmpty("Course title cannot be empty.")})
-	f.str("title", title, set, false)
-	desc, set := errs.Str(obj, body, "description", utils.StrRule{Field: optionalNil, MaxLen: 5000})
-	f.str("description", desc, set, true)
-	// courses.is_active allows NULL, but the Python backend cannot read a
-	// course back once it is NULL (its response model needs a bool), so
-	// a null here is ignored rather than stored.
-	active, set := errs.Bool(obj, body, "is_active", optionalNil)
-	f.boolean("is_active", active, set, false)
-	return f
-}
-
-func parseClassCreate(errs *utils.Errors, raw any) service.ClassInput {
-	obj, ok := errs.BodyObject(raw)
-	if !ok {
-		return service.ClassInput{}
-	}
-	name, _ := errs.Str(obj, body, "name", utils.StrRule{Field: required, MaxLen: 255,
-		After: notEmpty("Class name is required and cannot be empty.")})
-	desc, _ := errs.Str(obj, body, "description", utils.StrRule{Field: optionalNil, MaxLen: 5000})
-	courseID, _ := errs.Str(obj, body, "course_id", utils.StrRule{Field: required})
-	active, _ := errs.Bool(obj, body, "is_active", optional)
-	if errs.Len() > 0 {
-		return service.ClassInput{}
-	}
-	return service.ClassInput{Name: *name, Description: desc, CourseID: *courseID, IsActive: boolOr(active, true)}
-}
-
-func parseClassUpdate(errs *utils.Errors, raw any) map[string]any {
-	obj, ok := errs.BodyObject(raw)
-	if !ok {
-		return nil
-	}
-	f := updateFields{}
-	name, set := errs.Str(obj, body, "name", utils.StrRule{Field: optionalNil, MaxLen: 255,
-		After: notEmpty("Class name cannot be empty.")})
-	f.str("name", name, set, false)
-	desc, set := errs.Str(obj, body, "description", utils.StrRule{Field: optionalNil, MaxLen: 5000})
-	f.str("description", desc, set, true)
-	active, set := errs.Bool(obj, body, "is_active", optionalNil)
-	f.boolean("is_active", active, set, true)
-	return f
-}
-
-// strippedOrNil is the task schemas' description validator: surrounding
-// whitespace removed, and an empty result stored as null.
+// strippedOrNil is the description validator: surrounding whitespace
+// removed, and an empty result stored as null.
 func strippedOrNil(v *string) *string {
 	if v == nil || *v == "" {
 		return nil
@@ -275,34 +210,88 @@ func strippedOrNil(v *string) *string {
 	return v
 }
 
+// trimmedLen trims a value and checks its length in characters, with the
+// PRD's message (e.g. "Name must be 3 to 80 characters.").
+func trimmedLen(label string, minLen, maxLen int) func(string) (string, error) {
+	return func(v string) (string, error) {
+		v = strings.TrimFunc(v, isPySpace)
+		if n := utf8.RuneCountInString(v); n < minLen || n > maxLen {
+			return "", fmt.Errorf("%s must be %d to %d characters.", label, minLen, maxLen)
+		}
+		return v, nil
+	}
+}
+
+// dateField reads a "YYYY-MM-DD" date.
+func dateField(errs *utils.Errors, obj map[string]any, name string, f utils.Field) *time.Time {
+	v, set := errs.Str(obj, body, name, utils.StrRule{Field: f})
+	if !set || v == nil {
+		return nil
+	}
+	d, err := time.Parse(time.DateOnly, strings.TrimSpace(*v))
+	if err != nil {
+		errs.Add("date_parsing", []any{"body", name}, "Input should be a valid date in YYYY-MM-DD format", *v, nil)
+		return nil
+	}
+	return &d
+}
+
+// parseClass is a class's fields (PRD p.6): name 3–80, description up to
+// 300, start and end dates (end on or after start), and the owner, which
+// the admin screens must name.
+func parseClass(errs *utils.Errors, raw any, ownerRequired bool) service.ClassInput {
+	obj, ok := errs.BodyObject(raw)
+	if !ok {
+		return service.ClassInput{}
+	}
+	name, _ := errs.Str(obj, body, "name", utils.StrRule{Field: required, After: trimmedLen("Name", 3, 80)})
+	desc, _ := errs.Str(obj, body, "description", utils.StrRule{Field: optionalNil, MaxLen: 300, After: pyStripped})
+	start := dateField(errs, obj, "start_date", required)
+	end := dateField(errs, obj, "end_date", required)
+	ownerField := optionalNil
+	if ownerRequired {
+		ownerField = required
+	}
+	owner, _ := errs.UUID(obj, body, "owner_id", ownerField)
+	if start != nil && end != nil && end.Before(*start) {
+		errs.Add("value_error", []any{"body", "end_date"}, "Value error, End date must be on or after the start date.",
+			model.FormatDate(*end), map[string]any{"error": map[string]any{}})
+	}
+	if errs.Len() > 0 {
+		return service.ClassInput{}
+	}
+	return service.ClassInput{Name: *name, Description: strippedOrNil(desc), StartDate: *start, EndDate: *end, OwnerID: owner}
+}
+
+// parseTaskCreate is a new task (PRD p.6–7): title 3–120, instructions
+// (rich-text HTML, required: the service cleans it and refuses it empty),
+// optional due date, and a tutor agent, which is required.
 func parseTaskCreate(errs *utils.Errors, raw any) service.TaskInput {
 	obj, ok := errs.BodyObject(raw)
 	if !ok {
 		return service.TaskInput{}
 	}
-	title, _ := errs.Str(obj, body, "title", utils.StrRule{Field: required, MaxLen: 255,
-		After: notEmpty("Task title is required and cannot be empty.")})
-	desc, _ := errs.Str(obj, body, "description", utils.StrRule{Field: optionalNil, MaxLen: 5000, After: pyStripped})
+	title, _ := errs.Str(obj, body, "title", utils.StrRule{Field: required, After: trimmedLen("Title", 3, 120)})
+	desc, _ := errs.Str(obj, body, "description", utils.StrRule{Field: optionalNil, MaxLen: service.MaxInstructionsLen, After: pyStripped})
 	due, _ := errs.DateTime(obj, body, "due_date", optionalNil)
-	active, _ := errs.Bool(obj, body, "is_active", optional)
-	agentID, _ := errs.UUID(obj, body, "agent_id", optionalNil)
+	agentID, _ := errs.UUID(obj, body, "agent_id", required)
 	if errs.Len() > 0 {
 		return service.TaskInput{}
 	}
-	return service.TaskInput{Title: *title, Description: strippedOrNil(desc), DueDate: due, IsActive: boolOr(active, true),
-		AgentID: agentID}
+	return service.TaskInput{Title: *title, Description: strippedOrNil(desc), DueDate: due, AgentID: *agentID}
 }
 
-func parseTaskUpdate(errs *utils.Errors, raw any) (map[string]any, *string, bool) {
+// parseTaskUpdate is the fields an update sets. The agent cannot be
+// cleared: a task always has one.
+func parseTaskUpdate(errs *utils.Errors, raw any) map[string]any {
 	obj, ok := errs.BodyObject(raw)
 	if !ok {
-		return nil, nil, false
+		return nil
 	}
 	f := updateFields{}
-	title, set := errs.Str(obj, body, "title", utils.StrRule{Field: optionalNil, MaxLen: 255,
-		After: notEmpty("Task title cannot be empty.")})
+	title, set := errs.Str(obj, body, "title", utils.StrRule{Field: optional, After: trimmedLen("Title", 3, 120)})
 	f.str("title", title, set, false)
-	desc, set := errs.Str(obj, body, "description", utils.StrRule{Field: optionalNil, MaxLen: 5000, After: pyStripped})
+	desc, set := errs.Str(obj, body, "description", utils.StrRule{Field: optionalNil, MaxLen: service.MaxInstructionsLen, After: pyStripped})
 	f.str("description", strippedOrNil(desc), set, true)
 	due, set := errs.DateTime(obj, body, "due_date", optionalNil)
 	if set {
@@ -312,33 +301,12 @@ func parseTaskUpdate(errs *utils.Errors, raw any) (map[string]any, *string, bool
 			f["due_date"] = *due
 		}
 	}
-	active, set := errs.Bool(obj, body, "is_active", optionalNil)
+	active, set := errs.Bool(obj, body, "is_active", optional)
 	f.boolean("is_active", active, set, false)
-	classID, classSet := errs.Str(obj, body, "class_id", utils.StrRule{Field: optionalNil})
-	if classSet && classID == nil {
-		f["class_id"] = nil
+	if agentID, set := errs.UUID(obj, body, "agent_id", optional); set && agentID != nil {
+		f["agent_id"] = *agentID
 	}
-	// agent_id null puts the task back on the default agent.
-	if agentID, set := errs.UUID(obj, body, "agent_id", optionalNil); set {
-		if agentID == nil {
-			f["agent_id"] = nil
-		} else {
-			f["agent_id"] = *agentID
-		}
-	}
-	return f, classID, classSet
-}
-
-func parseEnrollmentCreate(errs *utils.Errors, raw any) [16]byte {
-	obj, ok := errs.BodyObject(raw)
-	if !ok {
-		return [16]byte{}
-	}
-	id, _ := errs.UUID(obj, body, "class_id", required)
-	if id == nil {
-		return [16]byte{}
-	}
-	return *id
+	return f
 }
 
 // chatRequest is ChatRequest: the conversation and an optional extra
@@ -409,4 +377,30 @@ func parseAgentInput(errs *utils.Errors, raw any) service.AgentInput {
 	}
 	return service.AgentInput{Name: *name, Description: strippedOrNil(desc), Persona: *persona,
 		Approach: approach, Guardrails: guardrails, ResponseStyle: style}
+}
+
+// parseInviteRenew reads an optional {"renew": true}; no body at all is
+// the same as false.
+func parseInviteRenew(errs *utils.Errors, raw any) bool {
+	if raw == nil || raw == utils.Missing {
+		return false
+	}
+	obj, ok := errs.BodyObject(raw)
+	if !ok {
+		return false
+	}
+	renew, _ := errs.Bool(obj, body, "renew", optional)
+	return boolOr(renew, false)
+}
+
+func parseJoinCode(errs *utils.Errors, raw any) string {
+	obj, ok := errs.BodyObject(raw)
+	if !ok {
+		return ""
+	}
+	code, _ := errs.Str(obj, body, "code", utils.StrRule{Field: required, MaxLen: 32, After: notEmpty("Enter the invitation code.")})
+	if errs.Len() > 0 {
+		return ""
+	}
+	return *code
 }

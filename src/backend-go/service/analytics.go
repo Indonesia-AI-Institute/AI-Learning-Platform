@@ -17,7 +17,7 @@ import (
 // AnalyticsService covers the Python SessionAnalyticsService and
 // PromptClassificationService. The aggregate queries are written to match
 // the SQL SQLAlchemy generated for them, so groups come back in the same
-// order. Every teacher-facing query is scoped to the teacher's own courses.
+// order. Every teacher-facing query is scoped to the teacher's own classes.
 type AnalyticsService struct{ db *gorm.DB }
 
 func NewAnalyticsService(db *gorm.DB) *AnalyticsService { return &AnalyticsService{db: db} }
@@ -163,14 +163,14 @@ func (s *AnalyticsService) students(ctx context.Context, query string, args ...a
 	return out, nil
 }
 
-// ownedBy limits a query joined to courses to one teacher's courses; a nil
+// ownedBy limits a query joined to classes to one teacher's classes; a nil
 // teacher (an admin's scope) leaves it unlimited. It returns the SQL to
 // append to the WHERE clause and its arguments.
 func ownedBy(teacherID *uuid.UUID) (string, []any) {
 	if teacherID == nil {
 		return "", nil
 	}
-	return " AND courses.teacher_id = ?", []any{*teacherID}
+	return " AND classes.owner_id = ?", []any{*teacherID}
 }
 
 func (s *AnalyticsService) ForClass(ctx context.Context, classID uuid.UUID, teacherID *uuid.UUID) ([]model.StudentAnalytics, error) {
@@ -178,8 +178,7 @@ func (s *AnalyticsService) ForClass(ctx context.Context, classID uuid.UUID, teac
 	return s.students(ctx, studentAggregate+`
 		JOIN chat_sessions ON session_analytics.chat_session_id = chat_sessions.id
 		JOIN tasks ON session_analytics.task_id = tasks.id
-		JOIN courses ON tasks.course_id = courses.id
-		JOIN classes ON courses.id = classes.course_id
+		JOIN classes ON tasks.class_id = classes.id
 		WHERE classes.id = ?`+scope+`
 		GROUP BY session_analytics.user_id`, append([]any{classID}, args...)...)
 }
@@ -188,7 +187,7 @@ func (s *AnalyticsService) ForTask(ctx context.Context, taskID uuid.UUID, teache
 	scope, args := ownedBy(teacherID)
 	return s.students(ctx, studentAggregate+`
 		JOIN tasks ON session_analytics.task_id = tasks.id
-		JOIN courses ON tasks.course_id = courses.id
+		JOIN classes ON tasks.class_id = classes.id
 		WHERE session_analytics.task_id = ?`+scope+`
 		GROUP BY session_analytics.user_id`, append([]any{taskID}, args...)...)
 }
@@ -279,7 +278,7 @@ func (s *AnalyticsService) classifications(ctx context.Context, query string, ar
 
 const teacherScope = `
 	JOIN tasks ON prompt_classifications.task_id = tasks.id
-	JOIN courses ON tasks.course_id = courses.id `
+	JOIN classes ON tasks.class_id = classes.id `
 
 func (s *AnalyticsService) ClassificationsByTask(ctx context.Context, taskID uuid.UUID, teacherID *uuid.UUID) ([]model.ClassificationStats, error) {
 	scope, args := ownedBy(teacherID)
@@ -290,14 +289,7 @@ func (s *AnalyticsService) ClassificationsByTask(ctx context.Context, taskID uui
 func (s *AnalyticsService) ClassificationsByClass(ctx context.Context, classID uuid.UUID, teacherID *uuid.UUID) ([]model.ClassificationStats, error) {
 	scope, args := ownedBy(teacherID)
 	return s.classifications(ctx, classificationAggregate+teacherScope+
-		`JOIN classes ON courses.id = classes.course_id
-		WHERE classes.id = ?`+scope+classificationGroup, append([]any{classID}, args...)...)
-}
-
-func (s *AnalyticsService) ClassificationsByCourse(ctx context.Context, courseID uuid.UUID, teacherID *uuid.UUID) ([]model.ClassificationStats, error) {
-	scope, args := ownedBy(teacherID)
-	return s.classifications(ctx, classificationAggregate+teacherScope+
-		`WHERE tasks.course_id = ?`+scope+classificationGroup, append([]any{courseID}, args...)...)
+		`WHERE classes.id = ?`+scope+classificationGroup, append([]any{classID}, args...)...)
 }
 
 func (s *AnalyticsService) ClassificationsByStudent(ctx context.Context, studentID uuid.UUID, teacherID *uuid.UUID) ([]model.ClassificationStats, error) {

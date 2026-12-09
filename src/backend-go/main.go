@@ -24,6 +24,7 @@ import (
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/repository"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/repository/agent"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/repository/llm"
+	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/repository/storage"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/service"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/transport/http/handler"
 	mw "github.com/indonesia-ai-institute/ai-learning-platform/backend-go/transport/http/middleware"
@@ -73,13 +74,16 @@ func run() error {
 			Msg("database schema revision differs from the one this backend was written for")
 	}
 
-	e, err := newServer(cfg, db)
+	// Background work stops with the server.
+	bg, stopBackground := context.WithCancel(context.Background())
+	defer stopBackground()
+	e, err := newServer(bg, cfg, db)
 	if err != nil {
 		return err
 	}
 
 	log.Info().Str("environment", cfg.Environment).Str("llm_provider", cfg.LLMProvider).
-		Str("model", cfg.LLMModel).Msg("Starting AI Learning Platform Backend (Go)")
+		Str("model", cfg.LLMModel).Bool("multimodal", cfg.LLMMultimodal).Msg("Starting AI Learning Platform Backend (Go)")
 	errc := make(chan error, 1)
 	go func() {
 		errc <- e.Start(net.JoinHostPort(cfg.Host, cfg.Port))
@@ -124,20 +128,45 @@ func announceSetup(setup *service.SetupService) {
 			"(it changes on every restart; set SETUP_CODE to fix it)")
 }
 
-// newServer wires repositories, services and handlers into an Echo app.
-func newServer(cfg *utils.Config, db *gorm.DB) (*echo.Echo, error) {
+// openStorage connects to the file bucket (MinIO, D-010), giving it a
+// minute: in Compose the API waits for MinIO's healthcheck, but a slow
+// start should fail loudly rather than hang.
+func openStorage(ctx context.Context, cfg *utils.Config) (storage.Store, error) {
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	store, err := storage.NewMinIO(ctx, storage.Config{
+		Endpoint: cfg.S3Endpoint, AccessKey: cfg.S3AccessKey, SecretKey: cfg.S3SecretKey,
+		Bucket: cfg.S3Bucket, Region: cfg.S3Region, UseSSL: cfg.S3UseSSL,
+	})
+	if err != nil {
+		return nil, err
+	}
+	log.Info().Str("endpoint", cfg.S3Endpoint).Str("bucket", cfg.S3Bucket).Msg("file storage ready")
+	return store, nil
+}
+
+// newServer wires repositories, services and handlers into an Echo app, and
+// starts the background workers, which run until bg ends.
+func newServer(bg context.Context, cfg *utils.Config, db *gorm.DB) (*echo.Echo, error) {
 	// [MIGRATE]
 
 	userRepo := repository.NewUserRepository(db)
 	blacklistRepo := repository.NewTokenBlacklistRepository(db)
-	courseRepo := repository.NewCourseRepository(db)
 	classRepo := repository.NewClassRepository(db)
 	enrollmentRepo := repository.NewEnrollmentRepository(db)
 	taskRepo := repository.NewTaskRepository(db)
 	sessionRepo := repository.NewSessionRepository(db)
 	chatHistoryRepo := repository.NewChatHistoryRepository(db)
 	tutorAgentRepo := repository.NewTutorAgentRepository(db)
+	catalogRepo := repository.NewAdminCatalogRepository(db)
+	materialRepo := repository.NewMaterialRepository(db)
+	taskImageRepo := repository.NewTaskImageRepository(db)
 	// [REPOS-INIT]
+
+	store, err := openStorage(bg, cfg)
+	if err != nil {
+		return nil, err
+	}
 
 	llmService := llm.NewService(cfg)
 	agents, err := agent.NewRegistry(llmService)
@@ -146,39 +175,46 @@ func newServer(cfg *utils.Config, db *gorm.DB) (*echo.Echo, error) {
 	}
 	jwt := utils.NewJWT(cfg.SecretKey, utils.AccessTokenTTL)
 	authService := service.NewAuthService(userRepo, blacklistRepo, jwt)
-	courseService := service.NewCourseService(courseRepo, classRepo, enrollmentRepo, userRepo)
-	classService := service.NewClassService(classRepo, courseRepo)
+	classService := service.NewClassService(classRepo, userRepo, enrollmentRepo)
 	enrollmentService := service.NewEnrollmentService(enrollmentRepo, classRepo)
 	tutorAgentService := service.NewTutorAgentService(tutorAgentRepo)
-	taskService := service.NewTaskService(taskRepo, courseRepo, classRepo, enrollmentRepo, tutorAgentService)
+	taskService := service.NewTaskService(taskRepo, classRepo, enrollmentRepo, tutorAgentService)
 	analyticsService := service.NewAnalyticsService(db)
-	sessionService := service.NewSessionService(sessionRepo, taskRepo, courseRepo, classRepo, enrollmentRepo, analyticsService)
+	sessionService := service.NewSessionService(sessionRepo, taskRepo, classRepo, enrollmentRepo, analyticsService)
 	conversationService := service.NewConversationService(sessionService, chatHistoryRepo, agents,
 		agent.NewClassifier(llmService), analyticsService, tutorAgentService)
 	setupService, err := service.NewSetupService(userRepo, cfg.SetupCode)
 	if err != nil {
 		return nil, err
 	}
-	userAdminService := service.NewUserAdminService(userRepo, courseRepo, classRepo, analyticsService)
+	userAdminService := service.NewUserAdminService(userRepo, classRepo, analyticsService)
+	catalogService := service.NewAdminCatalogService(catalogRepo, classService, taskService)
+	materialService := service.NewMaterialService(materialRepo, classRepo, store)
+	classService.AddFiles(materialService)
+	taskImageService := service.NewTaskImageService(taskImageRepo, classRepo, enrollmentRepo, store)
+	classService.AddFiles(taskImageService)
+	taskService.SetInstructions(taskImageService)
+	conversationService.SetTaskImages(taskImageService, cfg.LLMMultimodal)
+	go taskImageService.RunSweep(bg, time.Hour)
 	// [SERVICES-INIT]
 
-	healthHandler := handler.NewHealthHandler()
+	healthHandler := handler.NewHealthHandler(store.Ready)
 	authHandler := handler.NewAuthHandler(authService, cfg)
-	courseHandler := handler.NewCourseHandler(courseService)
 	classHandler := handler.NewClassHandler(classService)
-	enrollmentHandler := handler.NewEnrollmentHandler(enrollmentService)
+	enrollmentHandler := handler.NewEnrollmentHandler(enrollmentService, catalogService)
 	taskHandler := handler.NewTaskHandler(taskService)
 	chatHandler := handler.NewChatHandler(sessionService, conversationService)
 	analyticsHandler := handler.NewAnalyticsHandler(analyticsService, sessionService)
 	setupHandler := handler.NewSetupHandler(setupService)
 	adminHandler := handler.NewAdminHandler(userAdminService)
 	agentHandler := handler.NewAgentHandler(tutorAgentService)
+	catalogHandler := handler.NewCatalogHandler(catalogService, materialService)
+	taskImageHandler := handler.NewTaskImageHandler(taskImageService)
 	// [HANDLERS-INIT]
 
 	router := routes.Router{
 		Health:     healthHandler,
 		Auth:       authHandler,
-		Course:     courseHandler,
 		Class:      classHandler,
 		Enrollment: enrollmentHandler,
 		Task:       taskHandler,
@@ -187,6 +223,8 @@ func newServer(cfg *utils.Config, db *gorm.DB) (*echo.Echo, error) {
 		Setup:      setupHandler,
 		Admin:      adminHandler,
 		Agent:      agentHandler,
+		Catalog:    catalogHandler,
+		TaskImage:  taskImageHandler,
 	}
 	// [ROUTER-HANDLERS-INIT]
 

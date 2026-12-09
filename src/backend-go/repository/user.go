@@ -101,14 +101,14 @@ var (
 type RoleDataKind string
 
 const (
-	// RoleDataCourses: courses.teacher_id references the user.
-	RoleDataCourses RoleDataKind = "courses"
+	// RoleDataClasses: classes.owner_id references the user.
+	RoleDataClasses RoleDataKind = "classes"
 	// RoleDataEnrollments: enrollments.student_id references the user.
 	RoleDataEnrollments RoleDataKind = "enrollments"
 )
 
 // RoleDataError is ChangeRole refusing to leave N rows of Kind pointing
-// at a user whose new role cannot hold them — courses owned by a student,
+// at a user whose new role cannot hold them — classes owned by a student,
 // say, which no teacher view would ever show again. Nothing is deleted by
 // a role change; the damage is a reference that no longer means anything,
 // so the remedy (reassign or remove those rows) is the admin's to take,
@@ -120,6 +120,14 @@ type RoleDataError struct {
 
 func (e *RoleDataError) Error() string {
 	return strconv.FormatInt(e.N, 10) + " " + string(e.Kind) + " still reference this user"
+}
+
+// OwnsClassesError is ChangeStatus refusing to deactivate a teacher who
+// still owns N classes (PRD R-3).
+type OwnsClassesError struct{ N int64 }
+
+func (e *OwnsClassesError) Error() string {
+	return strconv.FormatInt(e.N, 10) + " classes are still owned by this teacher"
 }
 
 // StatusConflictError is ChangeStatus refusing a transition from the
@@ -255,6 +263,17 @@ func (r *userRepository) ChangeStatus(ctx context.Context, id uuid.UUID, from []
 				return ErrLastAdmin
 			}
 		}
+		// PRD R-3: a teacher who owns classes is deactivated only after the
+		// admin reassigns those classes.
+		if u.Role == model.RoleTeacher && to == model.StatusSuspended {
+			var owned int64
+			if err := tx.Model(&model.Class{}).Where("owner_id = ?", id).Count(&owned).Error; err != nil {
+				return err
+			}
+			if owned > 0 {
+				return &OwnsClassesError{N: owned}
+			}
+		}
 		// The audit fields are written in the same statement as the
 		// status, so they can never describe a different transition.
 		now := utils.Now()
@@ -283,8 +302,8 @@ type rolePlan struct {
 	// lastAdmin: the user is leaving an active admin seat, so another
 	// active admin must remain.
 	lastAdmin bool
-	// courses: the new role cannot own a course, so none may be owned.
-	courses bool
+	// classes: the new role cannot own a class, so none may be owned.
+	classes bool
 	// enrollments: the new role cannot be enrolled, so there may be no
 	// enrollments.
 	enrollments bool
@@ -293,11 +312,11 @@ type rolePlan struct {
 // planRoleChange decides which guards a role change needs.
 //
 // Only a student is ever enrolled, so leaving STUDENT must leave no
-// enrollment behind; only a teacher or an admin owns courses
-// (User.ManagesCourses, and TeacherScope gives an admin every teacher's
-// data), so becoming STUDENT must leave no course behind. That is why
-// teacher → admin needs no count: an admin manages all courses, so the
-// courses they own stay reachable and manageable. The last-admin guard
+// enrollment behind; only a teacher or an admin owns classes
+// (User.ManagesClasses, and TeacherScope gives an admin every teacher's
+// data), so becoming STUDENT must leave no class behind. That is why
+// teacher → admin needs no count: an admin manages all classes, so the
+// classes they own stay reachable and manageable. The last-admin guard
 // mirrors ChangeStatus exactly, including counting only ACTIVE admins:
 // a pending or suspended admin holds no seat.
 func planRoleChange(cur model.UserRole, status model.UserStatus, to model.UserRole) rolePlan {
@@ -306,7 +325,7 @@ func planRoleChange(cur model.UserRole, status model.UserStatus, to model.UserRo
 	}
 	return rolePlan{
 		lastAdmin:   cur == model.RoleAdmin && status == model.StatusActive,
-		courses:     to == model.RoleStudent,
+		classes:     to == model.RoleStudent,
 		enrollments: cur == model.RoleStudent,
 	}
 }
@@ -357,18 +376,18 @@ func (r *userRepository) ChangeRole(ctx context.Context, id uuid.UUID, to model.
 		}
 		// The two cross-table counts are inside this transaction so they
 		// cannot be invalidated between the check and the write by
-		// anything that takes the same lock. A course or enrollment
+		// anything that takes the same lock. A class or enrollment
 		// created in the same instant by its own route (which takes no
 		// such lock) is still possible; the window is one statement
 		// wide, and closing it fully would need a database constraint,
 		// which belongs to Alembic in src/backend.
-		if plan.courses {
+		if plan.classes {
 			var n int64
-			if err := tx.Model(&model.Course{}).Where("teacher_id = ?", id).Count(&n).Error; err != nil {
+			if err := tx.Model(&model.Class{}).Where("owner_id = ?", id).Count(&n).Error; err != nil {
 				return err
 			}
 			if n > 0 {
-				return &RoleDataError{Kind: RoleDataCourses, N: n}
+				return &RoleDataError{Kind: RoleDataClasses, N: n}
 			}
 		}
 		if plan.enrollments {
@@ -423,17 +442,15 @@ func (r *userRepository) AdminRows(ctx context.Context, ids []uuid.UUID) (map[uu
 		set(a.UserID, func(d *AdminRowData) { d.LastActive = last })
 	}
 
-	// The classes a teacher teaches: classes belong to a course, a course
-	// to its teacher.
+	// The classes a teacher owns.
 	var taught []struct {
 		UserID uuid.UUID
 		N      int
 	}
-	if err := db.Model(&model.Course{}).
-		Select("courses.teacher_id AS user_id, count(classes.id) AS n").
-		Joins("JOIN classes ON classes.course_id = courses.id").
-		Where("courses.teacher_id IN ?", ids).
-		Group("courses.teacher_id").Scan(&taught).Error; err != nil {
+	if err := db.Model(&model.Class{}).
+		Select("owner_id AS user_id, count(id) AS n").
+		Where("owner_id IN ?", ids).
+		Group("owner_id").Scan(&taught).Error; err != nil {
 		return nil, err
 	}
 	for _, t := range taught {

@@ -1,14 +1,9 @@
 import api from "@/lib/api";
-import { Enrollment, EnrollRequest } from "@/types/enrollment.types";
+import { Enrollment } from "@/types/enrollment.types";
 
 export const enrollmentService = {
   getMyEnrollments: async (): Promise<Enrollment[]> => {
     const response = await api.get<Enrollment[]>("/enrollments/me");
-    return response.data;
-  },
-
-  enroll: async (data: EnrollRequest): Promise<Enrollment> => {
-    const response = await api.post<Enrollment>("/enrollments/", data);
     return response.data;
   },
 

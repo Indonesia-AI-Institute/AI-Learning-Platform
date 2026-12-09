@@ -1,12 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useRouter } from "next/navigation";
 
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { classService } from "@/services/class.service";
-import { courseService } from "@/services/course.service";
 import { getErrorMessage } from "@/lib/errors";
 
 import { Button } from "@/components/ui/button";
@@ -17,36 +16,26 @@ import { ArrowLeft } from "lucide-react";
 
 export default function CreateClassContent() {
   const router = useRouter();
-  const searchParams = useSearchParams();
   const queryClient = useQueryClient();
-
-  const prefilledCourseId = searchParams.get("course_id") ?? "";
 
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
-  const [courseId, setCourseId] = useState(prefilledCourseId);
+  const [startDate, setStartDate] = useState("");
+  const [endDate, setEndDate] = useState("");
   const [error, setError] = useState<string | null>(null);
-
-  const { data: courses } = useQuery({
-    queryKey: ["myCourses"],
-    queryFn: () => courseService.getMyCourses(),
-  });
 
   const createMutation = useMutation({
     mutationFn: () =>
       classService.createClass({
-        name,
-        description: description || undefined,
-        course_id: courseId,
+        name: name.trim(),
+        description: description.trim() || null,
+        start_date: startDate,
+        end_date: endDate,
       }),
 
     onSuccess: (cls) => {
       queryClient.invalidateQueries({
         queryKey: ["myClasses"],
-      });
-
-      queryClient.invalidateQueries({
-        queryKey: ["classesByCourse", courseId],
       });
 
       router.push(`/classes/${cls.id}`);
@@ -58,13 +47,24 @@ export default function CreateClassContent() {
   });
 
   const handleSubmit = () => {
-    if (!name.trim()) {
-      setError("Class name is required.");
+    const trimmed = name.trim();
+    if (trimmed.length < 3 || trimmed.length > 80) {
+      setError("Name must be 3 to 80 characters.");
       return;
     }
 
-    if (!courseId) {
-      setError("Please select a course.");
+    if (description.trim().length > 300) {
+      setError("Description must be 300 characters or fewer.");
+      return;
+    }
+
+    if (!startDate || !endDate) {
+      setError("Choose the start and end dates.");
+      return;
+    }
+
+    if (endDate < startDate) {
+      setError("End date must be on or after the start date.");
       return;
     }
 
@@ -97,41 +97,6 @@ export default function CreateClassContent() {
 
         <div className="space-y-4 border rounded-lg p-5">
           <div className="space-y-2">
-            <Label htmlFor="course">Course</Label>
-
-            <select
-              id="course"
-              value={courseId}
-              onChange={(e) => setCourseId(e.target.value)}
-              className="w-full border rounded-md px-3 py-2 text-sm bg-background"
-            >
-              <option value="">
-                Select a course
-              </option>
-
-              {courses?.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.title}
-                </option>
-              ))}
-            </select>
-
-            {!courses?.length && (
-              <p className="text-xs text-muted-foreground">
-                No courses yet.{" "}
-                <span
-                  className="text-primary cursor-pointer hover:underline"
-                  onClick={() =>
-                    router.push("/courses/create")
-                  }
-                >
-                  Create a course first.
-                </span>
-              </p>
-            )}
-          </div>
-
-          <div className="space-y-2">
             <Label htmlFor="name">
               Class name
             </Label>
@@ -139,6 +104,7 @@ export default function CreateClassContent() {
             <Input
               id="name"
               placeholder="e.g. AI Fundamentals — Batch 1"
+              maxLength={80}
               value={name}
               onChange={(e) =>
                 setName(e.target.value)
@@ -155,10 +121,22 @@ export default function CreateClassContent() {
               id="description"
               placeholder="Brief description"
               value={description}
+              maxLength={300}
               onChange={(e) =>
                 setDescription(e.target.value)
               }
             />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-2">
+              <Label htmlFor="start_date">Start date</Label>
+              <Input id="start_date" type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="end_date">End date</Label>
+              <Input id="end_date" type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} />
+            </div>
           </div>
 
           {error && (

@@ -35,6 +35,10 @@ type Config struct {
 	LLMTemperature    float64
 	LLMMaxTokens      int
 	LLMTimeoutSeconds int
+	// LLMMultimodal says the chat model takes images, so the tutor gets a
+	// task's images as well as its text (PRD p.26, D-012). Admin Settings
+	// replaces it later.
+	LLMMultimodal bool
 
 	OpenAIAPIKey  string
 	OpenAIAPIBase string
@@ -55,6 +59,16 @@ type Config struct {
 
 	EnableBanlistFilter bool
 	BannedKeywords      []string
+
+	// File storage: MinIO over S3 (PRD p.13, D-010). The API signs in
+	// with the same root user the MinIO container reads from .env.be
+	// (D-011: no third env file).
+	S3Endpoint  string
+	S3Bucket    string
+	S3Region    string
+	S3UseSSL    bool
+	S3AccessKey string
+	S3SecretKey string
 }
 
 func (c *Config) IsProduction() bool { return c.Environment == "production" }
@@ -63,13 +77,14 @@ var envKeys = []string{
 	"ENVIRONMENT", "HOST", "PORT", "DATABASE_URL", "SECRET_KEY", "CORS_ORIGINS",
 	"COOKIE_DOMAIN", "LOG_LEVEL", "SETUP_CODE",
 	"DEFAULT_LLM_PROVIDER", "DEFAULT_LLM_MODEL", "DEFAULT_TEMPERATURE", "DEFAULT_MAX_TOKENS",
-	"DEFAULT_TIMEOUT",
+	"DEFAULT_TIMEOUT", "DEFAULT_LLM_MULTIMODAL",
 	"OPENAI_API_KEY", "OPENAI_API_BASE",
 	"OPENROUTER_API_KEY", "OPENROUTER_API_BASE", "OPENROUTER_PROVIDER_ORDER",
 	"OPENROUTER_ALLOW_FALLBACKS", "OPENROUTER_REQUIRE_PROVIDER",
 	"GEMINI_API_KEY", "GEMINI_API_BASE", "ANTHROPIC_API_KEY",
 	"CUSTOM_LLM_API_KEY", "CUSTOM_LLM_BASE_URL",
 	"ENABLE_BANLIST_FILTER", "BANNED_KEYWORDS",
+	"S3_ENDPOINT", "S3_BUCKET", "S3_REGION", "S3_USE_SSL", "MINIO_ROOT_USER", "MINIO_ROOT_PASSWORD",
 }
 
 // LoadConfig reads the process environment, after loading .env.be from the
@@ -90,6 +105,7 @@ func LoadConfig() (*Config, error) {
 		"DEFAULT_TEMPERATURE":         "0.7",
 		"DEFAULT_MAX_TOKENS":          "2048",
 		"DEFAULT_TIMEOUT":             "60",
+		"DEFAULT_LLM_MULTIMODAL":      "false",
 		"OPENAI_API_BASE":             "https://api.openai.com/v1",
 		"OPENROUTER_API_BASE":         "https://openrouter.ai/api/v1",
 		"OPENROUTER_ALLOW_FALLBACKS":  "true",
@@ -97,6 +113,9 @@ func LoadConfig() (*Config, error) {
 		"GEMINI_API_BASE":             "https://generativelanguage.googleapis.com/v1beta/openai",
 		"ENABLE_BANLIST_FILTER":       "true",
 		"BANNED_KEYWORDS":             `["illegal", "exploit", "bypass"]`,
+		"S3_BUCKET":                   "ailearning",
+		"S3_REGION":                   "us-east-1",
+		"S3_USE_SSL":                  "false",
 	}
 	for k, val := range defaults {
 		v.SetDefault(k, val)
@@ -128,6 +147,11 @@ func LoadConfig() (*Config, error) {
 		AnthropicAPIKey:   str("ANTHROPIC_API_KEY"),
 		CustomLLMAPIKey:   str("CUSTOM_LLM_API_KEY"),
 		CustomLLMBaseURL:  str("CUSTOM_LLM_BASE_URL"),
+		S3Endpoint:        str("S3_ENDPOINT"),
+		S3Bucket:          str("S3_BUCKET"),
+		S3Region:          str("S3_REGION"),
+		S3AccessKey:       str("MINIO_ROOT_USER"),
+		S3SecretKey:       v.GetString("MINIO_ROOT_PASSWORD"),
 	}
 
 	var errs []error
@@ -154,6 +178,10 @@ func LoadConfig() (*Config, error) {
 	cfg.CORSOrigins, err = parseJSONList(str("CORS_ORIGINS"))
 	collect(wrapField("CORS_ORIGINS", err))
 	cfg.OpenRouterProviderOrder = splitCSV(str("OPENROUTER_PROVIDER_ORDER"))
+	cfg.LLMMultimodal, err = parseBool(str("DEFAULT_LLM_MULTIMODAL"))
+	collect(wrapField("DEFAULT_LLM_MULTIMODAL", err))
+	cfg.S3UseSSL, err = parseBool(str("S3_USE_SSL"))
+	collect(wrapField("S3_USE_SSL", err))
 
 	collect(cfg.validate())
 	if len(errs) > 0 {
@@ -177,6 +205,11 @@ func (c *Config) validate() error {
 	}
 	if c.CORSOrigins == nil {
 		errs = append(errs, errors.New(`CORS_ORIGINS is required, e.g. CORS_ORIGINS=["http://localhost:3000"]`))
+	}
+	// Class files live only in the bucket, so the API cannot run without it.
+	if c.S3Endpoint == "" || c.S3AccessKey == "" || c.S3SecretKey == "" {
+		errs = append(errs, errors.New("S3_ENDPOINT, MINIO_ROOT_USER and MINIO_ROOT_PASSWORD are required "+
+			"(file storage, e.g. S3_ENDPOINT=minio:9000) — see .env.be.example"))
 	}
 	return errors.Join(errs...)
 }

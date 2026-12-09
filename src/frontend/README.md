@@ -1,7 +1,7 @@
 # AI Learning Platform — Frontend
 
 Next.js 16 (App Router) + React 19 frontend for the AI Learning Platform:
-course/class/task views for teachers, session-based AI tutoring chat for
+class/task views for teachers, session-based AI tutoring chat for
 students, and prompt analytics dashboards that surface *how* students are
 using that chat. TanStack Query for server-state, react-hook-form + zod
 for forms, shadcn/ui (Radix) for components, JWT auth via an httpOnly
@@ -90,7 +90,7 @@ rather than a stale closure.
 
 ```
 src/app/(auth)/          public routes: /login, /register
-src/app/(dashboard)/     protected routes — courses, classes, tasks, chat, analytics
+src/app/(dashboard)/     protected routes — classes, tasks, chat, analytics
 src/proxy.ts             route guard (Next 16's renamed "middleware")
 src/hooks/               data-fetching + mutation hooks (TanStack Query)
 src/services/            thin per-resource axios wrappers
@@ -203,13 +203,12 @@ route groups — they don't appear in the URL.
 |---|---|---|---|
 | `/login`, `/register` | `(auth)/*/page.tsx` | Public | `RegisterForm` lets any visitor pick `role: teacher` — see `CLAUDE.md`'s "Known, deliberately deferred gaps" |
 | `/dashboard` | `(dashboard)/dashboard/page.tsx` | Protected | Role-specific landing view — `StudentDashboard` or `TeacherDashboard` |
-| `/courses`, `/courses/[id]`, `/courses/create` | `(dashboard)/courses/**` | Protected | Browse/create/manage courses |
-| `/classes`, `/classes/[id]`, `/classes/create` | `(dashboard)/classes/**` | Protected | Classes within a course; students enroll from here |
+| `/classes`, `/classes/[id]`, `/classes/create` | `(dashboard)/classes/**` | Protected | A teacher's classes (start/end dates, Upcoming/Active/Ended); a student's enrolled classes |
 | `/tasks`, `/tasks/[id]`, `/tasks/create` | `(dashboard)/tasks/**` | Protected | Tasks a teacher assigns; the thing a chat session is scoped to |
 | `/chat/sessions`, `/chat/[sessionId]` | `(dashboard)/chat/**` | Protected | The student-facing tutoring chat — see `useChat` in [Architecture & data flow](#architecture--data-flow) |
-| `/analytics` | `(dashboard)/analytics/page.tsx` | Protected, teacher-facing | Course → class → task drill-down, a 9-signal behavior-mix chart per group, and a per-student table ranked by prompt count |
+| `/analytics` | `(dashboard)/analytics/page.tsx` | Protected, teacher-facing | Class → task drill-down, a 9-signal behavior-mix chart per group, and a per-student table ranked by prompt count |
 | `/analytics/student/[studentId]` | `(dashboard)/analytics/student/[studentId]/page.tsx` | Protected, teacher-facing | One student's own classification summary, plus their chat sessions — expandable into the full conversation or a "prompts only" view |
-| `/enrollments/join` | `(dashboard)/enrollments/join/page.tsx` | Protected | Student joins a class (by code/link) |
+| `/enrollments/join` | `(dashboard)/enrollments/join/page.tsx` | Protected | Student joins a class with an 8-character invitation code (PRD C-1) |
 
 See the [repo root README](../../README.md#-the-teacher-dashboard) for
 what the analytics pages look like from a teacher's point of view, not

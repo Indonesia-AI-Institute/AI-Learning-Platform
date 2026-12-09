@@ -2,43 +2,14 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import {
-  LayoutDashboard, BookOpen, Users, MessageSquare,
-  BarChart2, ClipboardList, GraduationCap, ChevronLeft, ChevronRight, UserCog, Bot,
-} from "lucide-react";
+import { GraduationCap, ChevronLeft, ChevronRight } from "lucide-react";
+import { navItemsFor } from "@/components/layout/navItems";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { adminService } from "@/services/admin.service";
-
-const STUDENT_NAV = [
-  { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
-  { label: "Courses", href: "/courses", icon: BookOpen },
-  { label: "My Classes", href: "/classes", icon: Users },
-  { label: "Tasks", href: "/tasks", icon: ClipboardList },
-  { label: "Chat", href: "/chat/sessions", icon: MessageSquare },
-  { label: "Analytics", href: "/analytics/me", icon: BarChart2 },
-];
-
-const ADMIN_NAV = [
-  { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
-  { label: "Users", href: "/admin/users", icon: UserCog },
-  { label: "Tutor agents", href: "/admin/agents", icon: Bot },
-  { label: "Courses", href: "/courses", icon: BookOpen },
-  { label: "Classes", href: "/classes", icon: Users },
-  { label: "Tasks", href: "/tasks", icon: ClipboardList },
-  { label: "Analytics", href: "/analytics", icon: BarChart2 },
-];
-
-const TEACHER_NAV = [
-  { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
-  { label: "Courses", href: "/courses", icon: BookOpen },
-  { label: "Classes", href: "/classes", icon: Users },
-  { label: "Tasks", href: "/tasks", icon: ClipboardList },
-  { label: "Analytics", href: "/analytics", icon: BarChart2 },
-];
 
 // One shell for every role; only the menu items change. 220px wide, 60px
 // collapsed. The current location gets the tint background, never only a
@@ -48,8 +19,7 @@ export function Sidebar() {
   const { user } = useCurrentUser();
   const [collapsed, setCollapsed] = useState(false);
 
-  const navItems =
-    user?.role === "admin" ? ADMIN_NAV : user?.role === "teacher" ? TEACHER_NAV : STUDENT_NAV;
+  const navItems = navItemsFor(user?.role);
 
   // Requests waiting on an admin are shown next to Users.
   const { data: summary } = useQuery({

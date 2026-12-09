@@ -9,6 +9,13 @@ describe("Pagination", () => {
     expect(screen.getByText("Showing 1 to 5 of 8")).toBeInTheDocument();
   });
 
+  it("names what it counts when given a noun", () => {
+    const { rerender } = render(<Pagination page={2} pageSize={12} total={16} noun="classes" onPageChange={mock()} />);
+    expect(screen.getByText("Showing 13–16 of 16 classes")).toBeInTheDocument();
+    rerender(<Pagination page={1} pageSize={12} total={0} noun="classes" onPageChange={mock()} />);
+    expect(screen.getByText("0 classes")).toBeInTheDocument();
+  });
+
   it("says there are no results when the total is zero", () => {
     render(<Pagination page={1} pageSize={5} total={0} onPageChange={mock()} />);
     expect(screen.getByText("No results")).toBeInTheDocument();

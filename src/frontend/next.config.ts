@@ -10,7 +10,7 @@ const CSP = [
   "default-src 'self'",
   "script-src 'self' 'unsafe-inline'",
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data:",
+  "img-src 'self' data: blob:",
   "font-src 'self' data:",
   // Can't pin this to the API's exact origin — NEXT_PUBLIC_API_URL is
   // resolved at container runtime (see src/lib/env.ts), not known here.

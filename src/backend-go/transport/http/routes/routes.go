@@ -24,7 +24,6 @@ var routesJSON []byte
 type Router struct {
 	Health     *handler.HealthHandler
 	Auth       *handler.AuthHandler
-	Course     *handler.CourseHandler
 	Class      *handler.ClassHandler
 	Enrollment *handler.EnrollmentHandler
 	Task       *handler.TaskHandler
@@ -33,6 +32,8 @@ type Router struct {
 	Setup      *handler.SetupHandler
 	Admin      *handler.AdminHandler
 	Agent      *handler.AgentHandler
+	Catalog    *handler.CatalogHandler
+	TaskImage  *handler.TaskImageHandler
 	// [HANDLER-FIELDS-EXPORTED]
 }
 
@@ -73,19 +74,39 @@ var access = map[string]mw.Access{
 	"POST /admin/agents/:agent_id/duplicate":    mw.Admin,
 	"GET /agents":                               mw.Teacher,
 
-	"POST /courses/create/":         mw.Teacher,
-	"PUT /courses/:course_id":       mw.Teacher,
-	"DELETE /courses/:course_id":    mw.Teacher,
-	"POST /classes/":                mw.Teacher,
-	"PUT /classes/:class_id":        mw.Teacher,
-	"DELETE /classes/:class_id":     mw.Teacher,
-	"POST /tasks/course/:course_id": mw.Teacher,
-	"PUT /tasks/:task_id":           mw.Teacher,
-	"DELETE /tasks/:task_id":        mw.Teacher,
+	"GET /admin/classes/:class_id/tasks":         mw.Admin,
+	"POST /admin/classes/:class_id/tasks":        mw.Admin,
+	"PUT /admin/tasks/:task_id":                  mw.Admin,
+	"DELETE /admin/tasks/:task_id":               mw.Admin,
+	"GET /admin/classes/:class_id/materials":     mw.Admin,
+	"POST /admin/classes/:class_id/materials":    mw.Admin,
+	"GET /admin/materials/:material_id/download": mw.Admin,
+	"DELETE /admin/materials/:material_id":       mw.Admin,
+	// Task images (D-009): the class's managers upload them (teacher
+	// routes admit admins); reading is any signed-in user, and the service
+	// answers 404 unless they manage or are enrolled in the class.
+	"POST /classes/:class_id/task-images":                     mw.Teacher,
+	"GET /admin/classes":                                      mw.Admin,
+	"POST /admin/classes":                                     mw.Admin,
+	"GET /admin/classes/:class_id":                            mw.Admin,
+	"PUT /admin/classes/:class_id":                            mw.Admin,
+	"DELETE /admin/classes/:class_id":                         mw.Admin,
+	"POST /admin/classes/:class_id/invite-code":               mw.Admin,
+	"GET /admin/classes/:class_id/students":                   mw.Admin,
+	"DELETE /admin/classes/:class_id/students/:student_id":    mw.Admin,
+	"GET /admin/classes/:class_id/chats":                      mw.Admin,
+	"GET /admin/classes/:class_id/chats/:student_id/:task_id": mw.Admin,
 
-	"POST /enrollments/":                 mw.Student,
+	"POST /classes/":              mw.Teacher,
+	"PUT /classes/:class_id":      mw.Teacher,
+	"DELETE /classes/:class_id":   mw.Teacher,
+	"POST /tasks/class/:class_id": mw.Teacher,
+	"PUT /tasks/:task_id":         mw.Teacher,
+	"DELETE /tasks/:task_id":      mw.Teacher,
+
 	"DELETE /enrollments/:enrollment_id": mw.Student,
 	"GET /enrollments/me":                mw.Student,
+	"POST /enrollments/join":             mw.Student,
 	"GET /enrollments/class/:class_id":   mw.Teacher,
 
 	"POST /chat/sessions/task/:task_id":              mw.StudentGuard,
@@ -103,7 +124,6 @@ var access = map[string]mw.Access{
 
 	"GET /analytics/class/:class_id":                     mw.TeacherGuard,
 	"GET /analytics/class/:class_id/classifications":     mw.TeacherGuard,
-	"GET /analytics/course/:course_id/classifications":   mw.TeacherGuard,
 	"GET /analytics/task/:task_id":                       mw.TeacherGuard,
 	"GET /analytics/task/:task_id/classifications":       mw.TeacherGuard,
 	"GET /analytics/student/:student_id/classifications": mw.TeacherGuard,
@@ -121,28 +141,31 @@ var passwordChange = map[string]bool{
 // withBody lists the routes that take a JSON body. Their body is decoded
 // before authentication, as FastAPI does.
 var withBody = map[string]bool{
-	"POST /auth/register":                    true,
-	"POST /auth/login":                       true,
-	"POST /auth/change-password":             true,
-	"POST /setup/verify":                     true,
-	"POST /setup/admin":                      true,
-	"POST /admin/users":                      true,
-	"PATCH /admin/users/:user_id/role":       true,
-	"POST /admin/users/import/validate":      true,
-	"POST /admin/users/import":               true,
-	"POST /admin/agents":                     true,
-	"PUT /admin/agents/:agent_id":            true,
-	"POST /courses/create/":                  true,
-	"PUT /courses/:course_id":                true,
-	"POST /classes/":                         true,
-	"PUT /classes/:class_id":                 true,
-	"POST /tasks/course/:course_id":          true,
-	"PUT /tasks/:task_id":                    true,
-	"POST /enrollments/":                     true,
-	"POST /chat/direct/stream":               true,
-	"POST /chat/direct/generate":             true,
-	"POST /chat/sessions/task/:task_id":      true,
-	"POST /chat/sessions/:session_id/stream": true,
+	"POST /auth/register":                       true,
+	"POST /auth/login":                          true,
+	"POST /auth/change-password":                true,
+	"POST /setup/verify":                        true,
+	"POST /setup/admin":                         true,
+	"POST /admin/users":                         true,
+	"PATCH /admin/users/:user_id/role":          true,
+	"POST /admin/users/import/validate":         true,
+	"POST /admin/users/import":                  true,
+	"POST /admin/agents":                        true,
+	"PUT /admin/agents/:agent_id":               true,
+	"POST /admin/classes/:class_id/tasks":       true,
+	"PUT /admin/tasks/:task_id":                 true,
+	"POST /admin/classes":                       true,
+	"PUT /admin/classes/:class_id":              true,
+	"POST /admin/classes/:class_id/invite-code": true,
+	"POST /enrollments/join":                    true,
+	"POST /classes/":                            true,
+	"PUT /classes/:class_id":                    true,
+	"POST /tasks/class/:class_id":               true,
+	"PUT /tasks/:task_id":                       true,
+	"POST /chat/direct/stream":                  true,
+	"POST /chat/direct/generate":                true,
+	"POST /chat/sessions/task/:task_id":         true,
+	"POST /chat/sessions/:session_id/stream":    true,
 }
 
 // routeDef is one entry of routes.json. Handler is "Field.Method": a field of

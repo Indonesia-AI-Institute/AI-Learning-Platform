@@ -2,6 +2,7 @@ package model
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -173,7 +174,6 @@ type UserSummary struct {
 	Teachers int64 `json:"teachers"`
 	Students int64 `json:"students"`
 	Admins   int64 `json:"admins"`
-	Courses  int64 `json:"courses"`
 	Classes  int64 `json:"classes"`
 }
 
@@ -186,47 +186,28 @@ type TeacherInfo struct {
 	FullName string    `json:"full_name"`
 }
 
-type CourseResponse struct {
-	ID          uuid.UUID     `json:"id"`
-	TeacherID   uuid.UUID     `json:"teacher_id"`
-	Title       string        `json:"title"`
-	Description *string       `json:"description"`
-	IsActive    bool          `json:"is_active"`
-	CreatedAt   *utils.PyTime `json:"created_at"`
-	Teacher     *TeacherInfo  `json:"teacher"`
-}
-
-func NewCourseResponse(c *Course) CourseResponse {
-	r := CourseResponse{
-		ID: c.ID, TeacherID: c.TeacherID, Title: c.Title, Description: c.Description,
-		IsActive: deref(c.IsActive), CreatedAt: utils.PyTimePtr(c.CreatedAt),
-	}
-	if c.Teacher != nil {
-		r.Teacher = &TeacherInfo{ID: c.Teacher.ID, FullName: c.Teacher.FullName}
-	}
-	return r
-}
-
-type CourseInfo struct {
-	ID    uuid.UUID `json:"id"`
-	Title string    `json:"title"`
-}
-
+// ClassResponse is a class as the teacher routes return it.
 type ClassResponse struct {
-	ID          uuid.UUID   `json:"id"`
-	CourseID    uuid.UUID   `json:"course_id"`
-	Name        string      `json:"name"`
-	Description *string     `json:"description"`
-	IsActive    bool        `json:"is_active"`
-	Course      *CourseInfo `json:"course"`
+	ID          uuid.UUID     `json:"id"`
+	Code        string        `json:"code"`
+	Name        string        `json:"name"`
+	Description *string       `json:"description"`
+	OwnerID     uuid.UUID     `json:"owner_id"`
+	Owner       *TeacherInfo  `json:"owner"`
+	StartDate   string        `json:"start_date"`
+	EndDate     string        `json:"end_date"`
+	State       string        `json:"state"` // upcoming | active | ended
+	CreatedAt   *utils.PyTime `json:"created_at"`
 }
 
-func NewClassResponse(c *Class) ClassResponse {
+func NewClassResponse(c *Class, now time.Time) ClassResponse {
 	r := ClassResponse{
-		ID: c.ID, CourseID: c.CourseID, Name: c.Name, Description: c.Description, IsActive: deref(c.IsActive),
+		ID: c.ID, Code: ClassCode(c.Number), Name: c.Name, Description: c.Description, OwnerID: c.OwnerID,
+		StartDate: FormatDate(c.StartDate), EndDate: FormatDate(c.EndDate),
+		State: ClassState(c.StartDate, c.EndDate, now), CreatedAt: utils.PyTimePtr(c.CreatedAt),
 	}
-	if c.Course != nil {
-		r.Course = &CourseInfo{ID: c.Course.ID, Title: c.Course.Title}
+	if c.Owner != nil {
+		r.Owner = &TeacherInfo{ID: c.Owner.ID, FullName: c.Owner.FullName}
 	}
 	return r
 }
@@ -253,28 +234,20 @@ type TaskResponse struct {
 	Description *string       `json:"description"`
 	DueDate     *utils.PyTime `json:"due_date"`
 	IsActive    bool          `json:"is_active"`
-	CourseID    uuid.UUID     `json:"course_id"`
-	ClassID     *uuid.UUID    `json:"class_id"`
+	ClassID     uuid.UUID     `json:"class_id"`
 	ClassInfo   *ClassInfo    `json:"class_info"`
-	// AgentID is the task's tutor agent; null follows the default. Go only.
-	AgentID *uuid.UUID `json:"agent_id"`
+	AgentID     uuid.UUID     `json:"agent_id"`
+	CreatedAt   utils.PyTime  `json:"created_at"`
 }
 
-// NewTaskResponse renders a task with an explicit class (the Python
-// _build_response); pass nil to use the task's own class_id and no
-// class_info, which is what create and update return.
-func NewTaskResponse(t *Task, class *Class, useClass bool) TaskResponse {
+// NewTaskResponse renders a task; class, when given, fills class_info.
+func NewTaskResponse(t *Task, class *Class) TaskResponse {
 	r := TaskResponse{
 		ID: t.ID, Title: t.Title, Description: t.Description, DueDate: utils.PyTimePtr(t.DueDate),
-		IsActive: t.IsActive, CourseID: t.CourseID, ClassID: t.ClassID, AgentID: t.AgentID,
+		IsActive: t.IsActive, ClassID: t.ClassID, AgentID: t.AgentID, CreatedAt: utils.PyTime{Time: t.CreatedAt},
 	}
-	if useClass {
-		r.ClassID = nil
-		if class != nil {
-			id := class.ID
-			r.ClassID = &id
-			r.ClassInfo = &ClassInfo{ID: class.ID, Name: class.Name}
-		}
+	if class != nil {
+		r.ClassInfo = &ClassInfo{ID: class.ID, Name: class.Name}
 	}
 	return r
 }

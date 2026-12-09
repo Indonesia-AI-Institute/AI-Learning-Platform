@@ -10,8 +10,8 @@ on:
   workflow_call:
 
 jobs:
-  test-backend-integration:
-    name: Backend Tests (pytest, integration)
+  test-schema-migrations:
+    name: Schema Tests (Alembic migrations)
     runs-on: ubuntu-latest
 
     services:
@@ -38,13 +38,48 @@ jobs:
         with:
           version: "0.12.12" # pinned, matches src/backend/Dockerfile
 
-      - name: Sync backend dependencies
+      - name: Sync schema dependencies
         run: uv sync --project src/backend --extra dev
 
-      - name: Run pytest
+      # Every revision up, all the way down, and up again on a fresh
+      # database, then the data-migration tests (src/backend/tests).
+      - name: Run migration tests
         env:
           DATABASE_URL: postgresql+asyncpg://test:test@localhost:5433/test
-        run: PYTHONPATH="$(pwd)/src" uv run --project src/backend pytest src/backend/tests/integration -q
+        run: PYTHONPATH="$(pwd)/src" uv run --project src/backend pytest src/backend/tests -q
+
+  test-storage-integration:
+    name: Backend Go Tests (file storage, real MinIO)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: src/backend-go/go.mod # pinned, matches src/backend-go/Dockerfile
+
+      # Started by hand, not as a `services:` container: this image has no
+      # default command, and services cannot be given one. Same digest as
+      # docker-compose*.yml.
+      - name: Start MinIO
+        run: |
+          docker run -d --name minio -p 9100:9000 \
+            -e MINIO_ROOT_USER=test -e MINIO_ROOT_PASSWORD=testtest \
+            cgr.dev/chainguard/minio@sha256:b76ffa2ab2e8ce1e2616995370c6c512c8acca40643f3c4240be6b1a67ae504c \
+            server /data
+          for i in $(seq 1 30); do docker exec minio mc ready local && exit 0; sleep 1; done
+          docker logs minio; exit 1
+
+      - name: Run storage tests
+        working-directory: src/backend-go
+        env:
+          S3_TEST_ENDPOINT: localhost:9100
+          S3_TEST_ACCESS_KEY: test
+          S3_TEST_SECRET_KEY: testtest
+        run: go test ./repository/storage/ -count=1 -run TestMinIO -v
 
   test-frontend-integration:
     name: Frontend Tests (bun test, integration)

@@ -50,7 +50,7 @@ function TeacherShowcase() {
       <SampleCard>
         <div className="flex flex-wrap items-baseline justify-between gap-1.5">
           <span className="font-display text-base font-semibold">Physics 11-A</span>
-          <span className="text-xs text-muted-foreground">32 students · 8 courses linked</span>
+          <span className="text-xs text-muted-foreground">32 students · 14 tasks</span>
         </div>
         <div className="flex flex-wrap gap-4">
           <SampleStat label="Avg literacy score" value="71%" bar={71} note="28 of 32 students took the test" />
@@ -151,7 +151,7 @@ function AdminShowcase() {
   return (
     <>
       <ShowcaseIntro kicker="For school admins" title="Run the whole school from one place.">
-        Approve registrations, manage classes and courses, set up tutor agents and the literacy
+        Approve registrations, manage classes, set up tutor agents and the literacy
         test, and choose the AI models behind it all.
       </ShowcaseIntro>
       <SampleCard>

@@ -33,7 +33,7 @@ const (
 	Admin
 )
 
-// Teacher routes also admit admins, who manage every teacher's courses,
+// Teacher routes also admit admins, who manage every teacher's
 // classes and tasks (the services widen the ownership checks to match).
 
 const (

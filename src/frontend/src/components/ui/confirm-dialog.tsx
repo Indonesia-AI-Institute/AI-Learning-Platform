@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button"
 interface ConfirmDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
-  /** A question, e.g. "Delete this course?" */
+  /** A question, e.g. "Delete this class?" */
   title: string
   /** One sentence stating the consequence. */
   description: React.ReactNode

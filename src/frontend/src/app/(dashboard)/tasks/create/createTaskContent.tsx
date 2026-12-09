@@ -1,165 +1,66 @@
 "use client";
 
 import { useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useRouter, useSearchParams } from "next/navigation";
-
-import { DashboardLayout } from "@/components/layout/DashboardLayout";
-import { taskService } from "@/services/task.service";
-import { getErrorMessage } from "@/lib/errors";
-
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { TutorAgentSelect } from "@/components/tasks/TutorAgentSelect";
-
 import { ArrowLeft } from "lucide-react";
 
+import { DashboardLayout } from "@/components/layout/DashboardLayout";
+import { TaskEditorForm, type TaskEditorValues } from "@/components/tasks/TaskEditorForm";
+import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { taskService } from "@/services/task.service";
+
+// The same form as the admin's task dialog (D-009): instructions are
+// required rich text (PRD TS-4), which the old one-line input was not.
 export default function CreateTaskContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const queryClient = useQueryClient();
+  const [dirty, setDirty] = useState(false);
+  const [confirming, setConfirming] = useState(false);
 
-  // course_id passed via query param from class detail page
-  const courseId = searchParams.get("course_id") ?? "";
+  // A task belongs to one class: the class page passes it.
+  const classId = searchParams.get("class_id") ?? "";
+  const leave = () => (dirty ? setConfirming(true) : router.back());
 
-  const [title, setTitle] = useState("");
-  const [description, setDescription] = useState("");
-  const [dueDate, setDueDate] = useState("");
-  const [agentId, setAgentId] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  const createMutation = useMutation({
-    mutationFn: () =>
-      taskService.createTask(courseId, {
-        title,
-        description: description || undefined,
-        due_date: dueDate || undefined,
-        agent_id: agentId ?? undefined,
-      }),
-
-    onSuccess: () => {
-      queryClient.invalidateQueries({
-        queryKey: ["tasksByClass"],
-      });
-
-      queryClient.invalidateQueries({
-        queryKey: ["tasksByCourse"],
-      });
-
-      router.back();
-    },
-
-    onError: (err: unknown) => {
-      setError(getErrorMessage(err, "Failed to create task."));
-    },
-  });
-
-  const handleSubmit = () => {
-    if (!title.trim()) {
-      setError("Task title is required.");
-      return;
-    }
-
-    if (!courseId) {
-      setError(
-        "Course ID is missing. Go back and try again."
-      );
-      return;
-    }
-
-    setError(null);
-    createMutation.mutate();
+  const create = async (values: TaskEditorValues) => {
+    await taskService.createTask(classId, values);
+    await queryClient.invalidateQueries({ queryKey: ["tasksByClass"] });
+    router.back();
   };
 
   return (
     <DashboardLayout title="Create Task">
-      <div className="max-w-md space-y-6">
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => router.back()}
-          className="text-muted-foreground -ml-2"
-        >
+      <div className="max-w-[720px] space-y-6">
+        <Button variant="ghost" size="sm" onClick={leave} className="text-muted-foreground -ml-2">
           <ArrowLeft className="w-4 h-4" />
           Back
         </Button>
 
         <div>
-          <h2 className="text-2xl font-semibold">
-            Create a task
-          </h2>
-
-          <p className="text-muted-foreground text-sm mt-1">
-            Students will use AI to work on this task.
-          </p>
+          <h2 className="text-2xl font-semibold">Create a task</h2>
+          <p className="text-muted-foreground text-sm mt-1">Students will use AI to work on this task.</p>
         </div>
 
-        <div className="space-y-4 border rounded-lg p-5">
-          <div className="space-y-2">
-            <Label htmlFor="title">
-              Task title
-            </Label>
-
-            <Input
-              id="title"
-              placeholder="e.g. Explain the concept of neural networks"
-              value={title}
-              onChange={(e) =>
-                setTitle(e.target.value)
-              }
-            />
-          </div>
-
-          <div className="space-y-2">
-            <Label htmlFor="description">
-              Description (optional)
-            </Label>
-
-            <Input
-              id="description"
-              placeholder="Instructions or context for students"
-              value={description}
-              onChange={(e) =>
-                setDescription(e.target.value)
-              }
-            />
-          </div>
-
-          <div className="space-y-2">
-            <Label htmlFor="due-date">
-              Due date (optional)
-            </Label>
-
-            <Input
-              id="due-date"
-              type="datetime-local"
-              value={dueDate}
-              onChange={(e) =>
-                setDueDate(e.target.value)
-              }
-            />
-          </div>
-
-          <TutorAgentSelect value={agentId} onChange={setAgentId} preselectDefault />
-
-          {error && (
-            <p className="text-sm text-destructive">
-              {error}
-            </p>
+        <div className="border rounded-lg p-5">
+          {classId ? (
+            <TaskEditorForm classId={classId} onSubmit={create} onCancel={leave} onDirtyChange={setDirty} />
+          ) : (
+            <p className="text-sm text-destructive">Open a class and add the task from there.</p>
           )}
-
-          <Button
-            className="w-full"
-            onClick={handleSubmit}
-            disabled={createMutation.isPending}
-          >
-            {createMutation.isPending
-              ? "Creating..."
-              : "Create task"}
-          </Button>
         </div>
       </div>
+      <ConfirmDialog
+        open={confirming}
+        onOpenChange={setConfirming}
+        title="Discard changes?"
+        description="This task has not been created yet."
+        confirmLabel="Discard"
+        cancelLabel="Keep editing"
+        destructive
+        onConfirm={() => router.back()}
+      />
     </DashboardLayout>
   );
 }

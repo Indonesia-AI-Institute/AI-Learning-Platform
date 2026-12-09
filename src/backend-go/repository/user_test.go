@@ -28,7 +28,7 @@ func TestAdminUserRowsForNoIDsIssuesNoQuery(t *testing.T) {
 
 // A role change is guarded by what the *old* role owns and what the *new*
 // role may own, so the decision is a small pure function and every role
-// pair is pinned here. Getting one cell wrong is how courses end up owned
+// pair is pinned here. Getting one cell wrong is how classes end up owned
 // by a student or the platform ends up with no admin, and neither shows
 // up in a happy-path test.
 func TestRoleChangePlan(t *testing.T) {
@@ -53,23 +53,23 @@ func TestRoleChangePlan(t *testing.T) {
 		{student, model.StatusActive, admin, rolePlan{enrollments: true}},
 		{student, model.StatusPending, teacher, rolePlan{enrollments: true}},
 
-		// Becoming STUDENT: a student cannot own courses. An admin
+		// Becoming STUDENT: a student cannot own classes. An admin
 		// leaving an active admin seat is also the last-admin case.
-		{teacher, model.StatusActive, student, rolePlan{courses: true}},
-		{admin, model.StatusActive, student, rolePlan{courses: true, lastAdmin: true}},
+		{teacher, model.StatusActive, student, rolePlan{classes: true}},
+		{admin, model.StatusActive, student, rolePlan{classes: true, lastAdmin: true}},
 
-		// Teacher to admin keeps every course manageable: an admin
-		// manages all of them (User.ManagesCourses, TeacherScope), so
+		// Teacher to admin keeps every class manageable: an admin
+		// manages all of them (User.ManagesClasses, TeacherScope), so
 		// nothing is orphaned and nothing needs counting.
 		{teacher, model.StatusActive, admin, rolePlan{}},
-		// Admin to teacher keeps the courses they own, but must not
+		// Admin to teacher keeps the classes they own, but must not
 		// take the last active admin out of the role.
 		{admin, model.StatusActive, teacher, rolePlan{lastAdmin: true}},
 		// Only an ACTIVE admin holds a seat; a pending or suspended one
 		// is already not approving anything, exactly as ChangeStatus
 		// counts it.
 		{admin, model.StatusPending, teacher, rolePlan{}},
-		{admin, model.StatusSuspended, student, rolePlan{courses: true}},
+		{admin, model.StatusSuspended, student, rolePlan{classes: true}},
 	}
 	for _, c := range cases {
 		got := planRoleChange(c.cur, c.status, c.to)

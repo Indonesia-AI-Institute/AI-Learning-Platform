@@ -1,57 +1,97 @@
 # Backend (Go) — AI Learning Platform
 
-A Go port of `src/backend` (FastAPI) on the hexa-go layout. It must stay
-interchangeable with the Python API: same routes, bodies, errors, cookies
-and SSE format, on the same database — except for accounts (Rule 7), where
-Go leads. See README.md for layout and commands.
+The API of the AI Learning Platform (Echo + GORM + pgx, hexa-go layout):
+every route the web app calls, REST and SSE, on PostgreSQL. It was a port
+of a FastAPI app that has since been retired (decision D-002, 2026-12-08);
+the schema still lives in Alembic in `src/backend`. The product is
+class-centric (decision D-001): a class has an owner, dates and its own
+tasks and files; there are no courses. See README.md for layout and
+commands.
 
 ## Critical rules
 
-**1. The Python API is the contract; `make parity` proves it.** Any change
-to a route here, or to the Python route it mirrors, needs the parity test
-(`tests/parity/run.sh`) green. A difference is allowed only when it is
-deliberate: add it to `divergent` in `tests/parity/parity_test.go` with the
-expected Go status, and to the README's table.
+**1. The PRD and `docs/decisions.md` are the contract.** The old rule
+that the Python API is the contract, proven by `make parity`, is gone with
+the Python API. Request validation and error bodies keep the
+pydantic shape the web app already reads (Rule 5); behaviour follows the
+PRD (`/Users/Project/IAII/docs/prd/prd.txt`), and a decision there
+overrides it. A rule from the PRD gets a service test that names it
+(e.g. `TestClassForInviteCode`, PRD C-4).
 
 **2. The schema belongs to Alembic in `src/backend`.** Never AutoMigrate or
-write DDL here. When a Python migration lands, update `model/entities.go`
+write DDL here. When an Alembic revision lands, update `model/entities.go`
 and `utils.SchemaRevision` together.
 
 **3. Routes are authenticated by default.** Access rules live in the
 `access` map in `transport/http/routes/routes.go`, not in routes.json
 (`hexa-go add` rewrites that file). `routes_test.go` pins the public set.
-Ownership is checked in services, as in the Python backend's Critical
-Rule 2.
+Ownership is checked in services: a role check alone never decides
+whose data a user may read (six analytics routes once leaked another
+teacher's students that way).
 
 **4. The tutor's system prompt is added only by `agent.injectSystemPrompt`,
-always first.** Don't add prompts per agent (Python Critical Rule 3).
-A session chat's prompt comes from the task's tutor agent
-(`service.AssemblePrompt`, handed over through `agent.Prompted`); it
-still goes in through `injectSystemPrompt`. Tutor agents are Go-only, like
-Rule 7 — see the README's "Tutor agents" section.
+always first.** Don't add prompts per agent: a copied prompt hook once let
+a client override the tutor in one agent after the fix landed in another.
+A session chat's prompt comes from the task's tutor agent (every task has
+one, PRD p.7; `service.AssemblePrompt`, handed over through
+`agent.Prompted`, with `{class_name}`, `{task_title}`,
+`{task_instructions}` and `{student_name}`); it still goes in through
+`injectSystemPrompt`. See the README's "Tutor agents" section.
 
 **5. Validation and errors are pydantic-shaped.** Use `utils.Errors` and the
 parsers in `handler/requests.go`; checks run path, then query, then body,
-after auth, and the body is decoded before auth (as FastAPI does). Services
-return `ValueError`/`PermissionError`; handlers map them per route like the
-Python route does.
+after auth, and the body is decoded before auth. Services return
+`ValueError`/`PermissionError`/`ConflictError`; handlers map them per
+route (`serviceError`, `notFoundOr400`). PRD limits and messages (class
+name 3–80, task title 3–120, …) are checked in the parsers, with the PRD's
+wording.
 
-**6. Configuration is the repo-root `.env.be` only**, with the Python
-backend's variable names. No `.env.example` here, no `EXPOSE` or build-time
+**6. Configuration is the repo-root `.env.be` only**, with the variable
+names the retired Python backend used. No `.env.example` here, no `EXPOSE` or build-time
 `PORT` in the Dockerfile. A toggle must be read and tested in both states
 (see `repository/llm/llm_test.go`).
 
-**7. The admin role and account approval exist only here.** Registration
+**7. Accounts need approval, and admins see every class.** Registration
 creates a PENDING account and no session; only ACTIVE accounts pass
 `middleware.Auth.Require`, which re-reads the user on every request (so a
 suspension takes effect at once) and answers 403 with a coded detail
 (`account_pending|rejected|suspended`, `password_change_required`) that the
-web app routes on — keep those codes stable. Admins get the teacher view
-of every course: check ownership with `User.Manages`/`ManagesCourses` and
-scope queries with `User.TeacherScope()` (nil = all), never
-`role == TEACHER` or `teacher_id = user.ID` directly. Status changes and
+web app routes on — keep those codes stable. A class belongs to its owner
+(`classes.owner_id`); admins get the teacher view of every class: check
+ownership with `User.Manages`/`ManagesClasses` and scope queries with
+`User.TeacherScope()` (nil = all), never `role == TEACHER` or
+`owner_id = user.ID` directly. A teacher who owns classes cannot be
+suspended (PRD R-3, `repository.OwnsClassesError`). Status changes and
 first-admin creation run under one advisory lock (`repository/user.go`)
 so two admins cannot lock each other out and setup cannot create two
-admins. The parity test lists these differences in `divergent` and
-`goExtraFields`; `tests/parity/goauth_test.go` covers the Go-only
-behaviour.
+admins.
+
+**8. Class state comes from its dates in Asia/Jakarta.** `start_date` and
+`end_date` are plain dates; `model.ClassState` makes Upcoming, Active or
+Ended from them on the school day (`model.SchoolDay`, UTC+7). Never store
+a state, and never compare a date with `time.Now()` directly. Chats open
+only while Active (`SessionService.ChatOpen`, checked on start and on
+every message); students join with a code while Upcoming or Active.
+
+**9. File bytes live in object storage, never in Postgres (D-010).**
+`repository/storage.Store` is the bucket (MinIO over S3, `storage.Memory`
+in tests); a `class_materials` row holds only metadata and its
+`object_key` (`materials/<class_id>/<id>`). Write the object first, then
+the row, and remove the object if the row is refused; after a delete
+commits, remove the objects (`RemoveObjects` logs a failure, the user
+already got their answer). A class delete collects its keys *before* the
+cascade through `ClassService.AddFiles`, so every new kind of stored file
+must register there (materials and task images do). Files are download
+only: nothing indexes them and the tutor does not read them (PRD T-11).
+
+**10. Task instructions are sanitised HTML (D-009, D-012).** Every write
+goes through `service.CleanInstructions` (bluemonday allowlist: p, h2–h4,
+strong/b, em/i, lists, br, http(s)/mailto links, figure/figcaption, and
+`img` only as `/task-images/<uuid>` of this class, unattached or this
+task's). Never store or return description text that skipped it. The
+web app renders it through its own allowlist (`lib/richText.ts`), never
+as raw HTML. The tutor gets `InstructionsText` (plain text, images as
+`[Image n: caption]`), and the images themselves only when
+`DEFAULT_LLM_MULTIMODAL` is on (`llm.Message.Images`, base64 parts in
+each provider's format). Unattached images older than a day are swept
+hourly (`TaskImageService.RunSweep`).

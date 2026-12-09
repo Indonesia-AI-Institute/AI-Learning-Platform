@@ -22,13 +22,13 @@ const ROLES: UserRole[] = ["student", "teacher", "admin"];
 
 // What the new role gives and takes away, in the admin's words.
 const CONSEQUENCE: Record<UserRole, string> = {
-  student: "They join classes and work through tasks in the chat. They lose every course and class they run.",
-  teacher: "They create courses, classes and tasks, and read the analytics of their own students.",
-  admin: "They approve registrations, change roles and read every course, class and student in the school.",
+  student: "They join classes and work through tasks in the chat. They lose every class they run.",
+  teacher: "They create classes and tasks, and read the analytics of their own students.",
+  admin: "They approve registrations, change roles and read every class and student in the school.",
 };
 
 // A role change is privileged and awkward to reverse, so it asks first —
-// and the API refuses it outright while the account still owns courses or
+// and the API refuses it outright while the account still owns classes or
 // enrollments, or is the last admin. That refusal names what to fix, so it
 // is shown exactly as the API wrote it.
 export function UserRoleChange({ user }: { user: User }) {

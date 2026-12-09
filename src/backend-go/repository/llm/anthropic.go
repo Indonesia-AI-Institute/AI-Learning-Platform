@@ -2,6 +2,7 @@ package llm
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -32,11 +33,22 @@ func newAnthropic(apiKey, model string, maxTokens int, timeout time.Duration) *a
 // replace the tutor's own prompt; here they are joined in order.
 func (p *anthropicProvider) body(msgs []Message, params Params, stream bool) map[string]any {
 	var system []string
-	turns := make([]Message, 0, len(msgs))
+	turns := make([]any, 0, len(msgs))
 	for _, m := range msgs {
-		if m.Role == "system" {
+		switch {
+		case m.Role == "system":
 			system = append(system, m.Content)
-		} else {
+		case len(m.Images) > 0:
+			// Anthropic's image blocks; images first, as its docs advise.
+			var parts []map[string]any
+			for _, img := range m.Images {
+				parts = append(parts, map[string]any{"type": "image", "source": map[string]string{
+					"type": "base64", "media_type": img.ContentType, "data": base64.StdEncoding.EncodeToString(img.Data),
+				}})
+			}
+			parts = append(parts, map[string]any{"type": "text", "text": m.Content})
+			turns = append(turns, map[string]any{"role": m.Role, "content": parts})
+		default:
 			turns = append(turns, m)
 		}
 	}

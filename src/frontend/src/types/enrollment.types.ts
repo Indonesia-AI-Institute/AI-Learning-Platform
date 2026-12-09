@@ -4,7 +4,3 @@ export interface Enrollment {
   class_id: string;
   enrolled_at: string;
 }
-
-export interface EnrollRequest {
-  class_id: string;
-}

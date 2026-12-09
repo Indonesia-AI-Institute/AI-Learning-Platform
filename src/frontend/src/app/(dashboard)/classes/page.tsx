@@ -5,21 +5,23 @@ import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
-import { managesCourses } from "@/lib/roles";
+import { managesClasses } from "@/lib/roles";
 import { classService } from "@/services/class.service";
 import { enrollmentService } from "@/services/enrollment.service";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
+import { ClassStateBadge } from "@/components/classes/ClassStateBadge";
+import { formatDay } from "@/lib/catalog";
+import type { ClassState } from "@/types/class.types";
 import { Input } from "@/components/ui/input";
 import { Users, Plus, ArrowRight, Search } from "lucide-react";
 
 export default function ClassesPage() {
   const router = useRouter();
   const { user } = useCurrentUser();
-  const isTeacher = managesCourses(user);
+  const isTeacher = managesClasses(user);
 
   const [search, setSearch] = useState("");
-  const [filterStatus, setFilterStatus] = useState<"all" | "active" | "inactive">("all");
+  const [filterStatus, setFilterStatus] = useState<"all" | ClassState>("all");
 
   const { data: teacherClasses, isLoading: loadingTeacher } = useQuery({
     queryKey: ["myClasses"],
@@ -52,10 +54,8 @@ export default function ClassesPage() {
     return allClasses.filter((c) => {
       const matchSearch =
         c.name.toLowerCase().includes(search.toLowerCase()) ||
-        (c.description ?? "").toLowerCase().includes(search.toLowerCase()) ||
-        (c.course?.title ?? "").toLowerCase().includes(search.toLowerCase());
-      const matchStatus =
-        filterStatus === "all" ? true : filterStatus === "active" ? c.is_active : !c.is_active;
+        (c.description ?? "").toLowerCase().includes(search.toLowerCase());
+      const matchStatus = filterStatus === "all" || c.state === filterStatus;
       return matchSearch && matchStatus;
     });
   }, [allClasses, search, filterStatus]);
@@ -84,14 +84,14 @@ export default function ClassesPage() {
           <div className="relative flex-1">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
             <Input
-              placeholder="Search by class name or course..."
+              placeholder="Search by class name..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               className="pl-9"
             />
           </div>
           <div className="flex gap-2">
-            {(["all", "active", "inactive"] as const).map((status) => (
+            {(["all", "upcoming", "active", "ended"] as const).map((status) => (
               <button
                 key={status}
                 onClick={() => setFilterStatus(status)}
@@ -116,8 +116,8 @@ export default function ClassesPage() {
               {search || filterStatus !== "all" ? "No classes match your filter" : "No classes yet"}
             </p>
             {!isTeacher && !search && filterStatus === "all" && (
-              <Button size="sm" className="mt-3" onClick={() => router.push("/courses")}>
-                Browse courses
+              <Button size="sm" className="mt-3" onClick={() => router.push("/enrollments/join")}>
+                Join with a code
               </Button>
             )}
           </div>
@@ -132,16 +132,11 @@ export default function ClassesPage() {
                 <div className="flex items-start justify-between gap-2">
                   <div className="space-y-0.5 min-w-0">
                     <p className="font-medium truncate">{cls.name}</p>
-                    {/* Course name */}
-                    {cls.course && (
-                      <p className="text-xs text-muted-foreground">
-                        Course: {cls.course.title}
-                      </p>
-                    )}
+                    <p className="text-xs text-muted-foreground">
+                      {formatDay(cls.start_date)} to {formatDay(cls.end_date)}
+                    </p>
                   </div>
-                  <Badge variant={cls.is_active ? "success" : "neutral"} dot={cls.is_active}>
-                  {cls.is_active ? "Active" : "Inactive"}
-                </Badge>
+                  <ClassStateBadge state={cls.state} />
                 </div>
                 {cls.description && (
                   <p className="text-sm text-muted-foreground line-clamp-2">

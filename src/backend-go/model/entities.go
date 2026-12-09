@@ -83,17 +83,17 @@ func (User) TableName() string { return "users" }
 
 func (u *User) IsAdmin() bool { return u.Role == RoleAdmin }
 
-// ManagesCourses is true for the roles that create and run courses,
-// classes and tasks: teachers (their own) and admins (everyone's).
-func (u *User) ManagesCourses() bool { return u.Role == RoleTeacher || u.Role == RoleAdmin }
+// ManagesClasses is true for the roles that create and run classes and
+// tasks: teachers (their own) and admins (everyone's).
+func (u *User) ManagesClasses() bool { return u.Role == RoleTeacher || u.Role == RoleAdmin }
 
-// Manages reports whether the user may manage a course: its teacher, or
-// any admin.
-func (u *User) Manages(c *Course) bool {
-	return c != nil && (u.Role == RoleAdmin || (u.Role == RoleTeacher && c.TeacherID == u.ID))
+// Manages reports whether the user may manage a class: its owner, or any
+// admin.
+func (u *User) Manages(c *Class) bool {
+	return c != nil && (u.Role == RoleAdmin || (u.Role == RoleTeacher && c.OwnerID == u.ID))
 }
 
-// TeacherScope is the teacher_id that queries over courses must be limited
+// TeacherScope is the owner_id that queries over classes must be limited
 // to for this user, or nil when an admin may see every teacher's data.
 func (u *User) TeacherScope() *uuid.UUID {
 	if u.Role == RoleAdmin {
@@ -103,28 +103,24 @@ func (u *User) TeacherScope() *uuid.UUID {
 	return &id
 }
 
-type Course struct {
-	ID          uuid.UUID `gorm:"type:uuid;primaryKey"`
-	TeacherID   uuid.UUID `gorm:"type:uuid"`
-	Title       string
-	Description *string
-	IsActive    *bool
-	CreatedAt   *time.Time
-
-	Teacher *User `gorm:"foreignKey:TeacherID"`
-}
-
-func (Course) TableName() string { return "courses" }
-
+// Class is the unit of everything (PRD p.5): it owns its students, tasks,
+// materials and chats. Its state comes from the dates (see ClassState).
 type Class struct {
 	ID          uuid.UUID `gorm:"type:uuid;primaryKey"`
-	CourseID    uuid.UUID `gorm:"type:uuid"`
+	Number      int       `gorm:"->"` // identity, assigned by Postgres; shown as CLS-0001
+	OwnerID     uuid.UUID `gorm:"type:uuid"`
 	Name        string
 	Description *string
-	IsActive    *bool
-	CreatedAt   *time.Time
+	// StartDate and EndDate are DATE columns: a day in the school's time
+	// zone, held as midnight UTC.
+	StartDate time.Time `gorm:"type:date"`
+	EndDate   time.Time `gorm:"type:date"`
+	// InviteCode is what students join with until InviteExpiresAt.
+	InviteCode      *string
+	InviteExpiresAt *time.Time
+	CreatedAt       *time.Time
 
-	Course *Course `gorm:"foreignKey:CourseID"`
+	Owner *User `gorm:"foreignKey:OwnerID"`
 }
 
 func (Class) TableName() string { return "classes" }
@@ -139,20 +135,54 @@ type Enrollment struct {
 func (Enrollment) TableName() string { return "enrollments" }
 
 type Task struct {
-	ID          uuid.UUID  `gorm:"type:uuid;primaryKey"`
-	CourseID    uuid.UUID  `gorm:"type:uuid"`
-	ClassID     *uuid.UUID `gorm:"type:uuid"`
+	ID          uuid.UUID `gorm:"type:uuid;primaryKey"`
+	ClassID     uuid.UUID `gorm:"type:uuid"`
 	Title       string
 	Description *string
 	DueDate     *time.Time
 	IsActive    bool
-	// AgentID is the tutor agent its chats use; nil means the default.
-	AgentID   *uuid.UUID `gorm:"type:uuid"`
+	// AgentID is the tutor agent its chats use (required).
+	AgentID   uuid.UUID `gorm:"type:uuid"`
 	CreatedAt time.Time
 	UpdatedAt time.Time
 }
 
 func (Task) TableName() string { return "tasks" }
+
+// ClassMaterial is a file in a class's Materials tab: download only (PRD
+// T-11). The bytes live in object storage under ObjectKey (D-010).
+type ClassMaterial struct {
+	ID          uuid.UUID `gorm:"type:uuid;primaryKey"`
+	ClassID     uuid.UUID `gorm:"type:uuid"`
+	FileName    string
+	FileType    string
+	SizeBytes   int64
+	ObjectKey   string
+	ContentType string
+	UploadedBy  *uuid.UUID `gorm:"type:uuid"`
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+}
+
+func (ClassMaterial) TableName() string { return "class_materials" }
+
+// TaskImage is an image in a task's instructions (PRD p.7: PNG, JPG or
+// WebP, up to 5 MB, at most 10 per task), stored under ObjectKey (D-010).
+// TaskID is nil until a save uses it; unattached images are swept after a
+// day (D-012).
+type TaskImage struct {
+	ID          uuid.UUID  `gorm:"type:uuid;primaryKey"`
+	ClassID     uuid.UUID  `gorm:"type:uuid"`
+	TaskID      *uuid.UUID `gorm:"type:uuid"`
+	ObjectKey   string
+	ContentType string
+	SizeBytes   int64
+	UploadedBy  *uuid.UUID `gorm:"type:uuid"`
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+}
+
+func (TaskImage) TableName() string { return "task_images" }
 
 // TutorAgent is a named set of instructions for the AI tutor; a task picks
 // one. Number is shown as AGT-0001.

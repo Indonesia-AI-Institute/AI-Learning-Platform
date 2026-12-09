@@ -38,8 +38,9 @@ type TutorAgentRepository interface {
 	// MakeDefault moves the default to id and shares it, in one transaction.
 	// Tasks that followed the old default are pinned to it.
 	MakeDefault(ctx context.Context, id uuid.UUID) error
-	// Delete removes a non-default agent; its tasks fall back to the default
-	// through ON DELETE SET NULL. ErrDefaultAgent for the default.
+	// Delete removes a non-default agent that no task uses (PRD: deleting
+	// is blocked while any task uses the agent). ErrDefaultAgent for the
+	// default, *AgentInUseError while tasks use it.
 	Delete(ctx context.Context, id uuid.UUID) error
 }
 
@@ -47,13 +48,12 @@ type tutorAgentRepository struct{ db *gorm.DB }
 
 func NewTutorAgentRepository(db *gorm.DB) TutorAgentRepository { return &tutorAgentRepository{db: db} }
 
-// rows selects agents with owner and task count. The default agent also
-// counts the tasks that name no agent, since those use it.
+// rows selects agents with owner and task count.
 func (r *tutorAgentRepository) rows(ctx context.Context, where string, args ...any) ([]AgentRow, error) {
 	var out []AgentRow
 	q := r.db.WithContext(ctx).Table("tutor_agents AS a").
 		Select(`a.*, u.full_name AS owner_name, u.role AS owner_role,
-			(SELECT count(*) FROM tasks t WHERE t.agent_id = a.id OR (a.is_default AND t.agent_id IS NULL)) AS task_count`).
+			(SELECT count(*) FROM tasks t WHERE t.agent_id = a.id) AS task_count`).
 		Joins("LEFT JOIN users u ON u.id = a.owner_id")
 	if where != "" {
 		q = q.Where(where, args...)
@@ -117,7 +117,19 @@ func (r *tutorAgentRepository) MakeDefault(ctx context.Context, id uuid.UUID) er
 func (r *tutorAgentRepository) Delete(ctx context.Context, id uuid.UUID) error {
 	// The condition is part of the DELETE, so a concurrent make-default
 	// cannot slip the default out from under the check.
+	var used int64
+	if err := r.db.WithContext(ctx).Model(&model.Task{}).Where("agent_id = ?", id).Count(&used).Error; err != nil {
+		return err
+	}
+	if used > 0 {
+		return &AgentInUseError{N: used}
+	}
 	res := r.db.WithContext(ctx).Where("id = ? AND NOT is_default", id).Delete(&model.TutorAgent{})
+	if errors.Is(res.Error, gorm.ErrForeignKeyViolated) {
+		// A task took the agent between the count and the delete; the
+		// foreign key (ON DELETE RESTRICT) refused it.
+		return &AgentInUseError{N: 1}
+	}
 	if res.Error != nil {
 		return res.Error
 	}
@@ -133,3 +145,8 @@ func (r *tutorAgentRepository) Delete(ctx context.Context, id uuid.UUID) error {
 	}
 	return nil
 }
+
+// AgentInUseError is a delete refused because N tasks still use the agent.
+type AgentInUseError struct{ N int64 }
+
+func (e *AgentInUseError) Error() string { return "agent is used by tasks" }

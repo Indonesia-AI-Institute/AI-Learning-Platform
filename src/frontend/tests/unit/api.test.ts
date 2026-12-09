@@ -142,7 +142,7 @@ describe("api account-status redirect", () => {
   }
 
   // axios.isAxiosError() only checks this flag, so a plain object will do.
-  function coded(code: string, url = "/courses/") {
+  function coded(code: string, url = "/classes/") {
     return {
       isAxiosError: true,
       config: { url },
@@ -151,7 +151,7 @@ describe("api account-status redirect", () => {
   }
 
   it("sends a suspended session to its status page", async () => {
-    setLocation("/courses");
+    setLocation("/classes");
     await expect(reject(coded("account_suspended"))).rejects.toBeDefined();
     expect(window.location.href).toBe("/account-status?state=suspended");
   });
@@ -172,7 +172,7 @@ describe("api account-status redirect", () => {
   it("does not redirect to the page it is already on", async () => {
     setLocation("/set-password");
     window.location.href = "unchanged";
-    await expect(reject(coded("password_change_required", "/courses/"))).rejects.toBeDefined();
+    await expect(reject(coded("password_change_required", "/classes/"))).rejects.toBeDefined();
     expect(window.location.href).toBe("unchanged");
   });
 

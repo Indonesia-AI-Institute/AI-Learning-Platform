@@ -15,7 +15,6 @@ export interface UserSummary {
   teachers: number;
   students: number;
   admins: number;
-  courses: number;
   classes: number;
 }
 

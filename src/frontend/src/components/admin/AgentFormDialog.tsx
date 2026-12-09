@@ -140,7 +140,7 @@ function AgentFormBody({ mode, agent, close }: { mode: AgentFormMode; agent: Tut
           <Info className="mt-0.5 size-4 shrink-0" aria-hidden />
           <p>
             <span className="font-semibold text-foreground">Added automatically. </span>
-            The course name, task title and task instructions are given to the tutor in every chat. You do not need to write them.
+            The class name, task title and task instructions are given to the tutor in every chat. You do not need to write them.
           </p>
         </div>
 

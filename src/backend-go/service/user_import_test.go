@@ -302,7 +302,7 @@ func (u *importUsers) Create(_ context.Context, m *model.User) error {
 // it asks the database once however many rows there are.
 func TestImportValidateMarksRowsThatAlreadyExist(t *testing.T) {
 	repo := &importUsers{takenEmails: []string{"taken@school.sch.id"}, takenIDs: []string{"2024-9"}}
-	svc := NewUserAdminService(repo, nil, nil, nil)
+	svc := NewUserAdminService(repo, nil, nil)
 
 	rows, err := svc.ImportValidate(context.Background(), importHeader+
 		"Budi,budi@school.sch.id,2024-1,student\n"+
@@ -333,7 +333,7 @@ func TestImportValidateMarksRowsThatAlreadyExist(t *testing.T) {
 // only: nothing re-serves it, so the counts and the list must agree.
 func TestImportCreatesOnlyThePassingRows(t *testing.T) {
 	repo := &importUsers{takenEmails: []string{"taken@school.sch.id"}}
-	svc := NewUserAdminService(repo, nil, nil, nil)
+	svc := NewUserAdminService(repo, nil, nil)
 
 	out, err := svc.Import(context.Background(), importHeader+
 		"Budi,budi@school.sch.id,2024-1,student\n"+
@@ -372,7 +372,7 @@ func TestImportCreatesOnlyThePassingRows(t *testing.T) {
 // be reported for a file where 201 rows never made it.
 func TestImportCountsAccountForEveryRow(t *testing.T) {
 	repo := &importUsers{}
-	svc := NewUserAdminService(repo, nil, nil, nil)
+	svc := NewUserAdminService(repo, nil, nil)
 
 	out, err := svc.Import(context.Background(), importHeader+
 		"Budi,budi@school.sch.id,2024-1,student\n"+
@@ -408,7 +408,7 @@ func TestImportKeepsWhatItCreatedWhenARowFails(t *testing.T) {
 	importWorkers = 1
 
 	repo := &importUsers{failOn: "sari@school.sch.id", failErr: errors.New("connection reset")}
-	svc := NewUserAdminService(repo, nil, nil, nil)
+	svc := NewUserAdminService(repo, nil, nil)
 
 	out, err := svc.Import(context.Background(), importHeader+
 		"Budi,budi@school.sch.id,2024-1,student\n"+
@@ -452,7 +452,7 @@ func TestImportKeepsWhatItCreatedWhenARowFails(t *testing.T) {
 // this also pins that a created account carries the row's ID number.
 func TestImportStoresTheRowsIDNumber(t *testing.T) {
 	repo := &importUsers{}
-	svc := NewUserAdminService(repo, nil, nil, nil)
+	svc := NewUserAdminService(repo, nil, nil)
 
 	if _, err := svc.Import(context.Background(), importHeader+
 		"Budi,budi@school.sch.id,2024-1,student\n"); err != nil {

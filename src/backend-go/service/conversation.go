@@ -39,6 +39,50 @@ type ConversationService struct {
 	classifier *agent.Classifier
 	analytics  *AnalyticsService
 	tutors     *TutorAgentService
+	images     TutorImageLoader
+	multimodal bool
+}
+
+// TutorImageLoader reads task images for the tutor (TaskImageService).
+type TutorImageLoader interface {
+	Load(ctx context.Context, ids []uuid.UUID) []TutorImage
+}
+
+// SetTaskImages lets the tutor see the task's images when the chat model
+// is multimodal (DEFAULT_LLM_MULTIMODAL, D-012). Off, the tutor still gets
+// the instructions' text, with each image named by its caption.
+func (c *ConversationService) SetTaskImages(loader TutorImageLoader, multimodal bool) {
+	c.images, c.multimodal = loader, multimodal
+}
+
+// tutorImages is the task's images as the model receives them, or nil when
+// the model cannot take images.
+func (c *ConversationService) tutorImages(ctx context.Context, ids []uuid.UUID) []llm.Image {
+	if !c.multimodal || c.images == nil || len(ids) == 0 {
+		return nil
+	}
+	var out []llm.Image
+	for _, img := range c.images.Load(ctx, ids) {
+		out = append(out, llm.Image{ContentType: img.ContentType, Data: img.Data})
+	}
+	return out
+}
+
+// withImages attaches the task's images to the first student turn left in
+// the context, so they go with every request (models keep no state) and
+// sit where both OpenAI and Anthropic accept images: in a user message.
+func withImages(msgs []llm.Message, imgs []llm.Image) []llm.Message {
+	if len(imgs) == 0 {
+		return msgs
+	}
+	for i := range msgs {
+		if msgs[i].Role == "user" {
+			out := append([]llm.Message(nil), msgs...)
+			out[i].Images = imgs
+			return out
+		}
+	}
+	return msgs
 }
 
 func NewConversationService(sessions *SessionService, history repository.ChatHistoryRepository, agents *agent.Registry,
@@ -49,30 +93,38 @@ func NewConversationService(sessions *SessionService, history repository.ChatHis
 
 // taskAgent is the tutor for a session's chat: the base agent speaking with
 // the prompt of the task's tutor agent (or the default agent's). With no
-// tutor agent at all, the base agent keeps its own YAML prompt.
+// tutor agent at all, the base agent keeps its own YAML prompt. It also
+// returns the images the task's instructions show, in their order.
 func (c *ConversationService) taskAgent(ctx context.Context, user *model.User, sess *model.ChatSession,
-	base agent.Agent) (agent.Agent, error) {
+	base agent.Agent) (agent.Agent, []uuid.UUID, error) {
 	prompted, ok := base.(agent.Prompted)
 	if !ok || c.tutors == nil {
-		return base, nil
+		return base, nil, nil
 	}
 	task, err := c.sessions.tasks.Get(ctx, sess.TaskID)
 	if err != nil || task == nil {
-		return base, err
+		return base, nil, err
 	}
-	tutor, err := c.tutors.Resolve(ctx, task.AgentID)
+	tutor, err := c.tutors.Resolve(ctx, &task.AgentID)
 	if err != nil || tutor == nil {
-		return base, err
+		return base, nil, err
 	}
-	course, err := c.sessions.courses.Get(ctx, task.CourseID)
+	class, err := c.sessions.classes.Get(ctx, task.ClassID)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	pc := PromptContext{TaskTitle: task.Title, TaskInstructions: task.Description, StudentName: user.FullName}
-	if course != nil {
-		pc.CourseName = course.Title
+	// The prompt takes the instructions as text (PRD p.26); the images
+	// travel separately, when the model can see them.
+	var images []uuid.UUID
+	pc := PromptContext{TaskTitle: task.Title, StudentName: user.FullName}
+	if task.Description != nil {
+		text, ids := InstructionsText(*task.Description)
+		pc.TaskInstructions, images = &text, ids
 	}
-	return prompted.WithPrompt(AssemblePrompt(tutor, pc)), nil
+	if class != nil {
+		pc.ClassName = class.Name
+	}
+	return prompted.WithPrompt(AssemblePrompt(tutor, pc)), images, nil
 }
 
 // trimContext keeps the newest messages whose estimated size fits.
@@ -138,11 +190,24 @@ func (c *ConversationService) StartSessionStream(ctx context.Context, user *mode
 	if !sess.IsActive {
 		return nil, valueErr(MsgSessionInactive)
 	}
+	if user.Role == model.RoleStudent {
+		task, err := c.sessions.tasks.Get(ctx, sess.TaskID)
+		if err != nil {
+			return nil, err
+		}
+		if task == nil {
+			return nil, valueErr(msgNoTask)
+		}
+		if _, err := c.sessions.ChatOpen(ctx, user.ID, task); err != nil {
+			return nil, err
+		}
+	}
 	ag, err := c.agents.Get(agentType)
 	if err != nil {
 		return nil, err
 	}
-	if ag, err = c.taskAgent(ctx, user, sess, ag); err != nil {
+	ag, images, err := c.taskAgent(ctx, user, sess, ag)
+	if err != nil {
 		return nil, err
 	}
 	// Writes from here on must not be cut short by the client leaving.
@@ -157,6 +222,7 @@ func (c *ConversationService) StartSessionStream(ctx context.Context, user *mode
 	if err != nil {
 		return nil, err
 	}
+	msgs = withImages(msgs, c.tutorImages(db, images))
 	assistant := &model.ChatHistory{SessionID: sessionID, Role: model.MessageRoleAssistant, Status: model.MessageStreaming}
 	if err := c.addMessage(db, assistant); err != nil {
 		return nil, err

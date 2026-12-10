@@ -54,8 +54,25 @@ func TestMinIORoundTrip(t *testing.T) {
 		t.Fatalf("got %q size %d type %q", got, obj.Size, obj.ContentType)
 	}
 
+	// A copy is its own object: it outlives the source (PRD p.36).
+	if err := s.Copy(ctx, "materials/c/m", "materials/d/m"); err != nil {
+		t.Fatalf("Copy: %v", err)
+	}
+	if err := s.Copy(ctx, "materials/c/missing", "materials/d/x"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("Copy of a missing object: %v, want ErrNotFound", err)
+	}
+
 	if err := s.Delete(ctx, "materials/c/m"); err != nil {
 		t.Fatal(err)
+	}
+	copied, err := s.Get(ctx, "materials/d/m")
+	if err != nil {
+		t.Fatalf("copy after the source was deleted: %v", err)
+	}
+	got, _ = io.ReadAll(copied.Body)
+	copied.Body.Close()
+	if !bytes.Equal(got, body) || copied.ContentType != "application/pdf" {
+		t.Fatalf("copy: got %q type %q", got, copied.ContentType)
 	}
 	if _, err := s.Get(ctx, "materials/c/m"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("after delete: %v, want ErrNotFound", err)

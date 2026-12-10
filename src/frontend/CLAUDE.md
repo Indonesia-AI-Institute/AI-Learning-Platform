@@ -154,6 +154,8 @@ only `.env.be`/`.env.fe`, no third orchestration-only env file) — if
 | `src/app/(dashboard)/admin/users/page.tsx` | Admin only: account approval and management |
 | `src/app/(dashboard)/admin/agents/page.tsx` | Admin only: tutor agents, the instructions a task's AI tutor follows |
 | `src/app/(dashboard)/admin/classes/**` | Admin only: every class (owner, dates, state), its students and invitation code. There are no courses (D-001). Built from the `Admin-Classes` / `Admin-ClassDetail` designs with the PRD's behaviour (D-008): the detail has Students, Tasks (list, New task, Edit, delete) and Materials tabs; `ClassChatsTab` is built but hidden until WP-6 |
+| `src/app/(dashboard)/classes/page.tsx` | Teachers and admins: `TeacherClassesScreen`, every school class (`GET /classes/school`) with Copy on all cards and Edit, Delete, Manage, Invitation only on their own (PRD T-1..T-4, D-017, D-018); students: their enrolled classes (WP-9 restyles it). "Manage class" opens the old `/classes/[classId]` until WP-8 |
+| `src/components/classes/` | `ClassesBoard` (search, state filter, cards, pagination and the class dialogs, shared by the admin and teacher Classes pages; `scope` picks `/admin/classes` or `/classes` routes), `CopyClassDialog` (teacher copy, PRD TS-2), `ClassStateBadge`. The admin copy is `ClassFormDialog` with `copyOf` (AS-5) |
 | `src/app/(dashboard)/literacy/results/**` | Teachers and admins: literacy results (`TeacherLiteracyScreen`), and for graders and admins an attempt's answers with Revise / Restore AI grade (`LiteracyAttemptScreen`, `ReviseGradeDialog`). PRD rules over the designs (D-013): no "Reviewed" status, non-graders see scores only |
 | `src/lib/literacy.ts`, `src/hooks/useLiteracy.ts` | Review-status labels, totals (mirroring the API), the revision checks (0..max, reason 10–500), dates in Asia/Jakarta; the grade mutations, which refresh results, the dashboard and the admin Students tab |
 | `src/app/(dashboard)/**/page.tsx` | Protected pages — classes, tasks, chat, analytics; `/enrollments/join` takes an 8-character invitation code only |
@@ -217,6 +219,13 @@ with React Testing Library and mocks the network boundary with
 [MSW](https://mswjs.io) rather than mocking service modules — this
 verifies hook → service → axios → (mocked) HTTP actually wires up
 correctly, not just that a mocked function got called.
+
+**Unit tests are table-driven:** a `cases` array of named rows looped with
+`for (const c of cases) it(c.name, ...)` (or `it.each`), not one
+hand-written `it` per scenario. A test of shared module state (the
+redirect guard in `api.test.ts`) sets that state up in each case rather
+than relying on the order the cases run in. MSW screen flows in
+`tests/integration/` may stay scenario-style.
 
 **Test infrastructure, if you're touching it:**
 - `bunfig.toml`'s `[test] preload` lists three files, **in this exact

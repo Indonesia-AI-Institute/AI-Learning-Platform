@@ -15,51 +15,45 @@ type adminUsers struct {
 
 func (u adminUsers) AdminExists(context.Context) (bool, error) { return u.exists, nil }
 
-// SETUP_CODE is a toggle: set, it is the code (and never logged); unset, a
-// code is generated for the startup log.
-func TestSetupCodeConfiguredOrGenerated(t *testing.T) {
-	ctx := context.Background()
-
-	configured, err := NewSetupService(adminUsers{}, "my-fixed-code")
-	if err != nil {
-		t.Fatal(err)
+// SETUP_CODE is a toggle: set, it is the code (and never logged); unset,
+// a code is generated for the startup log. Once any admin exists, setup is
+// closed even with the right code.
+func TestSetupVerify(t *testing.T) {
+	cases := []struct {
+		name          string
+		configured    string
+		adminExists   bool
+		guess         func(generated string) string
+		wantGenerated bool
+		check         func(err error) bool
+	}{
+		{"configured code, any case and spacing", "my-fixed-code", false, func(string) string { return "MY FIXED CODE" }, false,
+			func(err error) bool { return err == nil }},
+		{"configured code, wrong guess", "my-fixed-code", false, func(string) string { return "other" }, false,
+			func(err error) bool { _, ok := IsPermissionError(err); return ok }},
+		{"generated code", "  ", false, func(g string) string { return g }, true,
+			func(err error) bool { return err == nil }},
+		{"generated code, empty guess", "  ", false, func(string) string { return "" }, true,
+			func(err error) bool { return err != nil }},
+		{"closed once an admin exists", "code", true, func(string) string { return "code" }, false,
+			func(err error) bool { _, ok := err.(*ConflictError); return ok }},
 	}
-	if _, generated := configured.GeneratedCode(); generated {
-		t.Error("a configured SETUP_CODE must not be reported as generated")
-	}
-	if err := configured.Verify(ctx, "MY FIXED CODE"); err != nil {
-		t.Errorf("configured code rejected: %v", err)
-	}
-	if _, isPerm := IsPermissionError(configured.Verify(ctx, "other")); !isPerm {
-		t.Error("a wrong code must be a PermissionError")
-	}
-
-	generated, err := NewSetupService(adminUsers{}, "  ")
-	if err != nil {
-		t.Fatal(err)
-	}
-	code, isGenerated := generated.GeneratedCode()
-	if !isGenerated || code == "" {
-		t.Fatalf("no code generated for an empty SETUP_CODE: %q %v", code, isGenerated)
-	}
-	if err := generated.Verify(ctx, code); err != nil {
-		t.Errorf("generated code rejected: %v", err)
-	}
-	if err := generated.Verify(ctx, ""); err == nil {
-		t.Error("an empty code was accepted")
-	}
-}
-
-// Once any admin exists, setup is closed even with the right code.
-func TestSetupClosedOnceAnAdminExists(t *testing.T) {
-	s, err := NewSetupService(adminUsers{exists: true}, "code")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := s.Verify(context.Background(), "code").(*ConflictError); !ok {
-		t.Fatal("setup must answer a conflict once an admin exists")
-	}
-	if required, _ := s.Required(context.Background()); required {
-		t.Fatal("setup reported as required with an admin present")
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			s, err := NewSetupService(adminUsers{exists: c.adminExists}, c.configured)
+			if err != nil {
+				t.Fatal(err)
+			}
+			code, generated := s.GeneratedCode()
+			if generated != c.wantGenerated || (generated && code == "") {
+				t.Fatalf("generated %v %q", generated, code)
+			}
+			if err := s.Verify(context.Background(), c.guess(code)); !c.check(err) {
+				t.Fatalf("Verify: %v", err)
+			}
+			if required, _ := s.Required(context.Background()); required == c.adminExists {
+				t.Fatalf("required = %v with admin present = %v", required, c.adminExists)
+			}
+		})
 	}
 }

@@ -24,17 +24,28 @@ func (s *stubLoader) Load(_ context.Context, ids []uuid.UUID) []TutorImage {
 // setting is read in both states.
 func TestTutorImagesFollowTheMultimodalSetting(t *testing.T) {
 	ids := []uuid.UUID{uuid.New(), uuid.New()}
-	for _, on := range []bool{false, true} {
-		loader := &stubLoader{}
-		c := &ConversationService{}
-		c.SetTaskImages(loader, on)
-		got := c.tutorImages(context.Background(), ids)
-		if on && (len(got) != 2 || got[1].Data[0] != 1 || loader.calls != 1) {
-			t.Errorf("multimodal: %+v (loads %d)", got, loader.calls)
-		}
-		if !on && (got != nil || loader.calls != 0) {
-			t.Errorf("text only: %+v (loads %d)", got, loader.calls)
-		}
+	cases := []struct {
+		name       string
+		multimodal bool
+		wantImages int
+		wantLoads  int
+	}{
+		{"text only", false, 0, 0},
+		{"multimodal", true, 2, 1},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			loader := &stubLoader{}
+			conv := &ConversationService{}
+			conv.SetTaskImages(loader, c.multimodal)
+			got := conv.tutorImages(context.Background(), ids)
+			if len(got) != c.wantImages || loader.calls != c.wantLoads {
+				t.Fatalf("%d images, %d loads", len(got), loader.calls)
+			}
+			if c.wantImages > 0 && got[1].Data[0] != 1 {
+				t.Fatalf("images out of order: %+v", got)
+			}
+		})
 	}
 }
 
@@ -42,22 +53,35 @@ func TestTutorImagesFollowTheMultimodalSetting(t *testing.T) {
 // system or assistant message, and the caller's slice is not changed.
 func TestWithImagesUsesTheFirstStudentTurn(t *testing.T) {
 	imgs := []llm.Image{{ContentType: "image/png", Data: []byte("x")}}
-	msgs := []llm.Message{
+	all := []llm.Message{
 		{Role: "system", Content: "tutor"},
 		{Role: "user", Content: "first"},
 		{Role: "assistant", Content: "reply"},
 		{Role: "user", Content: "second"},
 	}
-	out := withImages(msgs, imgs)
-	for i, m := range out {
-		if (i == 1) != (len(m.Images) == 1) {
-			t.Errorf("message %d (%s) images: %d", i, m.Role, len(m.Images))
-		}
+	cases := []struct {
+		name string
+		msgs []llm.Message
+		with int // index of the message that carries the images; -1 none
+	}{
+		{"first student turn", all, 1},
+		{"student turn after the reply", all[2:], 1},
+		{"no student turn: not on the system prompt", all[:1], -1},
 	}
-	if len(msgs[1].Images) != 0 {
-		t.Error("input slice was changed")
-	}
-	if got := withImages(msgs[:1], imgs); len(got[0].Images) != 0 {
-		t.Error("no student turn: images must not go on the system prompt")
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			in := append([]llm.Message(nil), c.msgs...)
+			out := withImages(in, imgs)
+			for i, m := range out {
+				if (i == c.with) != (len(m.Images) == 1) {
+					t.Fatalf("message %d (%s) images: %d", i, m.Role, len(m.Images))
+				}
+			}
+			for i, m := range in {
+				if len(m.Images) != 0 {
+					t.Fatalf("input message %d was changed", i)
+				}
+			}
+		})
 	}
 }

@@ -5,49 +5,61 @@ import (
 	"testing"
 )
 
-// Vectors produced by passlib 1.7.4 in the Python backend's container:
-//
-//	bcrypt_sha256.using(rounds=4).hash(password)
-var passlibVectors = []struct{ password, hash string }{
-	{"correct horse battery", "$bcrypt-sha256$v=2,t=2b,r=4$1B6fwBEwQN0YJnD1OpV2ke$SpJgLd1TRxhgyU.lc/2UpOaP7bFhifi"},
-	{"pässwörd-ünïcode", "$bcrypt-sha256$v=2,t=2b,r=4$dIMU4raatqlWYcWjG3cI8e$SRiRJ0O8TMOagEJ64SqQ4LEYgzGf0e."},
-}
-
-func TestCheckPasswordAcceptsPasslibHashes(t *testing.T) {
-	for _, v := range passlibVectors {
-		if !CheckPassword(v.password, v.hash) {
-			t.Errorf("passlib hash for %q was rejected", v.password)
-		}
-		if CheckPassword(v.password+"x", v.hash) {
-			t.Errorf("wrong password accepted for %q", v.password)
-		}
-	}
-}
-
-func TestHashPasswordRoundTripsInPasslibFormat(t *testing.T) {
-	h, err := hashPasswordCost("Password123!", 4)
+// Hashes produced by passlib 1.7.4 in the retired Python backend's
+// container (bcrypt_sha256.using(rounds=4).hash(password)), and one made
+// here, must verify; other formats must not.
+func TestCheckPassword(t *testing.T) {
+	ours, err := hashPasswordCost("Password123!", 4)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bcryptSHA256V2.MatchString(h) {
-		t.Fatalf("not a passlib bcrypt_sha256 v2 hash: %s", h)
+	cases := []struct {
+		name, password, hash string
+		want                 bool
+	}{
+		{"passlib hash", "correct horse battery", "$bcrypt-sha256$v=2,t=2b,r=4$1B6fwBEwQN0YJnD1OpV2ke$SpJgLd1TRxhgyU.lc/2UpOaP7bFhifi", true},
+		{"passlib hash, wrong password", "correct horse batteryx", "$bcrypt-sha256$v=2,t=2b,r=4$1B6fwBEwQN0YJnD1OpV2ke$SpJgLd1TRxhgyU.lc/2UpOaP7bFhifi", false},
+		{"passlib hash, unicode", "pässwörd-ünïcode", "$bcrypt-sha256$v=2,t=2b,r=4$dIMU4raatqlWYcWjG3cI8e$SRiRJ0O8TMOagEJ64SqQ4LEYgzGf0e.", true},
+		{"passlib hash, unicode, wrong password", "pässwörd-ünïcodex", "$bcrypt-sha256$v=2,t=2b,r=4$dIMU4raatqlWYcWjG3cI8e$SRiRJ0O8TMOagEJ64SqQ4LEYgzGf0e.", false},
+		{"our hash", "Password123!", ours, true},
+		{"our hash, wrong password", "Password123", ours, false},
+		{"empty hash", "anything", "", false},
+		// passlib's context would reject plain bcrypt too.
+		{"plain bcrypt", "anything", "$2b$12$abcdefghijklmnopqrstuuJ9oZ9pA8z7oQ5c3m1nYk2yq6f1b5h3a", false},
+		{"cost out of range", "anything", "$bcrypt-sha256$v=2,t=2b,r=99$1B6fwBEwQN0YJnD1OpV2ke$SpJgLd1TRxhgyU.lc/2UpOaP7bFhifi", false},
 	}
-	if salt := strings.Split(h, "$")[3]; !strings.ContainsRune(".Oeu", rune(salt[21])) {
-		t.Fatalf("salt %q ends in a character passlib rejects", salt)
-	}
-	if !CheckPassword("Password123!", h) || CheckPassword("Password123", h) {
-		t.Fatal("hash does not verify correctly")
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := CheckPassword(c.password, c.hash); got != c.want {
+				t.Fatalf("CheckPassword = %v, want %v", got, c.want)
+			}
+		})
 	}
 }
 
-func TestCheckPasswordRejectsOtherFormats(t *testing.T) {
-	for _, h := range []string{
-		"",
-		"$2b$12$abcdefghijklmnopqrstuuJ9oZ9pA8z7oQ5c3m1nYk2yq6f1b5h3a", // plain bcrypt: passlib's context would reject it too
-		"$bcrypt-sha256$v=2,t=2b,r=99$1B6fwBEwQN0YJnD1OpV2ke$SpJgLd1TRxhgyU.lc/2UpOaP7bFhifi",
-	} {
-		if CheckPassword("anything", h) {
-			t.Errorf("accepted %q", h)
-		}
+// A new hash is in passlib's bcrypt_sha256 v2 format, with a salt passlib
+// accepts.
+func TestHashPasswordFormat(t *testing.T) {
+	cases := []struct {
+		name     string
+		password string
+	}{
+		{"ascii", "Password123!"},
+		{"unicode", "pässwörd-ünïcode"},
+		{"long", strings.Repeat("x", 100)},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			h, err := hashPasswordCost(c.password, 4)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bcryptSHA256V2.MatchString(h) {
+				t.Fatalf("not a passlib bcrypt_sha256 v2 hash: %s", h)
+			}
+			if salt := strings.Split(h, "$")[3]; !strings.ContainsRune(".Oeu", rune(salt[21])) {
+				t.Fatalf("salt %q ends in a character passlib rejects", salt)
+			}
+		})
 	}
 }

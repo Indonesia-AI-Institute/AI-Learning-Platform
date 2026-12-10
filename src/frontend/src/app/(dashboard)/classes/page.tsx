@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
+import { TeacherClassesScreen } from "@/components/classes/TeacherClassesScreen";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { managesClasses } from "@/lib/roles";
 import { classService } from "@/services/class.service";
@@ -13,26 +14,32 @@ import { ClassStateBadge } from "@/components/classes/ClassStateBadge";
 import { formatDay } from "@/lib/catalog";
 import type { ClassState } from "@/types/class.types";
 import { Input } from "@/components/ui/input";
-import { Users, Plus, ArrowRight, Search } from "lucide-react";
+import { Users, ArrowRight, Search } from "lucide-react";
 
+// Teachers (and admins) get the school's Classes page (PRD T-1..T-4);
+// students their own classes (WP-9 restyles that).
 export default function ClassesPage() {
-  const router = useRouter();
   const { user } = useCurrentUser();
-  const isTeacher = managesClasses(user);
+  if (!user) {
+    return (
+      <DashboardLayout title="Classes">
+        <p className="text-muted-foreground text-sm">Loading...</p>
+      </DashboardLayout>
+    );
+  }
+  if (managesClasses(user)) return <TeacherClassesScreen />;
+  return <StudentClasses />;
+}
+
+function StudentClasses() {
+  const router = useRouter();
 
   const [search, setSearch] = useState("");
   const [filterStatus, setFilterStatus] = useState<"all" | ClassState>("all");
 
-  const { data: teacherClasses, isLoading: loadingTeacher } = useQuery({
-    queryKey: ["myClasses"],
-    queryFn: () => classService.getMyClasses(),
-    enabled: isTeacher,
-  });
-
   const { data: enrollments, isLoading: loadingEnrollments } = useQuery({
     queryKey: ["myEnrollments"],
     queryFn: () => enrollmentService.getMyEnrollments(),
-    enabled: !isTeacher,
   });
 
   const { data: enrolledClasses, isLoading: loadingClasses } = useQuery({
@@ -43,11 +50,11 @@ export default function ClassesPage() {
         enrollments.map((e) => classService.getClassDetail(e.class_id))
       );
     },
-    enabled: !isTeacher && !!enrollments,
+    enabled: !!enrollments,
   });
 
-  const isLoading = isTeacher ? loadingTeacher : loadingEnrollments || loadingClasses;
-  const allClasses = isTeacher ? teacherClasses : enrolledClasses;
+  const isLoading = loadingEnrollments || loadingClasses;
+  const allClasses = enrolledClasses;
 
   const filtered = useMemo(() => {
     if (!allClasses) return [];
@@ -68,15 +75,9 @@ export default function ClassesPage() {
           <div>
             <h2 className="text-2xl font-semibold">Classes</h2>
             <p className="text-muted-foreground text-sm mt-1">
-              {isTeacher ? "Classes you manage" : "Classes you are enrolled in"}
+              Classes you are enrolled in
             </p>
           </div>
-          {isTeacher && (
-            <Button onClick={() => router.push("/classes/create")} size="sm">
-              <Plus className="w-4 h-4" />
-              New class
-            </Button>
-          )}
         </div>
 
         {/* Search & Filter */}
@@ -115,7 +116,7 @@ export default function ClassesPage() {
             <p className="font-medium">
               {search || filterStatus !== "all" ? "No classes match your filter" : "No classes yet"}
             </p>
-            {!isTeacher && !search && filterStatus === "all" && (
+            {!search && filterStatus === "all" && (
               <Button size="sm" className="mt-3" onClick={() => router.push("/enrollments/join")}>
                 Join with a code
               </Button>

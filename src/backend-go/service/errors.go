@@ -46,6 +46,14 @@ func IsPermissionError(err error) (*PermissionError, bool) {
 
 func conflictErr(msg string) error { return &ConflictError{Msg: msg} }
 
+// UnavailableError is a request that could not finish because a service it
+// needs (object storage) failed; the client may try again (503).
+type UnavailableError struct{ Msg string }
+
+func (e *UnavailableError) Error() string { return e.Msg }
+
+func unavailableErr(msg string) error { return &UnavailableError{Msg: msg} }
+
 // AccountStatusError is a sign-in (or a request with a still-valid token)
 // by an account that is not ACTIVE. The HTTP layer answers 403 with the
 // code, which the web app uses to show the matching status page.

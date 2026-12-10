@@ -53,6 +53,21 @@
     },
     {
       "method": "GET",
+      "path": "/classes/school",
+      "handler": "Catalog.SchoolClasses"
+    },
+    {
+      "method": "POST",
+      "path": "/classes/:class_id/copy",
+      "handler": "Catalog.CopyClass"
+    },
+    {
+      "method": "POST",
+      "path": "/classes/:class_id/invite-code",
+      "handler": "Catalog.OwnInviteCode"
+    },
+    {
+      "method": "GET",
       "path": "/classes/:class_id",
       "handler": "Class.Detail"
     },

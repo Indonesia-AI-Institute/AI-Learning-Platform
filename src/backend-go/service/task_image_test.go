@@ -151,192 +151,304 @@ func figure(id uuid.UUID) string { return `<figure><img src="` + ImageURL(id) + 
 
 // PRD p.7: PNG, JPG or WebP, up to 5 MB, told apart by their bytes.
 func TestTaskImageUploadChecks(t *testing.T) {
-	w := newImageWorld()
-	ctx := context.Background()
-	for name, data := range map[string][]byte{"png": pngBytes, "jpeg": jpegBytes, "webp": webpBytes} {
-		img, err := w.svc.Upload(ctx, w.owner, w.class.ID, int64(len(data)), bytes.NewReader(data))
-		if err != nil {
-			t.Errorf("%s: %v", name, err)
-			continue
-		}
-		want := "task-images/" + w.class.ID.String() + "/" + img.ID.String()
-		if img.ObjectKey != want || img.TaskID != nil || img.ContentType != "image/"+name {
-			t.Errorf("%s: %+v", name, img)
-		}
-	}
-	refused := map[string][]byte{
-		"gif":   []byte("GIF89a......"),
-		"text":  []byte("hello, world"),
-		"svg":   []byte(`<svg xmlns="http://www.w3.org/2000/svg"/>`),
-		"empty": {},
-	}
-	for name, data := range refused {
-		if _, err := w.svc.Upload(ctx, w.owner, w.class.ID, int64(len(data)), bytes.NewReader(data)); !isValue(err, MsgTaskImage) {
-			t.Errorf("%s: %v", name, err)
-		}
-	}
 	big := append(append([]byte{}, pngBytes...), make([]byte, MaxTaskImageSize)...)
-	if _, err := w.svc.Upload(ctx, w.owner, w.class.ID, int64(len(big)), bytes.NewReader(big)); !isValue(err, MsgTaskImage) {
-		t.Errorf("over 5 MB: %v", err)
+	cases := []struct {
+		name     string
+		data     []byte
+		by       string // "owner" or "other"
+		unknown  bool
+		wantType string // "" when refused
+		check    func(error) bool
+	}{
+		{"png", pngBytes, "owner", false, "image/png", noErr},
+		{"jpeg", jpegBytes, "owner", false, "image/jpeg", noErr},
+		{"webp", webpBytes, "owner", false, "image/webp", noErr},
+		{"gif", []byte("GIF89a......"), "owner", false, "", valueIs(MsgTaskImage)},
+		{"text", []byte("hello, world"), "owner", false, "", valueIs(MsgTaskImage)},
+		{"svg", []byte(`<svg xmlns="http://www.w3.org/2000/svg"/>`), "owner", false, "", valueIs(MsgTaskImage)},
+		{"empty", []byte{}, "owner", false, "", valueIs(MsgTaskImage)},
+		{"over 5 MB", big, "owner", false, "", valueIs(MsgTaskImage)},
+		{"other teacher", pngBytes, "other", false, "", isPermission},
+		{"unknown class", pngBytes, "owner", true, "", valueIs(msgNoClass)},
 	}
-	if _, err := w.svc.Upload(ctx, w.teacher(), w.class.ID, int64(len(pngBytes)), bytes.NewReader(pngBytes)); !isPermission(err) {
-		t.Errorf("other teacher: %v", err)
-	}
-	if _, err := w.svc.Upload(ctx, w.owner, uuid.New(), int64(len(pngBytes)), bytes.NewReader(pngBytes)); !isValue(err, msgNoClass) {
-		t.Errorf("unknown class: %v", err)
-	}
-	if got := len(w.store.Keys()); got != 3 {
-		t.Errorf("objects stored: %d, want 3", got)
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			w := newImageWorld()
+			by, classID := w.owner, w.class.ID
+			if c.by == "other" {
+				by = w.teacher()
+			}
+			if c.unknown {
+				classID = uuid.New()
+			}
+			img, err := w.svc.Upload(context.Background(), by, classID, int64(len(c.data)), bytes.NewReader(c.data))
+			if !c.check(err) {
+				t.Fatalf("err %v", err)
+			}
+			if c.wantType == "" {
+				if len(w.store.Keys()) != 0 {
+					t.Fatalf("objects stored: %v", w.store.Keys())
+				}
+				return
+			}
+			want := "task-images/" + w.class.ID.String() + "/" + img.ID.String()
+			if img.ObjectKey != want || img.TaskID != nil || img.ContentType != c.wantType || len(w.store.Keys()) != 1 {
+				t.Fatalf("image %+v, objects %v", img, w.store.Keys())
+			}
+		})
 	}
 }
 
 // An image is shown to the class's admin, owner and enrolled students,
 // and to nobody else (as not found).
 func TestTaskImageReaders(t *testing.T) {
-	w := newImageWorld()
-	ctx := context.Background()
-	id := w.upload(t, w.class.ID)
-	student := &model.User{ID: uuid.New(), Role: model.RoleStudent, Status: model.StatusActive}
-	w.enrollments.enroll(student.ID, w.class.ID)
-	stranger := &model.User{ID: uuid.New(), Role: model.RoleStudent, Status: model.StatusActive}
-	for name, u := range map[string]*model.User{"admin": admin, "owner": w.owner, "student": student} {
-		_, obj, err := w.svc.Open(ctx, u, id)
-		if err != nil {
-			t.Errorf("%s: %v", name, err)
-			continue
-		}
-		obj.Body.Close()
+	cases := []struct {
+		name    string
+		reader  func(w *imageWorld) *model.User
+		allowed bool
+	}{
+		{"admin", func(*imageWorld) *model.User { return admin }, true},
+		{"owner", func(w *imageWorld) *model.User { return w.owner }, true},
+		{"enrolled student", func(w *imageWorld) *model.User {
+			s := &model.User{ID: uuid.New(), Role: model.RoleStudent, Status: model.StatusActive}
+			w.enrollments.enroll(s.ID, w.class.ID)
+			return s
+		}, true},
+		{"other student", func(*imageWorld) *model.User {
+			return &model.User{ID: uuid.New(), Role: model.RoleStudent, Status: model.StatusActive}
+		}, false},
+		{"other teacher", func(w *imageWorld) *model.User { return w.teacher() }, false},
 	}
-	for name, u := range map[string]*model.User{"other student": stranger, "other teacher": w.teacher()} {
-		if _, _, err := w.svc.Open(ctx, u, id); !isValue(err, msgNoImage) {
-			t.Errorf("%s: %v", name, err)
-		}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			w := newImageWorld()
+			id := w.upload(t, w.class.ID)
+			_, obj, err := w.svc.Open(context.Background(), c.reader(w), id)
+			if !c.allowed {
+				if !isValue(err, msgNoImage) {
+					t.Fatalf("err %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			obj.Body.Close()
+		})
 	}
 }
 
 // D-009: saving a task attaches the images its instructions use, drops
-// any it may not use, and deletes the ones an edit removed.
+// any it may not use, and deletes the ones an edit or a delete removed.
 func TestTaskSaveAttachesAndDetachesImages(t *testing.T) {
-	w := newImageWorld()
-	ctx := context.Background()
-	a, b := w.upload(t, w.class.ID), w.upload(t, w.class.ID)
-	other := w.classes.add(&model.Class{OwnerID: w.owner.ID, Name: "Chemistry", StartDate: day("2026-12-01"), EndDate: day("2027-01-01")})
-	foreign := w.upload(t, other.ID)
-
-	desc := "<p>Look:</p>" + figure(a) + figure(b) + figure(foreign)
-	task, err := w.taskSvc.Create(ctx, w.owner, w.class.ID, TaskInput{Title: "Ramp", Description: &desc, AgentID: w.agent})
-	if err != nil {
-		t.Fatal(err)
+	type fixture struct {
+		w             *imageWorld
+		task          *model.Task
+		a, b, foreign uuid.UUID
+		aKey, bKey    string
 	}
-	if strings.Contains(*task.Description, foreign.String()) {
-		t.Fatalf("another class's image kept: %s", *task.Description)
-	}
-	for _, id := range []uuid.UUID{a, b} {
-		if img := w.images.byID[id]; img.TaskID == nil || *img.TaskID != task.ID {
-			t.Fatalf("image %s not attached: %+v", id, img)
+	has := func(w *imageWorld, key string) bool {
+		for _, k := range w.store.Keys() {
+			if k == key {
+				return true
+			}
 		}
+		return false
 	}
-
-	// A second task cannot take the first task's image.
-	desc2 := "<p>Copy</p>" + figure(a)
-	second, err := w.taskSvc.Create(ctx, w.owner, w.class.ID, TaskInput{Title: "Copy", Description: &desc2, AgentID: w.agent})
-	if err != nil || strings.Contains(*second.Description, a.String()) {
-		t.Fatalf("second task took the image: %v %v", second, err)
+	cases := []struct {
+		name string
+		run  func(t *testing.T, f fixture)
+	}{
+		{"another class's image dropped", func(t *testing.T, f fixture) {
+			if strings.Contains(*f.task.Description, f.foreign.String()) {
+				t.Fatalf("kept: %s", *f.task.Description)
+			}
+		}},
+		{"own images attached", func(t *testing.T, f fixture) {
+			for _, id := range []uuid.UUID{f.a, f.b} {
+				if img := f.w.images.byID[id]; img.TaskID == nil || *img.TaskID != f.task.ID {
+					t.Fatalf("image %s not attached: %+v", id, img)
+				}
+			}
+		}},
+		{"a second task cannot take the image", func(t *testing.T, f fixture) {
+			desc := "<p>Copy</p>" + figure(f.a)
+			second, err := f.w.taskSvc.Create(context.Background(), f.w.owner, f.w.class.ID, TaskInput{Title: "Copy", Description: &desc, AgentID: f.w.agent})
+			if err != nil || strings.Contains(*second.Description, f.a.String()) {
+				t.Fatalf("second task took the image: %v %v", second, err)
+			}
+		}},
+		{"editing an image out deletes it", func(t *testing.T, f fixture) {
+			if _, err := f.w.taskSvc.Update(context.Background(), f.w.owner, f.task.ID, map[string]any{"description": "<p>Only one</p>" + figure(f.a)}); err != nil {
+				t.Fatal(err)
+			}
+			if _, ok := f.w.images.byID[f.b]; ok || has(f.w, f.bKey) {
+				t.Fatal("removed image kept")
+			}
+			if _, ok := f.w.images.byID[f.a]; !ok || !has(f.w, f.aKey) {
+				t.Fatal("kept image deleted")
+			}
+		}},
+		{"deleting the task removes its images", func(t *testing.T, f fixture) {
+			if err := f.w.taskSvc.Delete(context.Background(), f.w.owner, f.task.ID); err != nil {
+				t.Fatal(err)
+			}
+			if has(f.w, f.aKey) || has(f.w, f.bKey) {
+				t.Fatalf("objects kept: %v", f.w.store.Keys())
+			}
+		}},
 	}
-
-	// Editing out b deletes its row and object; a stays.
-	bKey := w.images.byID[b].ObjectKey
-	if _, err := w.taskSvc.Update(ctx, w.owner, task.ID, map[string]any{"description": "<p>Only one</p>" + figure(a)}); err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := w.images.byID[b]; ok {
-		t.Fatal("removed image row kept")
-	}
-	for _, k := range w.store.Keys() {
-		if k == bKey {
-			t.Fatal("removed image object kept")
-		}
-	}
-	if _, ok := w.images.byID[a]; !ok {
-		t.Fatal("kept image deleted")
-	}
-
-	// Instructions are required on edit too (PRD p.7).
-	for _, empty := range []any{nil, "", "<p> </p>"} {
-		if _, err := w.taskSvc.Update(ctx, w.owner, task.ID, map[string]any{"description": empty}); !isValue(err, MsgNoInstructions) {
-			t.Errorf("description %#v: %v", empty, err)
-		}
-	}
-
-	// Deleting the task removes its image objects.
-	aKey := w.images.byID[a].ObjectKey
-	if err := w.taskSvc.Delete(ctx, w.owner, task.ID); err != nil {
-		t.Fatal(err)
-	}
-	for _, k := range w.store.Keys() {
-		if k == aKey {
-			t.Fatal("deleted task's image object kept")
-		}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			w := newImageWorld()
+			a, b := w.upload(t, w.class.ID), w.upload(t, w.class.ID)
+			other := w.classes.add(&model.Class{OwnerID: w.owner.ID, Name: "Chemistry", StartDate: day("2026-12-01"), EndDate: day("2027-01-01")})
+			foreign := w.upload(t, other.ID)
+			desc := "<p>Look:</p>" + figure(a) + figure(b) + figure(foreign)
+			task, err := w.taskSvc.Create(context.Background(), w.owner, w.class.ID, TaskInput{Title: "Ramp", Description: &desc, AgentID: w.agent})
+			if err != nil {
+				t.Fatal(err)
+			}
+			c.run(t, fixture{w, task, a, b, foreign, w.images.byID[a].ObjectKey, w.images.byID[b].ObjectKey})
+		})
 	}
 }
 
-// TS-4: no task without instructions.
-func TestTaskCreateNeedsInstructions(t *testing.T) {
-	w := newImageWorld()
-	ctx := context.Background()
-	for _, d := range []*string{nil, ptr(""), ptr("<p>&nbsp;</p>"), ptr("<script>x</script>")} {
-		if _, err := w.taskSvc.Create(ctx, w.owner, w.class.ID, TaskInput{Title: "Ramp", Description: d, AgentID: w.agent}); !isValue(err, MsgNoInstructions) {
-			t.Errorf("%v: %v", d, err)
-		}
+// PRD p.7, TS-4: no task without instructions, on create or edit.
+func TestTaskNeedsInstructions(t *testing.T) {
+	cases := []struct {
+		name   string
+		desc   *string
+		update bool
+	}{
+		{"create, none", nil, false},
+		{"create, empty", ptr(""), false},
+		{"create, non-breaking space", ptr("<p>&nbsp;</p>"), false},
+		{"create, only a script", ptr("<script>x</script>"), false},
+		{"edit, null", nil, true},
+		{"edit, empty", ptr(""), true},
+		{"edit, blank paragraph", ptr("<p> </p>"), true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			w := newImageWorld()
+			ctx := context.Background()
+			var err error
+			if c.update {
+				desc := "<p>Ramp</p>"
+				task, cerr := w.taskSvc.Create(ctx, w.owner, w.class.ID, TaskInput{Title: "Ramp", Description: &desc, AgentID: w.agent})
+				if cerr != nil {
+					t.Fatal(cerr)
+				}
+				var v any
+				if c.desc != nil {
+					v = *c.desc
+				}
+				_, err = w.taskSvc.Update(ctx, w.owner, task.ID, map[string]any{"description": v})
+			} else {
+				_, err = w.taskSvc.Create(ctx, w.owner, w.class.ID, TaskInput{Title: "Ramp", Description: c.desc, AgentID: w.agent})
+			}
+			if !isValue(err, MsgNoInstructions) {
+				t.Fatalf("err %v", err)
+			}
+		})
 	}
 }
 
 func ptr(s string) *string { return &s }
 
-// A class delete takes its task images' objects with it.
+// A class delete takes its task images' objects with it, and only its own.
 func TestClassDeleteRemovesTaskImages(t *testing.T) {
-	w := newImageWorld()
-	ctx := context.Background()
-	w.upload(t, w.class.ID)
-	if err := w.classSvc.Delete(ctx, w.owner, w.class.ID); err != nil {
-		t.Fatal(err)
+	cases := []struct {
+		name       string
+		own, other int
+	}{
+		{"one image", 1, 0},
+		{"several images, another class kept", 3, 2},
 	}
-	if keys := w.store.Keys(); len(keys) != 0 {
-		t.Fatalf("objects left: %v", keys)
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			w := newImageWorld()
+			other := w.classes.add(&model.Class{OwnerID: w.owner.ID, Name: "Chemistry", StartDate: day("2026-12-01"), EndDate: day("2027-01-01")})
+			for range c.own {
+				w.upload(t, w.class.ID)
+			}
+			for range c.other {
+				w.upload(t, other.ID)
+			}
+			if err := w.classSvc.Delete(context.Background(), w.owner, w.class.ID); err != nil {
+				t.Fatal(err)
+			}
+			if keys := w.store.Keys(); len(keys) != c.other {
+				t.Fatalf("objects left: %v", keys)
+			}
+		})
 	}
 }
 
 // D-012: unattached images older than a day are swept; newer and attached
 // ones stay.
 func TestSweepDeletesOnlyOldUnattachedImages(t *testing.T) {
-	w := newImageWorld()
-	ctx := context.Background()
-	old, recent, used := w.upload(t, w.class.ID), w.upload(t, w.class.ID), w.upload(t, w.class.ID)
-	w.images.byID[old].CreatedAt = clock.Add(-25 * time.Hour)
-	w.images.byID[recent].CreatedAt = clock.Add(-23 * time.Hour)
-	tid := uuid.New()
-	w.images.byID[used].TaskID = &tid
-	w.images.byID[used].CreatedAt = clock.Add(-48 * time.Hour)
-	n, err := w.svc.Sweep(ctx)
-	if err != nil || n != 1 {
-		t.Fatalf("swept %d, %v", n, err)
+	cases := []struct {
+		name     string
+		age      time.Duration
+		attached bool
+		swept    bool
+	}{
+		{"unattached, 25 hours", 25 * time.Hour, false, true},
+		{"unattached, 23 hours", 23 * time.Hour, false, false},
+		{"attached, 48 hours", 48 * time.Hour, true, false},
 	}
-	if _, ok := w.images.byID[old]; ok {
-		t.Fatal("old unattached image kept")
-	}
-	if len(w.store.Keys()) != 2 {
-		t.Fatalf("objects: %v", w.store.Keys())
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			w := newImageWorld()
+			id := w.upload(t, w.class.ID)
+			w.images.byID[id].CreatedAt = clock.Add(-c.age)
+			if c.attached {
+				tid := uuid.New()
+				w.images.byID[id].TaskID = &tid
+			}
+			n, err := w.svc.Sweep(context.Background())
+			_, kept := w.images.byID[id]
+			if err != nil || (n == 1) != c.swept || kept == c.swept || (len(w.store.Keys()) == 0) != c.swept {
+				t.Fatalf("swept %d, kept %v, objects %v, err %v", n, kept, w.store.Keys(), err)
+			}
+		})
 	}
 }
 
 // The tutor gets the images' bytes in order; a missing one is skipped.
 func TestLoadImagesForTheTutor(t *testing.T) {
-	w := newImageWorld()
-	ctx := context.Background()
-	a, b := w.upload(t, w.class.ID), w.upload(t, w.class.ID)
-	_ = w.store.Delete(ctx, w.images.byID[b].ObjectKey)
-	got := w.svc.Load(ctx, []uuid.UUID{a, b, uuid.New()})
-	if len(got) != 1 || got[0].ContentType != "image/png" || !bytes.Equal(got[0].Data, pngBytes) {
-		t.Fatalf("loaded %+v", got)
+	cases := []struct {
+		name     string
+		ids      func(w *imageWorld, a, b uuid.UUID) []uuid.UUID
+		wantData [][]byte
+	}{
+		{"both, in order", func(_ *imageWorld, a, b uuid.UUID) []uuid.UUID { return []uuid.UUID{a, b} }, [][]byte{pngBytes, jpegBytes}},
+		{"object gone and unknown id skipped", func(w *imageWorld, a, b uuid.UUID) []uuid.UUID {
+			_ = w.store.Delete(context.Background(), w.images.byID[b].ObjectKey)
+			return []uuid.UUID{a, b, uuid.New()}
+		}, [][]byte{pngBytes}},
+		{"none", func(*imageWorld, uuid.UUID, uuid.UUID) []uuid.UUID { return nil }, nil},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			w := newImageWorld()
+			ctx := context.Background()
+			a := w.upload(t, w.class.ID)
+			bImg, err := w.svc.Upload(ctx, w.owner, w.class.ID, int64(len(jpegBytes)), bytes.NewReader(jpegBytes))
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := w.svc.Load(ctx, c.ids(w, a, bImg.ID))
+			if len(got) != len(c.wantData) {
+				t.Fatalf("loaded %d images, want %d", len(got), len(c.wantData))
+			}
+			for i := range got {
+				if !bytes.Equal(got[i].Data, c.wantData[i]) {
+					t.Fatalf("image %d: wrong bytes (%s)", i, got[i].ContentType)
+				}
+			}
+		})
 	}
 }

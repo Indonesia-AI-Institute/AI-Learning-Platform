@@ -9,56 +9,67 @@ const agent = (over: Partial<TutorAgent> = {}): TutorAgent => ({
   tasks_count: 0, created_at: "", updated_at: "", ...over,
 });
 
+// Same shape as the API's service.AssemblePrompt, which its own tests pin:
+// the context, then only the sections that have text, in a fixed order.
 describe("previewPrompt", () => {
-  // Same shape as the API's service.AssemblePrompt, which its own tests pin.
-  it("adds the context and only the sections that have text", () => {
-    expect(previewPrompt({ persona: " You are patient. ", approach: "  ", guardrails: "Never give answers.", response_style: "" }))
-      .toBe(
-        'Context\nYou are tutoring a student in the class "{class_name}" on the task "{task_title}". ' +
-        "Task instructions: {task_instructions}" +
-        "\n\n## Persona\nYou are patient." +
-        "\n\n## Guardrails\nNever give answers.",
-      );
-  });
-
-  it("keeps the section order whatever is filled", () => {
-    const p = previewPrompt({ persona: "P", approach: "A", guardrails: "G", response_style: "R" });
-    const order = ["## Persona", "## Teaching approach", "## Guardrails", "## Response style"].map((h) => p.indexOf(h));
-    expect(order).toEqual([...order].sort((a, b) => a - b));
-    expect(order.every((i) => i > 0)).toBe(true);
-  });
+  const CONTEXT = 'Context\nYou are tutoring a student in the class "{class_name}" on the task "{task_title}". ' +
+    "Task instructions: {task_instructions}";
+  const cases: { name: string; sections: Parameters<typeof previewPrompt>[0]; want: string }[] = [
+    {
+      name: "only the sections that have text, trimmed",
+      sections: { persona: " You are patient. ", approach: "  ", guardrails: "Never give answers.", response_style: "" },
+      want: CONTEXT + "\n\n## Persona\nYou are patient." + "\n\n## Guardrails\nNever give answers.",
+    },
+    {
+      name: "every section, in order",
+      sections: { persona: "P", approach: "A", guardrails: "G", response_style: "R" },
+      want: CONTEXT + "\n\n## Persona\nP\n\n## Teaching approach\nA\n\n## Guardrails\nG\n\n## Response style\nR",
+    },
+    {
+      name: "nothing filled",
+      sections: { persona: "", approach: "", guardrails: "", response_style: "" },
+      want: CONTEXT,
+    },
+  ];
+  for (const c of cases) {
+    it(c.name, () => expect(previewPrompt(c.sections)).toBe(c.want));
+  }
 });
 
 describe("insertAt", () => {
-  it("inserts at the caret", () => {
-    expect(insertAt("Hello world", "{x} ", 6, 6)).toEqual({ value: "Hello {x} world", caret: 10 });
-  });
-  it("replaces the selection", () => {
-    expect(insertAt("Hello world", "{x}", 6, 11)).toEqual({ value: "Hello {x}", caret: 9 });
-  });
-  it("clamps a stale selection to the text", () => {
-    expect(insertAt("abc", "!", 10, 20)).toEqual({ value: "abc!", caret: 4 });
-    expect(insertAt("abc", "!", 2, 1)).toEqual({ value: "ab!c", caret: 3 });
-  });
+  const cases: { name: string; text: string; insert: string; start: number; end: number; want: { value: string; caret: number } }[] = [
+    { name: "at the caret", text: "Hello world", insert: "{x} ", start: 6, end: 6, want: { value: "Hello {x} world", caret: 10 } },
+    { name: "replaces the selection", text: "Hello world", insert: "{x}", start: 6, end: 11, want: { value: "Hello {x}", caret: 9 } },
+    { name: "stale selection past the end", text: "abc", insert: "!", start: 10, end: 20, want: { value: "abc!", caret: 4 } },
+    { name: "reversed selection", text: "abc", insert: "!", start: 2, end: 1, want: { value: "ab!c", caret: 3 } },
+  ];
+  for (const c of cases) {
+    it(c.name, () => expect(insertAt(c.text, c.insert, c.start, c.end)).toEqual(c.want));
+  }
 });
 
+// Name, description and prompt text, ignoring case.
 describe("matchesAgent", () => {
-  it("matches name, description and prompt text, ignoring case", () => {
-    expect(matchesAgent(agent(), "socratic")).toBe(true);
-    expect(matchesAgent(agent(), "NEVER TELLS")).toBe(true);
-    expect(matchesAgent(agent(), "give answers")).toBe(true);
-    expect(matchesAgent(agent(), "  ")).toBe(true);
-    expect(matchesAgent(agent(), "chemistry")).toBe(false);
-  });
-  it("handles an agent without a description", () => {
-    expect(matchesAgent(agent({ description: null }), "asks")).toBe(false);
-  });
+  const cases: { name: string; over?: Partial<TutorAgent>; query: string; want: boolean }[] = [
+    { name: "name", query: "socratic", want: true },
+    { name: "description, upper case", query: "NEVER TELLS", want: true },
+    { name: "prompt text", query: "give answers", want: true },
+    { name: "blank query matches all", query: "  ", want: true },
+    { name: "no match", query: "chemistry", want: false },
+    { name: "no description", over: { description: null }, query: "asks", want: false },
+  ];
+  for (const c of cases) {
+    it(c.name, () => expect(matchesAgent(agent(c.over), c.query)).toBe(c.want));
+  }
 });
 
 describe("tasksLabel", () => {
-  it("counts in words", () => {
-    expect(tasksLabel(0)).toBe("No task uses this agent");
-    expect(tasksLabel(1)).toBe("1 task uses this agent");
-    expect(tasksLabel(4)).toBe("4 tasks use this agent");
-  });
+  const cases: { count: number; want: string }[] = [
+    { count: 0, want: "No task uses this agent" },
+    { count: 1, want: "1 task uses this agent" },
+    { count: 4, want: "4 tasks use this agent" },
+  ];
+  for (const c of cases) {
+    it(String(c.count), () => expect(tasksLabel(c.count)).toBe(c.want));
+  }
 });

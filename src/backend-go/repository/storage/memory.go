@@ -15,6 +15,10 @@ type Memory struct {
 	objects map[string]memObject
 	// FailPut, when set, is returned by every Put.
 	FailPut error
+	// FailCopyAfter, when above zero, makes Copy fail once that many
+	// copies have succeeded.
+	FailCopyAfter int
+	copies        int
 }
 
 type memObject struct {
@@ -49,6 +53,21 @@ func (m *Memory) Get(_ context.Context, key string) (*Object, error) {
 		return nil, ErrNotFound
 	}
 	return &Object{Body: io.NopCloser(bytes.NewReader(o.data)), Size: int64(len(o.data)), ContentType: o.contentType}, nil
+}
+
+func (m *Memory) Copy(_ context.Context, src, dst string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.FailCopyAfter > 0 && m.copies >= m.FailCopyAfter {
+		return fmt.Errorf("storage: copy refused (test)")
+	}
+	o, ok := m.objects[src]
+	if !ok {
+		return ErrNotFound
+	}
+	m.objects[dst] = memObject{data: append([]byte(nil), o.data...), contentType: o.contentType}
+	m.copies++
+	return nil
 }
 
 func (m *Memory) Delete(_ context.Context, key string) error {

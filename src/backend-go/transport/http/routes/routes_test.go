@@ -14,75 +14,127 @@ import (
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/utils"
 )
 
-// Every access rule and body flag must name a real route: a typo would
-// silently fall back to the default.
-func TestAccessTableNamesRealRoutes(t *testing.T) {
+// routeKeys is every "METHOD /path" in routes.json, in file order.
+func routeKeys(t *testing.T) []string {
+	t.Helper()
 	rf, err := loadRoutes()
 	if err != nil {
 		t.Fatal(err)
 	}
-	known := map[string]bool{}
-	for _, r := range rf.Routes {
-		key := r.Method + " " + r.Path
-		if known[key] {
-			t.Errorf("duplicate route %s", key)
-		}
-		known[key] = true
+	keys := make([]string, len(rf.Routes))
+	for i, r := range rf.Routes {
+		keys[i] = r.Method + " " + r.Path
 	}
-	for key := range access {
-		if !known[key] {
-			t.Errorf("access rule for unknown route %q", key)
-		}
+	return keys
+}
+
+func sortedKeys[V any](m map[string]V) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
 	}
-	for key := range withBody {
-		if !known[key] {
-			t.Errorf("body flag for unknown route %q", key)
-		}
+	sort.Strings(out)
+	return out
+}
+
+// Every access rule and flag must name a real route, once: a typo would
+// silently fall back to the default.
+func TestAccessTableNamesRealRoutes(t *testing.T) {
+	keys := routeKeys(t)
+	known := map[string]int{}
+	for _, k := range keys {
+		known[k]++
 	}
+	cases := []struct {
+		name string
+		keys []string
+	}{
+		{"access rules", sortedKeys(access)},
+		{"body flags", sortedKeys(withBody)},
+		{"password-change routes", sortedKeys(passwordChange)},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			for _, k := range c.keys {
+				if known[k] == 0 {
+					t.Errorf("%q names no route", k)
+				}
+			}
+		})
+	}
+	t.Run("no duplicate routes", func(t *testing.T) {
+		for k, n := range known {
+			if n > 1 {
+				t.Errorf("%s registered %d times", k, n)
+			}
+		}
+	})
 }
 
 // The only routes reachable without a token are health checks, the three
 // auth endpoints that create or end one, and first-run setup (guarded by
 // its setup code, and closed once an admin exists).
 func TestPublicRoutes(t *testing.T) {
-	var public []string
-	for key, level := range access {
-		if level == mw.Public {
-			public = append(public, key)
+	cases := []struct {
+		route      string
+		wantPublic bool
+	}{
+		{"GET /health", true},
+		{"GET /health/live", true},
+		{"GET /health/ready", true},
+		{"GET /setup/status", true},
+		{"POST /auth/login", true},
+		{"POST /auth/logout", true},
+		{"POST /auth/register", true},
+		{"POST /setup/admin", true},
+		{"POST /setup/verify", true},
+		{"GET /auth/me", false},
+		{"GET /classes/school", false},
+		{"POST /classes/:class_id/copy", false},
+		{"POST /enrollments/join", false},
+	}
+	wantPublic := 0
+	for _, c := range cases {
+		if c.wantPublic {
+			wantPublic++
 		}
+		t.Run(c.route, func(t *testing.T) {
+			if got := access[c.route] == mw.Public; got != c.wantPublic {
+				t.Fatalf("public = %v, want %v", got, c.wantPublic)
+			}
+		})
 	}
-	sort.Strings(public)
-	want := []string{"GET /health", "GET /health/live", "GET /health/ready", "GET /setup/status",
-		"POST /auth/login", "POST /auth/logout", "POST /auth/register", "POST /setup/admin", "POST /setup/verify"}
-	if len(public) != len(want) {
-		t.Fatalf("public routes: %v", public)
-	}
-	for i := range want {
-		if public[i] != want[i] {
+	t.Run("no other public route", func(t *testing.T) {
+		var public []string
+		for k, level := range access {
+			if level == mw.Public {
+				public = append(public, k)
+			}
+		}
+		if len(public) != wantPublic {
 			t.Fatalf("public routes: %v", public)
 		}
-	}
+	})
 }
 
-// Account management is admin-only: every /admin route says so explicitly.
+// Account management is admin-only: every /admin route says so explicitly,
+// and nothing outside /admin is admin-only.
 func TestAdminRoutesRequireAdmin(t *testing.T) {
-	rf, err := loadRoutes()
-	if err != nil {
-		t.Fatal(err)
-	}
-	n := 0
-	for _, r := range rf.Routes {
-		key := r.Method + " " + r.Path
-		if strings.HasPrefix(r.Path, "/admin/") {
-			n++
-			if access[key] != mw.Admin {
-				t.Errorf("%s is not admin-only", key)
-			}
-		} else if access[key] == mw.Admin {
-			t.Errorf("%s is admin-only outside /admin", key)
+	keys := routeKeys(t)
+	admins := 0
+	for _, k := range keys {
+		path := k[strings.Index(k, " ")+1:]
+		wantAdmin := strings.HasPrefix(path, "/admin/")
+		if wantAdmin {
+			admins++
 		}
+		t.Run(k, func(t *testing.T) {
+			if got := access[k] == mw.Admin; got != wantAdmin {
+				t.Fatalf("admin-only = %v, want %v", got, wantAdmin)
+			}
+		})
 	}
-	if n == 0 {
+	if admins == 0 {
 		t.Fatal("no /admin routes found")
 	}
 }
@@ -90,14 +142,27 @@ func TestAdminRoutesRequireAdmin(t *testing.T) {
 // A user who must change their password can only see who they are and
 // change it.
 func TestPasswordChangeRoutes(t *testing.T) {
-	var got []string
-	for key := range passwordChange {
-		got = append(got, key)
+	cases := []struct {
+		route string
+		want  bool
+	}{
+		{"GET /auth/me", true},
+		{"POST /auth/change-password", true},
+		{"GET /classes/school", false},
+		{"GET /teacher/dashboard", false},
 	}
-	sort.Strings(got)
-	if strings.Join(got, ",") != "GET /auth/me,POST /auth/change-password" {
-		t.Fatalf("password-change routes: %v", got)
+	for _, c := range cases {
+		t.Run(c.route, func(t *testing.T) {
+			if passwordChange[c.route] != c.want {
+				t.Fatalf("allowed = %v, want %v", passwordChange[c.route], c.want)
+			}
+		})
 	}
+	t.Run("no other route", func(t *testing.T) {
+		if got := sortedKeys(passwordChange); strings.Join(got, ",") != "GET /auth/me,POST /auth/change-password" {
+			t.Fatalf("password-change routes: %v", got)
+		}
+	})
 }
 
 // testRouter is every handler routes.json names, with nil services: the
@@ -115,20 +180,14 @@ func testRouter() *Router {
 		Setup:      handler.NewSetupHandler(nil),
 		Admin:      handler.NewAdminHandler(nil),
 		Agent:      handler.NewAgentHandler(nil),
-		Catalog:    handler.NewCatalogHandler(nil, nil),
+		Catalog:    handler.NewCatalogHandler(nil, nil, nil),
 		TaskImage:  handler.NewTaskImageHandler(nil),
 		Literacy:   handler.NewLiteracyHandler(nil, nil),
 	}
 }
 
-// matched registers the real route table and reports which route the
-// router picked for a GET, and what it bound :user_id to.
-func matched(t *testing.T, target string) (path, userID string) {
-	t.Helper()
-	return matchedMethod(t, http.MethodGet, target)
-}
-
-// matchedMethod is matched for any method. Middleware added with Use runs
+// matchedMethod registers the real route table and reports which route
+// the router picked, and what it bound :user_id to. Middleware added with Use runs
 // after the router has matched, so c.Path() is the registered path;
 // short-circuiting there keeps authentication (and the nil services
 // behind it) out of the way, and the body middleware with it, so a POST
@@ -153,6 +212,25 @@ func matchedMethod(t *testing.T, method, target string) (path, userID string) {
 	return path, userID
 }
 
+// routeMatch is a request and the route (and :user_id) it must reach.
+type routeMatch struct {
+	method, target, want, wantUserID string
+}
+
+func checkMatches(t *testing.T, cases []routeMatch) {
+	t.Helper()
+	for _, c := range cases {
+		t.Run(c.method+" "+c.target, func(t *testing.T) {
+			path, id := matchedMethod(t, c.method, c.target)
+			if path != c.want || id != c.wantUserID {
+				t.Fatalf("matched %q with user_id=%q, want %q with %q", path, id, c.want, c.wantUserID)
+			}
+		})
+	}
+}
+
+const anID = "1f5b2a0c-8f7d-4c1e-9a3b-2d6e7c8a9b01"
+
 // /admin/users/summary and /admin/users/:user_id overlap. Which one wins
 // is the router's business, not ours, so assert it rather than trusting
 // that the static path happens to be registered first: a user detail
@@ -160,15 +238,11 @@ func matchedMethod(t *testing.T, method, target string) (path, userID string) {
 // summary served by the detail handler would 422.
 func TestSummaryIsNotShadowedByUserDetail(t *testing.T) {
 	const prefix = "/api/v1/admin/users/"
-	if path, id := matched(t, prefix+"summary"); path != prefix+"summary" || id != "" {
-		t.Errorf("GET %ssummary matched %q with user_id=%q", prefix, path, id)
-	}
-	// And the detail route is still reachable for a real id.
-	want := prefix + ":user_id"
-	id := "1f5b2a0c-8f7d-4c1e-9a3b-2d6e7c8a9b01"
-	if path, got := matched(t, prefix+id); path != want || got != id {
-		t.Errorf("GET %s%s matched %q with user_id=%q, want %q", prefix, id, path, got, want)
-	}
+	checkMatches(t, []routeMatch{
+		{http.MethodGet, prefix + "summary", prefix + "summary", ""},
+		// And the detail route is still reachable for a real id.
+		{http.MethodGet, prefix + anID, prefix + ":user_id", anID},
+	})
 }
 
 // The import routes sit under the same /admin/users/ prefix as the user
@@ -179,48 +253,49 @@ func TestSummaryIsNotShadowedByUserDetail(t *testing.T) {
 // two-step wizard would break on its first call.
 func TestImportIsNotShadowedByUserDetail(t *testing.T) {
 	const prefix = "/api/v1/admin/users/"
-	for _, target := range []string{prefix + "import", prefix + "import/validate"} {
-		if path, id := matchedMethod(t, http.MethodPost, target); path != target || id != "" {
-			t.Errorf("POST %s matched %q with user_id=%q", target, path, id)
-		}
-	}
+	checkMatches(t, []routeMatch{
+		{http.MethodPost, prefix + "import", prefix + "import", ""},
+		{http.MethodPost, prefix + "import/validate", prefix + "import/validate", ""},
+	})
 }
 
 // The catalog routes nest parameters (a class's chat is
 // /chats/:student_id/:task_id) and /enrollments/join sits beside
 // /enrollments/:enrollment_id. Each request must reach its own route.
 func TestCatalogRoutesMatchThemselves(t *testing.T) {
-	const id = "1f5b2a0c-8f7d-4c1e-9a3b-2d6e7c8a9b01"
-	cases := []struct{ method, target, want string }{
-		{http.MethodPost, "/api/v1/enrollments/join", "/api/v1/enrollments/join"},
-		{http.MethodGet, "/api/v1/admin/classes/" + id + "/tasks", "/api/v1/admin/classes/:class_id/tasks"},
-		{http.MethodPost, "/api/v1/admin/classes/" + id + "/materials", "/api/v1/admin/classes/:class_id/materials"},
-		{http.MethodPost, "/api/v1/tasks/class/" + id, "/api/v1/tasks/class/:class_id"},
-		{http.MethodGet, "/api/v1/tasks/class/" + id, "/api/v1/tasks/class/:class_id"},
-		{http.MethodGet, "/api/v1/admin/materials/" + id + "/download", "/api/v1/admin/materials/:material_id/download"},
+	const id = anID
+	checkMatches(t, []routeMatch{
+		{http.MethodPost, "/api/v1/enrollments/join", "/api/v1/enrollments/join", ""},
+		{http.MethodGet, "/api/v1/admin/classes/" + id + "/tasks", "/api/v1/admin/classes/:class_id/tasks", ""},
+		{http.MethodPost, "/api/v1/admin/classes/" + id + "/materials", "/api/v1/admin/classes/:class_id/materials", ""},
+		{http.MethodPost, "/api/v1/tasks/class/" + id, "/api/v1/tasks/class/:class_id", ""},
+		{http.MethodGet, "/api/v1/tasks/class/" + id, "/api/v1/tasks/class/:class_id", ""},
+		{http.MethodGet, "/api/v1/admin/materials/" + id + "/download", "/api/v1/admin/materials/:material_id/download", ""},
 		{http.MethodGet, "/api/v1/admin/classes/" + id + "/chats/" + id + "/" + id,
-			"/api/v1/admin/classes/:class_id/chats/:student_id/:task_id"},
+			"/api/v1/admin/classes/:class_id/chats/:student_id/:task_id", ""},
 		{http.MethodDelete, "/api/v1/admin/classes/" + id + "/students/" + id,
-			"/api/v1/admin/classes/:class_id/students/:student_id"},
-	}
-	for _, c := range cases {
-		if path, _ := matchedMethod(t, c.method, c.target); path != c.want {
-			t.Errorf("%s %s matched %q, want %q", c.method, c.target, path, c.want)
-		}
-	}
+			"/api/v1/admin/classes/:class_id/students/:student_id", ""},
+		// The teacher Classes page (D-018) beside GET /classes/:class_id.
+		{http.MethodGet, "/api/v1/classes/school", "/api/v1/classes/school", ""},
+		{http.MethodGet, "/api/v1/classes/" + id, "/api/v1/classes/:class_id", ""},
+		{http.MethodPost, "/api/v1/classes/" + id + "/copy", "/api/v1/classes/:class_id/copy", ""},
+		{http.MethodPost, "/api/v1/classes/" + id + "/invite-code", "/api/v1/classes/:class_id/invite-code", ""},
+	})
 }
 
 // PRD C-4 and S-2, decision D-007: a student joins a class only with its
 // invitation code. No route may enroll by class ID, which would let anyone
 // who learns a class's UUID skip the code.
 func TestJoiningNeedsAnInvitationCode(t *testing.T) {
-	rf, err := loadRoutes()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, r := range rf.Routes {
-		if r.Method == http.MethodPost && strings.HasPrefix(r.Path, "/enrollments") && r.Path != "/enrollments/join" {
-			t.Errorf("POST %s enrolls without a code", r.Path)
+	for _, k := range routeKeys(t) {
+		method, path, _ := strings.Cut(k, " ")
+		if method != http.MethodPost || !strings.HasPrefix(path, "/enrollments") {
+			continue
 		}
+		t.Run(k, func(t *testing.T) {
+			if path != "/enrollments/join" {
+				t.Fatalf("POST %s enrolls without a code", path)
+			}
+		})
 	}
 }

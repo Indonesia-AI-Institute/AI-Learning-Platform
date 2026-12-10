@@ -3,19 +3,20 @@
 import { TypeToConfirmDialog } from "@/components/admin/CatalogParts";
 import { useClassMutations } from "@/hooks/useCatalog";
 import { plural } from "@/lib/catalog";
-import type { AdminClass } from "@/types/catalog.types";
+import type { AdminClass, ClassScope } from "@/types/catalog.types";
 
 // Deleting a class deletes its tasks, files, enrollments and the students'
 // chats on its tasks (the schema's cascades; D-008 keeps that and says so,
 // where the design said chats were kept).
 export function ClassDeleteDialog({
-  klass, onOpenChange, onDeleted,
+  scope = "admin", klass, onOpenChange, onDeleted,
 }: {
+  scope?: ClassScope;
   klass: AdminClass | null;
   onOpenChange: (open: boolean) => void;
   onDeleted?: () => void;
 }) {
-  const { remove } = useClassMutations();
+  const { remove } = useClassMutations(scope);
   const close = (open: boolean) => {
     if (!open) remove.reset();
     onOpenChange(open);

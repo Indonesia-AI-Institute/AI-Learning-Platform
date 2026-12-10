@@ -1,4 +1,5 @@
 import api from "@/lib/api";
+import type { AdminClass, ClassCopyInput, InviteCode, SchoolClass } from "@/types/catalog.types";
 import type { Class, ClassInput } from "@/types/class.types";
 
 export const classService = {
@@ -14,4 +15,15 @@ export const classService = {
   deleteClass: async (classId: string): Promise<void> => {
     await api.delete(`/classes/${classId}`);
   },
+
+  /** Every class in the school, for the teacher's Classes page. */
+  listSchoolClasses: async (): Promise<SchoolClass[]> => (await api.get<SchoolClass[]>("/classes/school")).data,
+
+  /** Teachers copy to themselves; an admin names the owner. */
+  copyClass: async (classId: string, data: ClassCopyInput): Promise<AdminClass> =>
+    (await api.post<AdminClass>(`/classes/${classId}/copy`, data)).data,
+
+  /** The invitation code of a class the user owns. */
+  inviteCode: async (classId: string, renew = false): Promise<InviteCode> =>
+    (await api.post<InviteCode>(`/classes/${classId}/invite-code`, { renew })).data,
 };

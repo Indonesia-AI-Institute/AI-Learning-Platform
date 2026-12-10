@@ -21,13 +21,19 @@ import (
 // CatalogHandler is the admin classes screens (Go only, admin only; see
 // the access map in routes.go): class cards, and a class's tasks,
 // materials, students, chats and invitation code.
+//
+// It also serves the teacher's Classes page (T-1..T-4): every school
+// class, a copy of any class (D-018), and the invitation code of a class
+// the teacher owns.
 type CatalogHandler struct {
 	svc       *service.AdminCatalogService
 	materials *service.MaterialService
+	copies    *service.ClassCopyService
 }
 
-func NewCatalogHandler(svc *service.AdminCatalogService, materials *service.MaterialService) *CatalogHandler {
-	return &CatalogHandler{svc: svc, materials: materials}
+func NewCatalogHandler(svc *service.AdminCatalogService, materials *service.MaterialService,
+	copies *service.ClassCopyService) *CatalogHandler {
+	return &CatalogHandler{svc: svc, materials: materials, copies: copies}
 }
 
 func taskResponse(r *repository.AdminTaskRow) model.AdminTaskResponse {
@@ -308,6 +314,65 @@ func (h *CatalogHandler) InviteCode(c echo.Context) error {
 		return err
 	}
 	code, expires, err := h.svc.InviteCode(c.Request().Context(), id, renew)
+	if err != nil {
+		return serviceError(err, http.StatusNotFound)
+	}
+	return c.JSON(http.StatusOK, model.InviteCodeResponse{Code: code, ExpiresAt: utils.PyTime{Time: expires}})
+}
+
+// SchoolClasses is GET /classes/school: every class as a card, with
+// whether the viewer manages it.
+func (h *CatalogHandler) SchoolClasses(c echo.Context) error {
+	var errs utils.Errors
+	state := queryEnum(c, &errs, "state", model.ClassUpcoming, model.ClassActive, model.ClassEnded)
+	if err := errs.Err(); err != nil {
+		return err
+	}
+	user := middleware.CurrentUser(c)
+	rows, err := h.svc.SchoolClasses(c.Request().Context(), user, state, c.QueryParam("q"))
+	if err != nil {
+		return serviceError(err, http.StatusBadRequest)
+	}
+	now := h.svc.Now()
+	out := make([]model.SchoolClassResponse, len(rows))
+	for i := range rows {
+		out[i] = model.SchoolClassResponse{AdminClassResponse: classResponse(&rows[i], now),
+			Mine: user.IsAdmin() || rows[i].OwnerID == user.ID}
+	}
+	return c.JSON(http.StatusOK, out)
+}
+
+// CopyClass is POST /classes/:class_id/copy (PRD p.6, TS-2, AS-5): 201
+// with the new class as a card.
+func (h *CatalogHandler) CopyClass(c echo.Context) error {
+	var errs utils.Errors
+	user := middleware.CurrentUser(c)
+	id := pathUUID(c, &errs, "class_id")
+	in := parseClassCopy(&errs, middleware.Body(c), user.IsAdmin())
+	if err := errs.Err(); err != nil {
+		return err
+	}
+	class, err := h.copies.Copy(c.Request().Context(), user, id, in)
+	if err != nil {
+		return notFoundOr400(err)
+	}
+	row, err := h.svc.Class(c.Request().Context(), class.ID)
+	if err != nil {
+		return err
+	}
+	return c.JSON(http.StatusCreated, classResponse(row, h.svc.Now()))
+}
+
+// OwnInviteCode is POST /classes/:class_id/invite-code: the code of a class
+// the user manages (PRD T-2, TS-3).
+func (h *CatalogHandler) OwnInviteCode(c echo.Context) error {
+	var errs utils.Errors
+	id := pathUUID(c, &errs, "class_id")
+	renew := parseInviteRenew(&errs, middleware.Body(c))
+	if err := errs.Err(); err != nil {
+		return err
+	}
+	code, expires, err := h.svc.OwnInviteCode(c.Request().Context(), middleware.CurrentUser(c), id, renew)
 	if err != nil {
 		return serviceError(err, http.StatusNotFound)
 	}

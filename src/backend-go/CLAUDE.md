@@ -81,7 +81,10 @@ the row, and remove the object if the row is refused; after a delete
 commits, remove the objects (`RemoveObjects` logs a failure, the user
 already got their answer). A class delete collects its keys *before* the
 cascade through `ClassService.AddFiles`, so every new kind of stored file
-must register there (materials and task images do). Files are download
+must register there (materials and task images do). A class copy
+(`ClassCopyService`) gives every file and image its own object
+(`Store.Copy`, inside the bucket), never a shared key: a copy keeps its
+files when the source's are deleted (PRD p.36). Files are download
 only: nothing indexes them and the tutor does not read them (PRD T-11).
 
 **10. Task instructions are sanitised HTML (D-009, D-012).** Every write
@@ -121,3 +124,10 @@ retried by Asynq (the next tick is the retry). Do not start goroutine
 tickers in the API for periodic work: register a job in
 `scheduler.Jobs` and a handler in `worker.NewMux`. Today's per-prompt
 classifier goroutine is the known exception until WP-6 (D-003).
+
+**13. Unit tests are table-driven.** A slice of named cases looped with
+`t.Run(c.name, ...)`, one subtest per case, never one hand-written test
+per scenario; a multi-step flow is a table of steps over a fresh fixture
+each. Helpers for tables live in `service/fakes_test.go` (`valueIs`,
+`noErr`, `addUser`). Tests against a real Redis or MinIO
+(`REDIS_TEST_URL`, `S3_TEST_ENDPOINT`) may stay scenario-style.

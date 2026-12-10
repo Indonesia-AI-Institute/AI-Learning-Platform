@@ -74,17 +74,22 @@ func TestChangeRoleRejectsAnUnknownRole(t *testing.T) {
 // The valid roles convert to the stored upper-case form, including admin:
 // unlike a registration, an admin changing a role may choose any of them.
 func TestChangeRoleAcceptsEveryRole(t *testing.T) {
-	for api, want := range map[string]model.UserRole{
-		"student": model.RoleStudent, "teacher": model.RoleTeacher, "admin": model.RoleAdmin,
-	} {
-		var errs utils.Errors
-		got := parseAdminChangeRole(&errs, map[string]any{"role": api})
-		if err := errs.Err(); err != nil {
-			t.Fatalf("%s: %v", api, err)
-		}
-		if got != want {
-			t.Errorf("%s: got %q, want %q", api, got, want)
-		}
+	cases := []struct {
+		api  string
+		want model.UserRole
+	}{
+		{"student", model.RoleStudent},
+		{"teacher", model.RoleTeacher},
+		{"admin", model.RoleAdmin},
+	}
+	for _, c := range cases {
+		t.Run(c.api, func(t *testing.T) {
+			var errs utils.Errors
+			got := parseAdminChangeRole(&errs, map[string]any{"role": c.api})
+			if err := errs.Err(); err != nil || got != c.want {
+				t.Fatalf("got %q %v, want %q", got, err, c.want)
+			}
+		})
 	}
 }
 
@@ -118,11 +123,23 @@ func TestImportBodyRequiresTheCSVField(t *testing.T) {
 // A body that is a JSON array, or no body at all, is not an object: the
 // parser must say so rather than reading a field off nothing.
 func TestImportBodyMustBeAnObject(t *testing.T) {
-	var errs utils.Errors
-	if got := parseAdminImport(&errs, []any{"full_name,email,id,role"}); got != "" {
-		t.Errorf("parsed %q from a JSON array", got)
+	cases := []struct {
+		name string
+		body any
+	}{
+		{"JSON array", []any{"full_name,email,id,role"}},
+		{"string", "full_name,email,id,role"},
+		{"no body", utils.Missing},
 	}
-	if d := detail(t, &errs); d.Type == "" {
-		t.Errorf("no error type for a non-object body: %+v", d)
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			var errs utils.Errors
+			if got := parseAdminImport(&errs, c.body); got != "" {
+				t.Fatalf("parsed %q from a non-object body", got)
+			}
+			if d := detail(t, &errs); d.Type == "" {
+				t.Fatalf("no error type: %+v", d)
+			}
+		})
 	}
 }

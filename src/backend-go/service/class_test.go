@@ -13,134 +13,208 @@ func classIn(name, start, end string) ClassInput {
 	return ClassInput{Name: name, StartDate: day(start), EndDate: day(end)}
 }
 
-func TestTeacherCreatesOwnClass(t *testing.T) {
-	w := newWorld()
-	me := w.teacher()
-	c, err := w.classSvc.Create(context.Background(), me, classIn("Physics 7A", "2026-12-01", "2027-06-30"))
-	if err != nil {
-		t.Fatal(err)
+// PRD p.6, A-11, T-3: a teacher creates classes for themselves; an admin
+// must name an active teacher as the owner.
+func TestCreateClassOwner(t *testing.T) {
+	cases := []struct {
+		name    string
+		creator func(w *world) *model.User
+		owner   func(w *world) *uuid.UUID // nil: no owner named
+		wantErr func(error) bool          // nil: success
+		want    func(w *world, creator *model.User, owner *uuid.UUID) uuid.UUID
+	}{
+		{"teacher owns their class", func(w *world) *model.User { return w.teacher() }, nil, nil,
+			func(_ *world, me *model.User, _ *uuid.UUID) uuid.UUID { return me.ID }},
+		{"teacher naming another owner", func(w *world) *model.User { return w.teacher() },
+			func(*world) *uuid.UUID { id := uuid.New(); return &id }, isPermission, nil},
+		{"admin without an owner", func(*world) *model.User { return admin }, nil,
+			func(err error) bool { return isValue(err, msgNoTeacher) }, nil},
+		{"admin naming a student", func(*world) *model.User { return admin },
+			func(w *world) *uuid.UUID {
+				return w.addUser(&model.User{Role: model.RoleStudent, Status: model.StatusActive})
+			}, func(err error) bool { return isValue(err, msgNoTeacher) }, nil},
+		{"admin naming a pending teacher", func(*world) *model.User { return admin },
+			func(w *world) *uuid.UUID {
+				return w.addUser(&model.User{Role: model.RoleTeacher, Status: model.StatusPending})
+			}, func(err error) bool { return isValue(err, msgNoTeacher) }, nil},
+		{"admin naming a deleted teacher", func(*world) *model.User { return admin },
+			func(w *world) *uuid.UUID {
+				return w.addUser(&model.User{Role: model.RoleTeacher, Status: model.StatusActive, IsDeleted: true})
+			}, func(err error) bool { return isValue(err, msgNoTeacher) }, nil},
+		{"admin naming an unknown user", func(*world) *model.User { return admin },
+			func(*world) *uuid.UUID { id := uuid.New(); return &id }, func(err error) bool { return isValue(err, msgNoTeacher) }, nil},
+		{"admin naming an active teacher", func(*world) *model.User { return admin },
+			func(w *world) *uuid.UUID { return &w.teacher().ID }, nil,
+			func(_ *world, _ *model.User, owner *uuid.UUID) uuid.UUID { return *owner }},
 	}
-	if c.OwnerID != me.ID {
-		t.Fatalf("owner %v, want the teacher", c.OwnerID)
-	}
-	other := uuid.New()
-	in := classIn("Physics 7B", "2026-12-01", "2027-06-30")
-	in.OwnerID = &other
-	if _, err := w.classSvc.Create(context.Background(), me, in); !isPermission(err) {
-		t.Fatalf("teacher naming another owner: %v", err)
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			w := newWorld()
+			creator := c.creator(w)
+			in := classIn("Physics 7A", "2026-12-01", "2027-06-30")
+			if c.owner != nil {
+				in.OwnerID = c.owner(w)
+			}
+			k, err := w.classSvc.Create(context.Background(), creator, in)
+			if c.wantErr != nil {
+				if !c.wantErr(err) {
+					t.Fatalf("err %v", err)
+				}
+				return
+			}
+			if err != nil || k.OwnerID != c.want(w, creator, in.OwnerID) {
+				t.Fatalf("class %+v err %v", k, err)
+			}
+		})
 	}
 }
 
-func TestAdminMustNameAnActiveTeacher(t *testing.T) {
-	w := newWorld()
-	student := &model.User{ID: uuid.New(), Role: model.RoleStudent, Status: model.StatusActive}
-	pending := &model.User{ID: uuid.New(), Role: model.RoleTeacher, Status: model.StatusPending}
-	deleted := &model.User{ID: uuid.New(), Role: model.RoleTeacher, Status: model.StatusActive, IsDeleted: true}
-	for _, u := range []*model.User{student, pending, deleted} {
-		w.users.byID[u.ID] = u
-	}
-	in := classIn("Physics 7A", "2026-12-01", "2027-06-30")
-	if _, err := w.classSvc.Create(context.Background(), admin, in); !isValue(err, msgNoTeacher) {
-		t.Fatalf("no owner: %v", err)
-	}
-	for name, id := range map[string]uuid.UUID{"student": student.ID, "pending": pending.ID, "deleted": deleted.ID, "unknown": uuid.New()} {
-		in.OwnerID = &id
-		if _, err := w.classSvc.Create(context.Background(), admin, in); !isValue(err, msgNoTeacher) {
-			t.Errorf("%s: %v", name, err)
-		}
-	}
-	tch := w.teacher()
-	in.OwnerID = &tch.ID
-	c, err := w.classSvc.Create(context.Background(), admin, in)
-	if err != nil || c.OwnerID != tch.ID {
-		t.Fatalf("active teacher: %v %v", c, err)
-	}
-}
-
+// PRD p.6: the end is on or after the start; a name is unique, any case
+// and spacing, among the owner's not-Ended classes.
 func TestClassDatesAndUniqueName(t *testing.T) {
-	w := newWorld()
-	me := w.teacher()
-	ctx := context.Background()
-	if _, err := w.classSvc.Create(ctx, me, classIn("Physics", "2026-12-10", "2026-12-09")); !isValue(err, msgDateOrder) {
-		t.Fatalf("end before start: %v", err)
+	cases := []struct {
+		name       string
+		other      bool // created by another teacher
+		className  string
+		start, end string
+		wantErr    func(error) bool
+	}{
+		{"end before start", false, "Chemistry", "2026-12-10", "2026-12-09", func(err error) bool { return isValue(err, msgDateOrder) }},
+		{"one-day class", false, "Chemistry", "2026-12-10", "2026-12-10", nil},
+		{"same name, any case and spacing", false, "  physics ", "2027-01-01", "2027-02-01", isConflict},
+		{"another teacher may use the name", true, "Physics", "2027-01-01", "2027-02-01", nil},
+		{"an Ended class frees its name", false, "Biology", "2027-01-01", "2027-02-01", nil},
 	}
-	if _, err := w.classSvc.Create(ctx, me, classIn("Physics", "2026-12-10", "2026-12-10")); err != nil {
-		t.Fatalf("one-day class: %v", err)
-	}
-	// Same name, any case and spacing, among the owner's not-Ended classes.
-	if _, err := w.classSvc.Create(ctx, me, classIn("  physics ", "2027-01-01", "2027-02-01")); !isConflict(err) {
-		t.Fatalf("duplicate name: %v", err)
-	}
-	// Another teacher may use it.
-	if _, err := w.classSvc.Create(ctx, w.teacher(), classIn("Physics", "2027-01-01", "2027-02-01")); err != nil {
-		t.Fatalf("other teacher: %v", err)
-	}
-	// An Ended class frees its name.
-	w.classes.add(&model.Class{OwnerID: me.ID, Name: "Biology", StartDate: day("2026-01-01"), EndDate: day("2026-12-06")})
-	if _, err := w.classSvc.Create(ctx, me, classIn("Biology", "2027-01-01", "2027-02-01")); err != nil {
-		t.Fatalf("name of an Ended class: %v", err)
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			w := newWorld()
+			me := w.teacher()
+			w.classes.add(&model.Class{OwnerID: me.ID, Name: "Physics", StartDate: day("2026-12-01"), EndDate: day("2027-06-30")})
+			w.classes.add(&model.Class{OwnerID: me.ID, Name: "Biology", StartDate: day("2026-01-01"), EndDate: day("2026-12-06")})
+			creator := me
+			if c.other {
+				creator = w.teacher()
+			}
+			_, err := w.classSvc.Create(context.Background(), creator, classIn(c.className, c.start, c.end))
+			if c.wantErr == nil && err != nil || c.wantErr != nil && !c.wantErr(err) {
+				t.Fatalf("err %v", err)
+			}
+		})
 	}
 }
 
+// A class keeps its own name on update; only an admin reassigns it, and
+// the former owner loses it.
 func TestUpdateKeepsOwnNameAndOnlyAdminReassigns(t *testing.T) {
-	w := newWorld()
-	ctx := context.Background()
-	me := w.teacher()
-	c, _ := w.classSvc.Create(ctx, me, classIn("Physics", "2026-12-01", "2027-06-30"))
-	if _, err := w.classSvc.Update(ctx, me, c.ID, classIn("Physics", "2026-12-01", "2027-07-31")); err != nil {
-		t.Fatalf("same name on itself: %v", err)
+	cases := []struct {
+		name      string
+		steps     []string // who updates, in order: "owner", "admin"
+		reassign  bool
+		wantErr   func(error) bool
+		wantOwner string // "owner" or "other"
+	}{
+		{"same name on itself", []string{"owner"}, false, nil, "owner"},
+		{"teacher reassigning", []string{"owner"}, true, isPermission, "owner"},
+		{"admin reassigning", []string{"admin"}, true, nil, "other"},
+		{"former owner after reassignment", []string{"admin", "owner"}, true, isPermission, "other"},
 	}
-	other := w.teacher()
-	in := classIn("Physics", "2026-12-01", "2027-07-31")
-	in.OwnerID = &other.ID
-	if _, err := w.classSvc.Update(ctx, me, c.ID, in); !isPermission(err) {
-		t.Fatalf("teacher reassigning: %v", err)
-	}
-	got, err := w.classSvc.Update(ctx, admin, c.ID, in)
-	if err != nil || got.OwnerID != other.ID {
-		t.Fatalf("admin reassigning: %v %v", got, err)
-	}
-	if _, err := w.classSvc.Update(ctx, me, c.ID, in); !isPermission(err) {
-		t.Fatalf("former owner still edits: %v", err)
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			w := newWorld()
+			ctx := context.Background()
+			me, other := w.teacher(), w.teacher()
+			k, _ := w.classSvc.Create(ctx, me, classIn("Physics", "2026-12-01", "2027-06-30"))
+			in := classIn("Physics", "2026-12-01", "2027-07-31")
+			if c.reassign {
+				in.OwnerID = &other.ID
+			}
+			var err error
+			for _, who := range c.steps {
+				by := me
+				if who == "admin" {
+					by = admin
+				}
+				_, err = w.classSvc.Update(ctx, by, k.ID, in)
+			}
+			if c.wantErr == nil && err != nil || c.wantErr != nil && !c.wantErr(err) {
+				t.Fatalf("err %v", err)
+			}
+			want := me.ID
+			if c.wantOwner == "other" {
+				want = other.ID
+			}
+			if got := w.classes.byID[k.ID].OwnerID; got != want {
+				t.Fatalf("owner %v, want %s", got, c.wantOwner)
+			}
+		})
 	}
 }
 
+// A student sees a class's detail only when enrolled; another teacher
+// never does.
 func TestClassDetailForEnrolledStudentOnly(t *testing.T) {
-	w := newWorld()
-	ctx := context.Background()
-	c := w.classes.add(&model.Class{OwnerID: uuid.New(), Name: "X", StartDate: day("2026-12-01"), EndDate: day("2027-01-01")})
-	in := &model.User{ID: uuid.New(), Role: model.RoleStudent}
-	out := &model.User{ID: uuid.New(), Role: model.RoleStudent}
-	w.enrollments.enroll(in.ID, c.ID)
-	if _, err := w.classSvc.Detail(ctx, in, c.ID); err != nil {
-		t.Fatalf("enrolled: %v", err)
+	cases := []struct {
+		name    string
+		viewer  func(w *world, k *model.Class) *model.User
+		wantErr bool
+	}{
+		{"enrolled student", func(w *world, k *model.Class) *model.User {
+			s := &model.User{ID: uuid.New(), Role: model.RoleStudent}
+			w.enrollments.enroll(s.ID, k.ID)
+			return s
+		}, false},
+		{"student not enrolled", func(*world, *model.Class) *model.User {
+			return &model.User{ID: uuid.New(), Role: model.RoleStudent}
+		}, true},
+		{"other teacher", func(w *world, _ *model.Class) *model.User { return w.teacher() }, true},
 	}
-	if _, err := w.classSvc.Detail(ctx, out, c.ID); !isPermission(err) {
-		t.Fatalf("not enrolled: %v", err)
-	}
-	if _, err := w.classSvc.Detail(ctx, w.teacher(), c.ID); !isPermission(err) {
-		t.Fatalf("other teacher: %v", err)
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			w := newWorld()
+			k := w.classes.add(&model.Class{OwnerID: uuid.New(), Name: "X", StartDate: day("2026-12-01"), EndDate: day("2027-01-01")})
+			_, err := w.classSvc.Detail(context.Background(), c.viewer(w, k), k.ID)
+			if c.wantErr && !isPermission(err) || !c.wantErr && err != nil {
+				t.Fatalf("err %v", err)
+			}
+		})
 	}
 }
 
+// A task is created only in a class the user manages.
 func TestTaskNeedsClassOwnership(t *testing.T) {
-	w := newWorld()
-	ctx := context.Background()
-	me := w.teacher()
-	c := w.classes.add(&model.Class{OwnerID: me.ID, Name: "X", StartDate: day("2026-12-01"), EndDate: day("2027-01-01")})
-	desc := "<p>Drop the ball.</p>"
-	in := TaskInput{Title: "Free fall", Description: &desc, AgentID: uuid.New()}
-	task, err := w.taskSvc.Create(ctx, me, c.ID, in)
-	if err != nil || task.ClassID != c.ID || task.AgentID != in.AgentID {
-		t.Fatalf("own class: %+v %v", task, err)
+	cases := []struct {
+		name    string
+		by      func(w *world, owner *model.User) *model.User
+		unknown bool
+		wantErr func(error) bool
+	}{
+		{"own class", func(_ *world, owner *model.User) *model.User { return owner }, false, nil},
+		{"other teacher", func(w *world, _ *model.User) *model.User { return w.teacher() }, false, isPermission},
+		{"admin", func(*world, *model.User) *model.User { return admin }, false, nil},
+		{"unknown class", func(_ *world, owner *model.User) *model.User { return owner }, true,
+			func(err error) bool { return isValue(err, msgNoClass) }},
 	}
-	if _, err := w.taskSvc.Create(ctx, w.teacher(), c.ID, in); !isPermission(err) {
-		t.Fatalf("other teacher: %v", err)
-	}
-	if _, err := w.taskSvc.Create(ctx, admin, c.ID, in); err != nil {
-		t.Fatalf("admin: %v", err)
-	}
-	if _, err := w.taskSvc.Create(ctx, me, uuid.New(), in); !isValue(err, msgNoClass) {
-		t.Fatalf("unknown class: %v", err)
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			w := newWorld()
+			me := w.teacher()
+			k := w.classes.add(&model.Class{OwnerID: me.ID, Name: "X", StartDate: day("2026-12-01"), EndDate: day("2027-01-01")})
+			desc := "<p>Drop the ball.</p>"
+			in := TaskInput{Title: "Free fall", Description: &desc, AgentID: uuid.New()}
+			classID := k.ID
+			if c.unknown {
+				classID = uuid.New()
+			}
+			task, err := w.taskSvc.Create(context.Background(), c.by(w, me), classID, in)
+			if c.wantErr != nil {
+				if !c.wantErr(err) {
+					t.Fatalf("err %v", err)
+				}
+				return
+			}
+			if err != nil || task.ClassID != k.ID || task.AgentID != in.AgentID {
+				t.Fatalf("task %+v err %v", task, err)
+			}
+		})
 	}
 }

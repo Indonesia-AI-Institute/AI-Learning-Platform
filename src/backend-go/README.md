@@ -351,6 +351,21 @@ the copy in the student's class.
   under `materials/<class_id>/<id>` (D-010), streamed through the API on
   download; deleting a file or its class removes the objects.
   Download only: nothing indexes them and the tutor does not read them.
+- **Copying a class** (PRD p.6, TS-2, AS-5; D-018): a teacher copies any
+  school class to themselves, an admin any class to an active teacher it
+  names. The body has the class fields (name, dates; `owner_id` for an
+  admin); without `description` the copy keeps the source's. Copied:
+  description, tasks (created now in the source's order, due dates
+  cleared) with the images in their instructions, the class's files
+  (added by whoever copied, now), and agent links. A shared agent, or one
+  the new owner owns, stays linked; any other (a Private agent of the
+  source owner) is copied once as a Private agent of the new owner. Not
+  copied: students, the invitation code, chats, ICAP results. Every file
+  and image gets its own object, copied inside the bucket, so the copy
+  keeps them when the source's are deleted (PRD p.36). Objects are copied
+  first and the rows inserted in one transaction; a failure removes what
+  was copied (`503` "The class could not be copied. Try again." when the
+  bucket fails).
 - **ICAP** fields are always `null` until that feature exists. A
   student's **Literacy Score** (Students tab, T-5) is their final
   literacy percentage, `literacy_grading: true` while an essay still
@@ -367,6 +382,9 @@ the copy in the student's class.
 | `GET /admin/classes/{id}/students`, `DELETE …/students/{student_id}` | admin | enrolled students with `chats_count`; remove one |
 | `GET /admin/classes/{id}/chats`, `GET …/chats/{student_id}/{task_id}` | admin | one row per student and task; that chat's transcript (the web app hides this tab until WP-6) |
 | `POST /classes/`, `GET /classes/`, `GET/PUT/DELETE /classes/{id}` | teacher (own), admin | the same class fields; a teacher is the owner |
+| `GET /classes/school?state=&q=` | teacher, admin | every school class as a card (PRD T-1), with `mine` when the viewer manages it (T-2) |
+| `POST /classes/{id}/copy` | teacher, admin | copy any class (above); `201` with the new class's card; `404` unknown class, `409` name taken, `403` a teacher naming another owner |
+| `POST /classes/{id}/invite-code` | teacher (own), admin | the admin route's rules for a class the user manages (D-018) |
 | `POST /tasks/class/{class_id}`, `GET /tasks/class/{class_id}` | teacher (own) / enrolled student | create / list a class's tasks |
 | `POST /enrollments/join` | student | `{"code": "..."}`; the only way into a class (D-007: there is no enrol-by-class-ID route) |
 | `POST /classes/{class_id}/task-images` | teacher (own), admin | one multipart `file`; `201 {id, url}`. Under `/classes`, not `/admin`, so the owning teacher's editor can use it too |

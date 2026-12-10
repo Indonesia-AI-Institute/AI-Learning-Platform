@@ -1,23 +1,21 @@
 import { describe, it, expect } from "bun:test";
 import { isAdmin, managesClasses } from "@/lib/roles";
 
-describe("managesClasses", () => {
-  it("gives teachers and admins the teacher view", () => {
-    expect(managesClasses({ role: "teacher" })).toBe(true);
-    expect(managesClasses({ role: "admin" })).toBe(true);
-  });
+type Who = { role: "student" | "teacher" | "admin" } | null | undefined;
 
-  it("keeps students and signed-out visitors out of it", () => {
-    expect(managesClasses({ role: "student" })).toBe(false);
-    expect(managesClasses(undefined)).toBe(false);
-    expect(managesClasses(null)).toBe(false);
-  });
-});
-
-describe("isAdmin", () => {
-  it("is true for admins only", () => {
-    expect(isAdmin({ role: "admin" })).toBe(true);
-    expect(isAdmin({ role: "teacher" })).toBe(false);
-    expect(isAdmin(undefined)).toBe(false);
-  });
+// Teachers and admins get the teacher view; only admins are admins.
+describe("roles", () => {
+  const cases: { name: string; user: Who; manages: boolean; admin: boolean }[] = [
+    { name: "teacher", user: { role: "teacher" }, manages: true, admin: false },
+    { name: "admin", user: { role: "admin" }, manages: true, admin: true },
+    { name: "student", user: { role: "student" }, manages: false, admin: false },
+    { name: "signed out (undefined)", user: undefined, manages: false, admin: false },
+    { name: "signed out (null)", user: null, manages: false, admin: false },
+  ];
+  for (const c of cases) {
+    it(c.name, () => {
+      expect(managesClasses(c.user)).toBe(c.manages);
+      expect(isAdmin(c.user ?? undefined)).toBe(c.admin);
+    });
+  }
 });

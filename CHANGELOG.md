@@ -1,6 +1,47 @@
 # CHANGELOG
 
 
+## v3.1.0 (2026-12-10)
+
+### Features
+
+- Copy class and the teacher Classes page (WP-2, D-017, D-018)
+  ([`b757782`](https://github.com/Indonesia-AI-Institute/AI-Learning-Platform/commit/b757782b41e4db7f7f3974ab4791e0c0d1e6decf))
+
+Teachers see every class in the school on /classes, with Copy on every card and Edit, Delete, Manage
+  and the invitation code only on their own (PRD T-1..T-4). Copying a class (PRD p.6, TS-2, AS-5)
+  makes a new class owned by the copier, or by the teacher an admin picks, with the description, the
+  tasks in the source's order with due dates cleared, their tutor-agent links, and the task images
+  and files as new objects of its own (MinIO CopyObject, so the copy keeps its files when the
+  source's are deleted, PRD p.36). A Private agent the new owner cannot use is copied once as
+  theirs. Students, invitation codes, chats and ICAP results are not copied.
+
+- API: GET /classes/school, POST /classes/:class_id/copy and POST /classes/:class_id/invite-code
+  (teachers and admins); ClassCopyService writes the objects first and removes them if the rows are
+  refused (503 when storage fails); Store.Copy on MinIO and the in-memory store. - Web: ClassesBoard
+  shared by the admin and teacher Classes pages; CopyClassDialog for teachers, ClassFormDialog's
+  copy mode (prefilled "Copy of <name>") for admins. - The design-vs-PRD points are decided in D-017
+  (PRD wins), the copy details in D-018.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+### Testing
+
+- Make every unit test table-driven
+  ([`aa60dfd`](https://github.com/Indonesia-AI-Institute/AI-Learning-Platform/commit/aa60dfd0523d5cd8a9a427e833fbc45fe790b2b5))
+
+Every Go unit test is a slice of named cases run with t.Run, and every frontend unit test a cases
+  array run with one it() per case. Multi-step flows became tables of steps over a fresh fixture
+  each. Only the tests against a real Redis or MinIO stay scenario-style.
+
+- api.test.ts: the redirect-guard cases no longer depend on the order they run in; each sets up the
+  guard it needs. - New cases along the way: 400/403 from an LLM provider are not retried (and a
+  retryable() table), three-byte UTF-8 file names, image sweep by age, null agent_id refused on task
+  update. - service/fakes_test.go: small table helpers (valueIs, noErr, addUser).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+
 ## v3.0.0 (2026-12-10)
 
 ### Chores

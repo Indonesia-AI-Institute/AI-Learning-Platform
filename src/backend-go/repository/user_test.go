@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	"github.com/google/uuid"
@@ -15,14 +16,20 @@ import (
 func TestAdminUserRowsForNoIDsIssuesNoQuery(t *testing.T) {
 	repo := NewUserRepository(nil)
 
-	for _, ids := range [][]uuid.UUID{nil, {}} {
-		out, err := repo.AdminRows(context.Background(), ids)
-		if err != nil {
-			t.Fatalf("ids %v: %v", ids, err)
-		}
-		if len(out) != 0 {
-			t.Errorf("ids %v: expected an empty map, got %v", ids, out)
-		}
+	cases := []struct {
+		name string
+		ids  []uuid.UUID
+	}{
+		{"nil", nil},
+		{"empty", []uuid.UUID{}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			out, err := repo.AdminRows(context.Background(), c.ids)
+			if err != nil || len(out) != 0 {
+				t.Fatalf("got %v, %v; want an empty map", out, err)
+			}
+		})
 	}
 }
 
@@ -72,9 +79,10 @@ func TestRoleChangePlan(t *testing.T) {
 		{admin, model.StatusSuspended, student, rolePlan{classes: true}},
 	}
 	for _, c := range cases {
-		got := planRoleChange(c.cur, c.status, c.to)
-		if got != c.want {
-			t.Errorf("%s/%s -> %s: got %+v, want %+v", c.cur, c.status, c.to, got, c.want)
-		}
+		t.Run(fmt.Sprintf("%s %s to %s", c.status, c.cur, c.to), func(t *testing.T) {
+			if got := planRoleChange(c.cur, c.status, c.to); got != c.want {
+				t.Fatalf("got %+v, want %+v", got, c.want)
+			}
+		})
 	}
 }

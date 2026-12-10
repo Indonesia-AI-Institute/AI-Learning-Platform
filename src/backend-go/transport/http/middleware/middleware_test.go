@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -27,41 +28,46 @@ func serve(t *testing.T, origins []string, req *http.Request) *httptest.Response
 
 func TestCORSLikeStarlette(t *testing.T) {
 	allowed := []string{"http://localhost:3000"}
-
-	pre := httptest.NewRequest(http.MethodOptions, "/anything", nil)
-	pre.Header.Set("Origin", "http://localhost:3000")
-	pre.Header.Set("Access-Control-Request-Method", "PUT")
-	pre.Header.Set("Access-Control-Request-Headers", "content-type,x-custom")
-	rec := serve(t, allowed, pre)
-	h := rec.Header()
-	if rec.Code != 200 || rec.Body.String() != "OK" || h.Get("Access-Control-Allow-Origin") != "http://localhost:3000" ||
-		h.Get("Access-Control-Allow-Methods") != corsMethods || h.Get("Access-Control-Allow-Headers") != "content-type,x-custom" ||
-		h.Get("Access-Control-Allow-Credentials") != "true" || h.Get("Access-Control-Max-Age") != "600" || h.Get("Vary") != "Origin" {
-		t.Errorf("allowed preflight: %d %q %v", rec.Code, rec.Body.String(), h)
+	const good, evil = "http://localhost:3000", "https://evil.example"
+	cases := []struct {
+		name, method, target, origin, reqMethod string
+		code                                    int
+		body                                    string
+		headers                                 map[string]string // "" means absent
+	}{
+		{"allowed preflight", http.MethodOptions, "/anything", good, "PUT", 200, "OK", map[string]string{
+			"Access-Control-Allow-Origin": good, "Access-Control-Allow-Methods": corsMethods,
+			"Access-Control-Allow-Headers": "content-type,x-custom", "Access-Control-Allow-Credentials": "true",
+			"Access-Control-Max-Age": "600", "Vary": "Origin",
+		}},
+		{"disallowed origin preflight", http.MethodOptions, "/anything", evil, "PUT", 400, "Disallowed CORS origin",
+			map[string]string{"Access-Control-Allow-Origin": ""}},
+		{"disallowed origin and method", http.MethodOptions, "/anything", evil, "TRACE", 400, "Disallowed CORS origin, method", nil},
+		{"simple request", http.MethodGet, "/api/v1/courses/", good, "", 200, "handler", map[string]string{
+			"Access-Control-Allow-Origin": good, "Access-Control-Allow-Credentials": "true",
+		}},
+		{"simple request, other origin", http.MethodGet, "/api/v1/courses/", evil, "", 200, "handler", map[string]string{
+			"Access-Control-Allow-Origin": "", "Access-Control-Allow-Credentials": "true",
+		}},
 	}
-
-	pre.Header.Set("Origin", "https://evil.example")
-	rec = serve(t, allowed, pre)
-	if rec.Code != 400 || rec.Body.String() != "Disallowed CORS origin" || rec.Header().Get("Access-Control-Allow-Origin") != "" {
-		t.Errorf("disallowed preflight: %d %q", rec.Code, rec.Body.String())
-	}
-
-	pre.Header.Set("Access-Control-Request-Method", "TRACE")
-	if rec = serve(t, allowed, pre); rec.Body.String() != "Disallowed CORS origin, method" {
-		t.Errorf("bad method: %q", rec.Body.String())
-	}
-
-	get := httptest.NewRequest(http.MethodGet, "/api/v1/courses/", nil)
-	get.Header.Set("Origin", "http://localhost:3000")
-	rec = serve(t, allowed, get)
-	if rec.Body.String() != "handler" || rec.Header().Get("Access-Control-Allow-Origin") != "http://localhost:3000" ||
-		rec.Header().Get("Access-Control-Allow-Credentials") != "true" {
-		t.Errorf("simple request: %v", rec.Header())
-	}
-	get.Header.Set("Origin", "https://evil.example")
-	rec = serve(t, allowed, get)
-	if rec.Header().Get("Access-Control-Allow-Origin") != "" || rec.Header().Get("Access-Control-Allow-Credentials") != "true" {
-		t.Errorf("simple request, other origin: %v", rec.Header())
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			req := httptest.NewRequest(c.method, c.target, nil)
+			req.Header.Set("Origin", c.origin)
+			if c.reqMethod != "" {
+				req.Header.Set("Access-Control-Request-Method", c.reqMethod)
+				req.Header.Set("Access-Control-Request-Headers", "content-type,x-custom")
+			}
+			rec := serve(t, allowed, req)
+			if rec.Code != c.code || rec.Body.String() != c.body {
+				t.Fatalf("got %d %q, want %d %q", rec.Code, rec.Body.String(), c.code, c.body)
+			}
+			for k, want := range c.headers {
+				if got := rec.Header().Get(k); got != want {
+					t.Errorf("%s = %q, want %q", k, got, want)
+				}
+			}
+		})
 	}
 }
 
@@ -78,10 +84,12 @@ func TestTrailingSlashRedirect(t *testing.T) {
 		{"GET", "/", "", 404},
 	}
 	for _, c := range cases {
-		rec := serve(t, nil, httptest.NewRequest(c.method, c.target, nil))
-		if rec.Code != c.code || rec.Header().Get("Location") != c.location {
-			t.Errorf("%s %s: got %d %q, want %d %q", c.method, c.target, rec.Code, rec.Header().Get("Location"), c.code, c.location)
-		}
+		t.Run(c.method+" "+c.target, func(t *testing.T) {
+			rec := serve(t, nil, httptest.NewRequest(c.method, c.target, nil))
+			if rec.Code != c.code || rec.Header().Get("Location") != c.location {
+				t.Fatalf("got %d %q, want %d %q", rec.Code, rec.Header().Get("Location"), c.code, c.location)
+			}
+		})
 	}
 }
 
@@ -110,27 +118,39 @@ func TestRoleMessages(t *testing.T) {
 		{Authenticated, model.RoleAdmin, ""},
 	}
 	for _, c := range cases {
-		if got := roleError(c.level, c.role); got != c.want {
-			t.Errorf("roleError(%d, %s) = %q, want %q", c.level, c.role, got, c.want)
-		}
+		t.Run(fmt.Sprintf("level %d, %s", c.level, c.role), func(t *testing.T) {
+			if got := roleError(c.level, c.role); got != c.want {
+				t.Fatalf("roleError = %q, want %q", got, c.want)
+			}
+		})
 	}
 }
 
 func TestTokenSources(t *testing.T) {
-	r := httptest.NewRequest("GET", "/", nil)
-	r.Header.Set("Authorization", "bearer abc")
-	if TokenFromRequest(r) != "abc" {
-		t.Error("bearer token not read")
+	cases := []struct {
+		name, header, cookie string
+		want, wantBearer     string
+	}{
+		{"bearer header, any case", "bearer abc", "", "abc", "abc"},
+		{"cookie wins over the header", "bearer abc", "cookie", "cookie", "abc"},
+		{"basic auth is not a bearer token", "Basic abc", "", "", ""},
+		{"scheme only", "Bearer", "", "", ""},
+		{"scheme and space", "Bearer ", "", "", ""},
+		{"no scheme", "abc", "", "", ""},
 	}
-	r.AddCookie(&http.Cookie{Name: CookieName, Value: "cookie"})
-	if TokenFromRequest(r) != "cookie" {
-		t.Error("cookie must win over the header")
-	}
-	for _, h := range []string{"Basic abc", "Bearer", "Bearer ", "abc"} {
-		r := httptest.NewRequest("GET", "/", nil)
-		r.Header.Set("Authorization", h)
-		if BearerToken(r) != "" {
-			t.Errorf("%q accepted as a bearer token", h)
-		}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			r := httptest.NewRequest("GET", "/", nil)
+			r.Header.Set("Authorization", c.header)
+			if c.cookie != "" {
+				r.AddCookie(&http.Cookie{Name: CookieName, Value: c.cookie})
+			}
+			if got := TokenFromRequest(r); got != c.want {
+				t.Errorf("TokenFromRequest = %q, want %q", got, c.want)
+			}
+			if got := BearerToken(r); got != c.wantBearer {
+				t.Errorf("BearerToken = %q, want %q", got, c.wantBearer)
+			}
+		})
 	}
 }

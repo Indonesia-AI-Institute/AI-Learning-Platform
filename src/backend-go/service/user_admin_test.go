@@ -30,69 +30,66 @@ func (u *recordingUsers) ChangeStatus(
 	return &u.user, nil
 }
 
-// A privileged action on someone's account must be attributable, so the
-// admin who performed it is handed to the repository to be stored.
-func TestApproveRecordsTheActingAdmin(t *testing.T) {
-	admin := &model.User{ID: uuid.New(), Role: model.RoleAdmin, Status: model.StatusActive}
-	repo := &recordingUsers{}
-	svc := NewUserAdminService(repo, nil, nil)
-
-	if _, err := svc.Approve(context.Background(), admin, uuid.New()); err != nil {
-		t.Fatalf("approve: %v", err)
-	}
-	if repo.gotBy == nil || *repo.gotBy != admin.ID {
-		t.Fatalf("expected the acting admin %v to be recorded, got %v", admin.ID, repo.gotBy)
-	}
-}
-
-// All four transitions go through the same change(), but each is a separate
-// entry point: cover them all so none can be plumbed differently.
-func TestEveryTransitionRecordsTheActingAdmin(t *testing.T) {
-	ctx := context.Background()
-	acts := map[string]struct {
-		call func(*UserAdminService, context.Context, *model.User, uuid.UUID) (*model.User, error)
-		to   model.UserStatus
+// Every status change goes through its own entry point and records the
+// acting admin, so it is attributable; a refused change (suspending
+// yourself, or a teacher who still owns classes, PRD R-3) records nothing.
+func TestStatusTransitions(t *testing.T) {
+	type act = func(*UserAdminService, context.Context, *model.User, uuid.UUID) (*model.User, error)
+	cases := []struct {
+		name       string
+		call       act
+		self       bool
+		ownsClass  bool
+		wantStatus model.UserStatus
+		wantErr    []string // parts of a ConflictError's message; nil for success
 	}{
-		"approve":    {(*UserAdminService).Approve, model.StatusActive},
-		"reject":     {(*UserAdminService).Reject, model.StatusRejected},
-		"suspend":    {(*UserAdminService).Suspend, model.StatusSuspended},
-		"reactivate": {(*UserAdminService).Reactivate, model.StatusActive},
+		{"approve", (*UserAdminService).Approve, false, false, model.StatusActive, nil},
+		{"reject", (*UserAdminService).Reject, false, false, model.StatusRejected, nil},
+		{"suspend", (*UserAdminService).Suspend, false, false, model.StatusSuspended, nil},
+		{"reactivate", (*UserAdminService).Reactivate, false, false, model.StatusActive, nil},
+		{"suspend yourself", (*UserAdminService).Suspend, true, false, "", []string{}},
+		{"suspend a teacher who owns classes", (*UserAdminService).Suspend, false, true, "", []string{"2 classes", "Reassign"}},
 	}
-	for verb, act := range acts {
-		t.Run(verb, func(t *testing.T) {
-			admin := &model.User{ID: uuid.New(), Role: model.RoleAdmin, Status: model.StatusActive}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			admin := activeAdmin()
 			target := uuid.New()
-			repo := &recordingUsers{}
-			svc := NewUserAdminService(repo, nil, nil)
-
-			u, err := act.call(svc, ctx, admin, target)
+			if c.self {
+				target = admin.ID
+			}
+			rec := &recordingUsers{}
+			var repo repository.UserRepository = rec
+			if c.ownsClass {
+				repo = ownsClassesUsers{}
+			}
+			u, err := c.call(NewUserAdminService(repo, nil, nil), context.Background(), admin, target)
+			if c.wantErr != nil {
+				if err == nil {
+					t.Fatal("expected the change to be refused")
+				}
+				if len(c.wantErr) > 0 {
+					msg := conflict(t, err)
+					for _, part := range c.wantErr {
+						if !strings.Contains(msg, part) {
+							t.Fatalf("message %q lacks %q", msg, part)
+						}
+					}
+				}
+				if rec.gotBy != nil {
+					t.Fatalf("a refused change must not be recorded, got %v", rec.gotBy)
+				}
+				return
+			}
 			if err != nil {
-				t.Fatalf("%s: %v", verb, err)
+				t.Fatal(err)
 			}
-			if repo.gotBy == nil || *repo.gotBy != admin.ID {
-				t.Errorf("%s: expected the acting admin %v to be recorded, got %v", verb, admin.ID, repo.gotBy)
+			if rec.gotBy == nil || *rec.gotBy != admin.ID {
+				t.Errorf("acting admin %v not recorded, got %v", admin.ID, rec.gotBy)
 			}
-			// The transition itself must still be the one asked for, and
-			// the changed user must reach the caller unaltered.
-			if u == nil || u.ID != target || u.Status != act.to {
-				t.Errorf("%s: wrong user or target status written: %+v", verb, u)
+			if u == nil || u.ID != target || u.Status != c.wantStatus {
+				t.Errorf("wrong user or status written: %+v", u)
 			}
 		})
-	}
-}
-
-// An admin must not be able to approve away their own account, and no audit
-// record should be written for a refused transition.
-func TestSelfSuspendIsRefusedBeforeAnyWrite(t *testing.T) {
-	admin := &model.User{ID: uuid.New(), Role: model.RoleAdmin, Status: model.StatusActive}
-	repo := &recordingUsers{}
-	svc := NewUserAdminService(repo, nil, nil)
-
-	if _, err := svc.Suspend(context.Background(), admin, admin.ID); err == nil {
-		t.Fatal("suspending your own account must be refused")
-	}
-	if repo.gotBy != nil {
-		t.Fatalf("a refused transition must not be recorded, got %v", repo.gotBy)
 	}
 }
 
@@ -124,141 +121,91 @@ func (u *aggregateUsers) AdminRows(_ context.Context, ids []uuid.UUID) (map[uuid
 	return out, nil
 }
 
-// The table shows a teacher's class count and a student's class names.
-// Each role gets the aggregate that means something for it, and the other
-// one stays at its zero value rather than being invented.
-func TestAdminUserRowsCarryTheClassColumns(t *testing.T) {
-	teacher := model.User{ID: uuid.New(), Role: model.RoleTeacher, Status: model.StatusActive}
-	student := model.User{ID: uuid.New(), Role: model.RoleStudent, Status: model.StatusActive}
-	repo := &aggregateUsers{
-		users: []model.User{teacher, student},
-		data: map[uuid.UUID]repository.AdminRowData{
-			teacher.ID: {ClassCount: 3},
-			student.ID: {ClassNames: []string{"VII-A", "VII-B"}},
-		},
-	}
-	svc := NewUserAdminService(repo, nil, nil)
-
-	rows, err := svc.ListRows(context.Background(), repository.UserFilter{}, 0, 50)
-	if err != nil {
-		t.Fatalf("list rows: %v", err)
-	}
-	if len(rows) != 2 {
-		t.Fatalf("expected a row per user, got %d", len(rows))
-	}
-	// The wrapped UserResponse must still identify the user, in the order
-	// the repository listed them.
-	if rows[0].ID != teacher.ID || rows[1].ID != student.ID {
-		t.Fatalf("rows are not the listed users in order: %v, %v", rows[0].ID, rows[1].ID)
-	}
-	if rows[0].ClassCount != 3 {
-		t.Errorf("teacher: expected class_count 3, got %d", rows[0].ClassCount)
-	}
-	// Empty, not nil: the field serialises as [] for a client that indexes
-	// into it (see TestAdminUserRowEmptyClassNamesSerialiseAsArray).
-	if rows[0].ClassNames == nil || len(rows[0].ClassNames) != 0 {
-		t.Errorf("teacher: expected no class names and a non-nil slice, got %#v", rows[0].ClassNames)
-	}
-	if len(rows[1].ClassNames) != 2 || rows[1].ClassNames[0] != "VII-A" || rows[1].ClassNames[1] != "VII-B" {
-		t.Errorf("student: wrong class names: %#v", rows[1].ClassNames)
-	}
-	if rows[1].ClassCount != 0 {
-		t.Errorf("student: expected class_count 0, got %d", rows[1].ClassCount)
-	}
-}
-
-// last_active is null for an account that has never chatted, which is the
-// normal case for teachers and admins; it must not become a zero time.
-func TestAdminUserRowsLastActiveIsNullWithoutActivity(t *testing.T) {
-	active := model.User{ID: uuid.New(), Role: model.RoleStudent, Status: model.StatusActive}
-	quiet := model.User{ID: uuid.New(), Role: model.RoleAdmin, Status: model.StatusActive}
+// The users table shows a teacher's class count and a student's class
+// names, each at its zero value for the other role; last_active is null
+// without activity, never a zero time; empty class names serialise as []
+// (a JSON null where the web app expects an array is a real bug source),
+// and the auth contract's fields stay inlined.
+func TestAdminUserRowsColumns(t *testing.T) {
 	seen := time.Date(2026, 11, 30, 9, 15, 0, 0, time.UTC)
-	repo := &aggregateUsers{
-		users: []model.User{active, quiet},
-		data:  map[uuid.UUID]repository.AdminRowData{active.ID: {LastActive: &seen}},
+	cases := []struct {
+		name      string
+		role      model.UserRole
+		data      *repository.AdminRowData
+		wantCount int
+		wantNames []string
+		wantSeen  *time.Time
+		wantJSON  []string
+	}{
+		{"teacher with classes", model.RoleTeacher, &repository.AdminRowData{ClassCount: 3}, 3, []string{}, nil,
+			[]string{`"class_count":3`, `"class_names":[]`}},
+		{"student in classes", model.RoleStudent, &repository.AdminRowData{ClassNames: []string{"VII-A", "VII-B"}}, 0, []string{"VII-A", "VII-B"}, nil,
+			[]string{`"class_names":["VII-A","VII-B"]`}},
+		{"student last active", model.RoleStudent, &repository.AdminRowData{LastActive: &seen}, 0, []string{}, &seen, nil},
+		{"admin with no data", model.RoleAdmin, nil, 0, []string{}, nil,
+			[]string{`"class_names":[]`, `"last_active":null`, `"must_change_password":false`}},
 	}
-	svc := NewUserAdminService(repo, nil, nil)
-
-	rows, err := svc.ListRows(context.Background(), repository.UserFilter{}, 0, 50)
-	if err != nil {
-		t.Fatalf("list rows: %v", err)
-	}
-	if rows[0].LastActive == nil || !rows[0].LastActive.Time.Equal(seen) {
-		t.Errorf("expected last_active %v, got %v", seen, rows[0].LastActive)
-	}
-	if rows[1].LastActive != nil {
-		t.Errorf("an account with no activity must have a null last_active, got %v", rows[1].LastActive)
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			u := model.User{ID: uuid.New(), Role: c.role, Status: model.StatusActive}
+			repo := &aggregateUsers{users: []model.User{u}, data: map[uuid.UUID]repository.AdminRowData{}}
+			if c.data != nil {
+				repo.data[u.ID] = *c.data
+			}
+			rows, err := NewUserAdminService(repo, nil, nil).ListRows(context.Background(), repository.UserFilter{}, 0, 50)
+			if err != nil || len(rows) != 1 {
+				t.Fatalf("rows %v err %v", rows, err)
+			}
+			r := rows[0]
+			if r.ID != u.ID || r.ClassCount != c.wantCount || r.ClassNames == nil || strings.Join(r.ClassNames, ",") != strings.Join(c.wantNames, ",") {
+				t.Fatalf("row %+v", r)
+			}
+			if (r.LastActive == nil) != (c.wantSeen == nil) || (c.wantSeen != nil && !r.LastActive.Time.Equal(*c.wantSeen)) {
+				t.Fatalf("last_active %v, want %v", r.LastActive, c.wantSeen)
+			}
+			body, _ := json.Marshal(rows)
+			for _, want := range c.wantJSON {
+				if !strings.Contains(string(body), want) {
+					t.Errorf("expected %s in %s", want, body)
+				}
+			}
+		})
 	}
 }
 
-// The aggregates must be fetched for the whole page at once. A lookup per
-// user would still pass every other test here while turning one page of
-// the admin table into hundreds of queries.
+// The aggregates are fetched for the whole page in one lookup, in the
+// listed order, however many users it holds. An empty page's lookup has no
+// ids, which the repository answers without a query (Postgres rejects
+// "IN ()", see TestAdminUserRowsForNoIDsIssuesNoQuery).
 func TestAdminUserRowsFetchAggregatesInOneBatch(t *testing.T) {
-	const n = 10
-	repo := &aggregateUsers{data: map[uuid.UUID]repository.AdminRowData{}}
-	for i := 0; i < n; i++ {
-		repo.users = append(repo.users, model.User{ID: uuid.New(), Role: model.RoleStudent, Status: model.StatusActive})
+	cases := []struct {
+		name        string
+		users       int
+		wantLookups int
+	}{
+		{"empty page", 0, 1},
+		{"one user", 1, 1},
+		{"ten users", 10, 1},
 	}
-	svc := NewUserAdminService(repo, nil, nil)
-
-	rows, err := svc.ListRows(context.Background(), repository.UserFilter{}, 0, 50)
-	if err != nil {
-		t.Fatalf("list rows: %v", err)
-	}
-	if len(rows) != n {
-		t.Fatalf("expected %d rows, got %d", n, len(rows))
-	}
-	if len(repo.asked) != 1 {
-		t.Fatalf("expected the aggregates to be fetched once for %d users, got %d lookups", n, len(repo.asked))
-	}
-	// One call, and it carried every user on the page: the count of
-	// lookups does not grow with the number of users.
-	if len(repo.asked[0]) != n {
-		t.Errorf("expected all %d ids in the one lookup, got %d", n, len(repo.asked[0]))
-	}
-}
-
-// An empty page must not ask the database for the aggregates of no users:
-// Postgres rejects "IN ()", and there is nothing to look up anyway.
-func TestAdminUserRowsWithNoUsersIsAnEmptyList(t *testing.T) {
-	repo := &aggregateUsers{}
-	svc := NewUserAdminService(repo, nil, nil)
-
-	rows, err := svc.ListRows(context.Background(), repository.UserFilter{}, 0, 50)
-	if err != nil {
-		t.Fatalf("list rows: %v", err)
-	}
-	if len(rows) != 0 {
-		t.Fatalf("expected no rows, got %d", len(rows))
-	}
-}
-
-// A JSON null where the web app expects an array is a real bug source, so
-// the empty case must still serialise as [].
-func TestAdminUserRowEmptyClassNamesSerialiseAsArray(t *testing.T) {
-	u := model.User{ID: uuid.New(), Role: model.RoleAdmin, Status: model.StatusActive}
-	repo := &aggregateUsers{users: []model.User{u}}
-	svc := NewUserAdminService(repo, nil, nil)
-
-	rows, err := svc.ListRows(context.Background(), repository.UserFilter{}, 0, 50)
-	if err != nil {
-		t.Fatalf("list rows: %v", err)
-	}
-	body, err := json.Marshal(rows)
-	if err != nil {
-		t.Fatalf("marshal: %v", err)
-	}
-	if !strings.Contains(string(body), `"class_names":[]`) {
-		t.Errorf("expected class_names to serialise as [], got %s", body)
-	}
-	if !strings.Contains(string(body), `"last_active":null`) {
-		t.Errorf("expected a null last_active, got %s", body)
-	}
-	// The row is a user plus two columns: the auth contract's fields must
-	// still be there, unnested.
-	if !strings.Contains(string(body), `"must_change_password":false`) {
-		t.Errorf("expected the UserResponse fields to be inlined, got %s", body)
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			repo := &aggregateUsers{data: map[uuid.UUID]repository.AdminRowData{}}
+			for range c.users {
+				repo.users = append(repo.users, model.User{ID: uuid.New(), Role: model.RoleStudent, Status: model.StatusActive})
+			}
+			rows, err := NewUserAdminService(repo, nil, nil).ListRows(context.Background(), repository.UserFilter{}, 0, 50)
+			if err != nil || len(rows) != c.users {
+				t.Fatalf("%d rows, err %v", len(rows), err)
+			}
+			if len(repo.asked) != c.wantLookups || len(repo.asked[0]) != c.users {
+				t.Fatalf("lookups %v", repo.asked)
+			}
+			for i := range rows {
+				if rows[i].ID != repo.users[i].ID {
+					t.Fatalf("row %d is not the listed user", i)
+				}
+			}
+		})
 	}
 }
 
@@ -314,167 +261,101 @@ func student(id uuid.UUID) *model.User {
 		Role: model.RoleStudent, Status: model.StatusActive}
 }
 
-// An id nobody holds must be reported as not found, so the handler can
-// answer 404. Returning a zero-valued record would show the admin an
-// empty account that looks real.
-func TestAdminUserDetailUnknownIDIsNotFound(t *testing.T) {
-	svc := detailService(nil, nil, &fakeRollup{})
-
-	d, err := svc.Detail(context.Background(), uuid.New())
-	if err == nil {
-		t.Fatalf("expected an unknown user to be refused, got %+v", d)
-	}
-	if _, ok := IsValueError(err); !ok {
-		t.Fatalf("expected a ValueError the handler maps to 404, got %T: %v", err, err)
-	}
-	if d != nil {
-		t.Errorf("expected no record alongside the error, got %+v", d)
-	}
-}
-
-// A soft-deleted account is not visible anywhere else (List and
-// ResetPassword both refuse it), so the detail screen must not resurrect
-// it either.
-func TestAdminUserDetailSoftDeletedIsNotFound(t *testing.T) {
-	gone := student(uuid.New())
-	gone.IsDeleted = true
-	svc := detailService([]*model.User{gone}, nil, &fakeRollup{})
-
-	if _, err := svc.Detail(context.Background(), gone.ID); err == nil {
-		t.Fatal("expected a soft-deleted user to be reported as not found")
-	}
-}
-
 // The detail is the account, the users table's class columns, the status
-// audit and the activity rollup — each read from the one place that owns
-// it, not recomputed here.
-func TestAdminUserDetailComposesAccountClassesAndActivity(t *testing.T) {
+// audit and the activity rollup, each read from the one place that owns
+// it. An unknown or soft-deleted account is not found (a ValueError, 404).
+// The audit is null when never changed; a missing acting admin leaves the
+// name null without failing; a soft-deleted one keeps their name.
+// Literacy scores serialise as null, never 0.
+func TestAdminUserDetail(t *testing.T) {
 	changed := time.Date(2026, 11, 28, 10, 30, 0, 0, time.UTC)
-	admin := &model.User{ID: uuid.New(), FullName: "Pak Budi", Role: model.RoleAdmin, Status: model.StatusActive}
-	u := student(uuid.New())
-	u.StatusChangedBy, u.StatusChangedAt = &admin.ID, &changed
-	roll := &fakeRollup{sessions: 7, prompts: 42}
-	svc := detailService([]*model.User{u, admin},
-		map[uuid.UUID]repository.AdminRowData{u.ID: {ClassNames: []string{"VII-A"}}}, roll)
-
-	d, err := svc.Detail(context.Background(), u.ID)
-	if err != nil {
-		t.Fatalf("detail: %v", err)
+	type world struct {
+		users  []*model.User
+		data   map[uuid.UUID]repository.AdminRowData
+		target uuid.UUID
 	}
-	// The account comes from the wrapped UserResponse, unnested.
-	if d.ID != u.ID || d.Email != u.Email || d.Status != "active" {
-		t.Errorf("wrong account: %+v", d.UserResponse)
+	actingAdmin := func(deleted bool) *model.User {
+		return &model.User{ID: uuid.New(), FullName: "Pak Budi", Role: model.RoleAdmin, Status: model.StatusActive, IsDeleted: deleted}
 	}
-	if len(d.ClassNames) != 1 || d.ClassNames[0] != "VII-A" {
-		t.Errorf("wrong class names: %#v", d.ClassNames)
+	changedBy := func(by uuid.UUID) *model.User {
+		u := student(uuid.New())
+		u.StatusChangedBy, u.StatusChangedAt = &by, &changed
+		return u
 	}
-	if d.StatusChangedAt == nil || !d.StatusChangedAt.Time.Equal(changed) {
-		t.Errorf("expected status_changed_at %v, got %v", changed, d.StatusChangedAt)
+	cases := []struct {
+		name         string
+		setup        func() world
+		wantNotFound bool
+		wantByName   *string
+		wantChanged  bool
+		wantNames    []string
+		wantJSON     []string
+	}{
+		{name: "unknown id", setup: func() world { return world{target: uuid.New()} }, wantNotFound: true},
+		{name: "soft-deleted account", setup: func() world {
+			u := student(uuid.New())
+			u.IsDeleted = true
+			return world{users: []*model.User{u}, target: u.ID}
+		}, wantNotFound: true},
+		{name: "account, classes, audit and activity", setup: func() world {
+			a := actingAdmin(false)
+			u := changedBy(a.ID)
+			return world{[]*model.User{u, a}, map[uuid.UUID]repository.AdminRowData{u.ID: {ClassNames: []string{"VII-A"}}}, u.ID}
+		}, wantByName: strp("Pak Budi"), wantChanged: true, wantNames: []string{"VII-A"}},
+		{name: "never changed", setup: func() world {
+			u := student(uuid.New())
+			return world{users: []*model.User{u}, target: u.ID}
+		}, wantNames: []string{}, wantJSON: []string{`"status_changed_at":null`, `"status_changed_by_name":null`, `"class_names":[]`}},
+		{name: "acting admin missing", setup: func() world {
+			u := changedBy(uuid.New())
+			return world{users: []*model.User{u}, target: u.ID}
+		}, wantChanged: true, wantNames: []string{}},
+		{name: "acting admin soft-deleted keeps the name", setup: func() world {
+			a := actingAdmin(true)
+			u := changedBy(a.ID)
+			return world{users: []*model.User{u, a}, target: u.ID}
+		}, wantByName: strp("Pak Budi"), wantChanged: true, wantNames: []string{}},
+		{name: "literacy scores are null", setup: func() world {
+			u := student(uuid.New())
+			return world{users: []*model.User{u}, target: u.ID}
+		}, wantNames: []string{}, wantJSON: []string{`"ai_literacy_score":null`, `"general_literacy_score":null`}},
 	}
-	// The admin is stored as an id; the screen shows a person's name.
-	if d.StatusChangedByName == nil || *d.StatusChangedByName != "Pak Budi" {
-		t.Errorf("expected the acting admin's name, got %v", d.StatusChangedByName)
-	}
-	if d.TotalSessions != 7 || d.TotalPrompts != 42 {
-		t.Errorf("wrong activity rollup: %d sessions, %d prompts", d.TotalSessions, d.TotalPrompts)
-	}
-	// The rollup is the one AnalyticsService already computes for
-	// /analytics/me, asked for this user and no one else.
-	if len(roll.asked) != 1 || roll.asked[0] != u.ID {
-		t.Errorf("expected the rollup to be fetched once for %v, got %v", u.ID, roll.asked)
-	}
-}
-
-// Every account created before the audit columns existed has no status
-// change on record: both fields must be null rather than a zero time or
-// an empty name.
-func TestAdminUserDetailStatusAuditIsNullWhenNeverChanged(t *testing.T) {
-	u := student(uuid.New())
-	svc := detailService([]*model.User{u}, nil, &fakeRollup{})
-
-	d, err := svc.Detail(context.Background(), u.ID)
-	if err != nil {
-		t.Fatalf("detail: %v", err)
-	}
-	if d.StatusChangedAt != nil || d.StatusChangedByName != nil {
-		t.Errorf("expected no status audit, got %v by %v", d.StatusChangedAt, d.StatusChangedByName)
-	}
-	body, err := json.Marshal(d)
-	if err != nil {
-		t.Fatalf("marshal: %v", err)
-	}
-	for _, want := range []string{`"status_changed_at":null`, `"status_changed_by_name":null`, `"class_names":[]`} {
-		if !strings.Contains(string(body), want) {
-			t.Errorf("expected %s in %s", want, body)
-		}
-	}
-}
-
-// users.status_changed_by is ON DELETE SET NULL, so a referenced admin
-// who is really gone leaves the column null. A row that is still
-// referenced but no longer readable (removed outside that FK) must not
-// fail the whole request: the timestamp still says when it happened, and
-// the name is simply unknown.
-func TestAdminUserDetailMissingActingAdminIsNotAnError(t *testing.T) {
-	changed := time.Date(2026, 11, 28, 10, 30, 0, 0, time.UTC)
-	missing := uuid.New()
-	u := student(uuid.New())
-	u.StatusChangedBy, u.StatusChangedAt = &missing, &changed
-	svc := detailService([]*model.User{u}, nil, &fakeRollup{})
-
-	d, err := svc.Detail(context.Background(), u.ID)
-	if err != nil {
-		t.Fatalf("a missing acting admin must not fail the request: %v", err)
-	}
-	if d.StatusChangedByName != nil {
-		t.Errorf("expected an unknown name to be null, got %v", *d.StatusChangedByName)
-	}
-	if d.StatusChangedAt == nil || !d.StatusChangedAt.Time.Equal(changed) {
-		t.Errorf("the change is still on record: expected %v, got %v", changed, d.StatusChangedAt)
-	}
-}
-
-// An admin account that has since been soft-deleted still made the
-// change: the audit trail keeps the name rather than losing who did it.
-func TestAdminUserDetailSoftDeletedActingAdminKeepsItsName(t *testing.T) {
-	changed := time.Date(2026, 11, 28, 10, 30, 0, 0, time.UTC)
-	admin := &model.User{ID: uuid.New(), FullName: "Pak Budi", Role: model.RoleAdmin, IsDeleted: true}
-	u := student(uuid.New())
-	u.StatusChangedBy, u.StatusChangedAt = &admin.ID, &changed
-	svc := detailService([]*model.User{u, admin}, nil, &fakeRollup{})
-
-	d, err := svc.Detail(context.Background(), u.ID)
-	if err != nil {
-		t.Fatalf("detail: %v", err)
-	}
-	if d.StatusChangedByName == nil || *d.StatusChangedByName != "Pak Budi" {
-		t.Errorf("expected the audit trail to keep the admin's name, got %v", d.StatusChangedByName)
-	}
-}
-
-// There is no literacy backend yet. The two fields exist so the web app
-// can render the screen now and need no change when they are filled in,
-// which means they must serialise as null — never as 0, which would read
-// as a real score of zero.
-func TestAdminUserDetailLiteracyScoresAreNull(t *testing.T) {
-	u := student(uuid.New())
-	svc := detailService([]*model.User{u}, nil, &fakeRollup{})
-
-	d, err := svc.Detail(context.Background(), u.ID)
-	if err != nil {
-		t.Fatalf("detail: %v", err)
-	}
-	if d.AILiteracyScore != nil || d.GeneralLiteracyScore != nil {
-		t.Errorf("expected no literacy scores, got %v and %v", d.AILiteracyScore, d.GeneralLiteracyScore)
-	}
-	body, err := json.Marshal(d)
-	if err != nil {
-		t.Fatalf("marshal: %v", err)
-	}
-	for _, want := range []string{`"ai_literacy_score":null`, `"general_literacy_score":null`} {
-		if !strings.Contains(string(body), want) {
-			t.Errorf("expected %s in %s", want, body)
-		}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			w := c.setup()
+			roll := &fakeRollup{sessions: 7, prompts: 42}
+			d, err := detailService(w.users, w.data, roll).Detail(context.Background(), w.target)
+			if c.wantNotFound {
+				if _, ok := IsValueError(err); !ok || d != nil {
+					t.Fatalf("got %+v, %T %v; want a ValueError and no record", d, err, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if d.ID != w.target || d.Status != "active" || strings.Join(d.ClassNames, ",") != strings.Join(c.wantNames, ",") {
+				t.Errorf("account %+v, class names %#v", d.UserResponse, d.ClassNames)
+			}
+			if (d.StatusChangedByName == nil) != (c.wantByName == nil) || (c.wantByName != nil && *d.StatusChangedByName != *c.wantByName) {
+				t.Errorf("acting admin name %v, want %v", d.StatusChangedByName, c.wantByName)
+			}
+			if (d.StatusChangedAt != nil) != c.wantChanged || (c.wantChanged && !d.StatusChangedAt.Time.Equal(changed)) {
+				t.Errorf("status_changed_at %v", d.StatusChangedAt)
+			}
+			if d.TotalSessions != 7 || d.TotalPrompts != 42 || len(roll.asked) != 1 || roll.asked[0] != w.target {
+				t.Errorf("rollup %d/%d asked %v", d.TotalSessions, d.TotalPrompts, roll.asked)
+			}
+			if d.AILiteracyScore != nil || d.GeneralLiteracyScore != nil {
+				t.Errorf("literacy scores %v %v", d.AILiteracyScore, d.GeneralLiteracyScore)
+			}
+			body, _ := json.Marshal(d)
+			for _, want := range c.wantJSON {
+				if !strings.Contains(string(body), want) {
+					t.Errorf("expected %s in %s", want, body)
+				}
+			}
+		})
 	}
 }
 
@@ -536,141 +417,63 @@ func conflict(t *testing.T, err error) string {
 	return c.Msg
 }
 
-// The last active admin must not be able to be demoted out of the admin
-// role: that would leave the platform with nobody who can approve
-// accounts. The count is the repository's (it holds the advisory lock);
-// the service's job is to report it as a conflict rather than a 500.
-func TestChangeRoleRefusesDemotingTheLastAdmin(t *testing.T) {
-	admin := activeAdmin()
-	repo := &roleUsers{t: t, err: repository.ErrLastAdmin}
-	svc := NewUserAdminService(repo, nil, nil)
-
-	_, err := svc.ChangeRole(context.Background(), admin, uuid.New(), model.RoleTeacher)
-	if msg := conflict(t, err); !strings.Contains(msg, "last active admin") {
-		t.Errorf("the message must say why it was refused, got %q", msg)
+// A role change is refused, as a 409 that says why, for the last active
+// admin, for yourself (before the repository is asked), for a teacher who
+// owns classes and for a student with enrollments. An unknown user is a
+// 404. A user with no data of their old role changes role, with the
+// acting admin handed to the repository; re-sending the current role,
+// even your own, is a no-op, not a conflict.
+func TestChangeRole(t *testing.T) {
+	cases := []struct {
+		name         string
+		repoErr      error
+		self         bool
+		to           model.UserRole
+		wantMsg      string // part of a ConflictError's message
+		wantNotFound bool
+		wantCalls    int // -1: not checked
+	}{
+		{"last active admin", repository.ErrLastAdmin, false, model.RoleTeacher, "last active admin", false, 1},
+		{"demoting yourself", nil, true, model.RoleStudent, "your own account", false, 0},
+		{"teacher who owns classes", &repository.RoleDataError{Kind: repository.RoleDataClasses, N: 3}, false, model.RoleStudent, "3 classes", false, 1},
+		{"student with enrollments", &repository.RoleDataError{Kind: repository.RoleDataEnrollments, N: 2}, false, model.RoleTeacher, "2 classes", false, 1},
+		{"unknown user", repository.ErrUserNotFound, false, model.RoleTeacher, "", true, 1},
+		{"no data of the old role", nil, false, model.RoleTeacher, "", false, 1},
+		{"same role again", nil, false, model.RoleStudent, "", false, -1},
+		{"your own current role", nil, true, model.RoleAdmin, "", false, -1},
 	}
-}
-
-// An admin must not be able to demote themselves: they would lose the
-// admin screens mid-request, and two admins demoting each other at once
-// could leave none. It is refused before the repository is asked at all,
-// so no transaction is even opened.
-func TestChangeRoleRefusesSelfDemotion(t *testing.T) {
-	admin := activeAdmin()
-	repo := &roleUsers{t: t}
-	svc := NewUserAdminService(repo, nil, nil)
-
-	_, err := svc.ChangeRole(context.Background(), admin, admin.ID, model.RoleStudent)
-	if msg := conflict(t, err); !strings.Contains(msg, "your own account") {
-		t.Errorf("expected the house self-action message, got %q", msg)
-	}
-	if len(repo.calls) != 0 {
-		t.Errorf("a self-demotion must be refused before any repository call, got %v", repo.calls)
-	}
-}
-
-// A teacher's classes reference them by owner_id. Making them a student
-// would leave those classes owned by someone who cannot own a class:
-// invisible to the teacher views and unmanageable. Refuse, and say how
-// many classes stand in the way so the admin knows what to reassign.
-func TestChangeRoleRefusesTeacherWhoOwnsClasses(t *testing.T) {
-	admin := activeAdmin()
-	repo := &roleUsers{t: t, err: &repository.RoleDataError{Kind: repository.RoleDataClasses, N: 3}}
-	svc := NewUserAdminService(repo, nil, nil)
-
-	u, err := svc.ChangeRole(context.Background(), admin, uuid.New(), model.RoleStudent)
-	msg := conflict(t, err)
-	if !strings.Contains(msg, "3 classes") {
-		t.Errorf("the message must say how many classes block the change, got %q", msg)
-	}
-	if u != nil {
-		t.Errorf("expected no user alongside the refusal, got %+v", u)
-	}
-}
-
-// The mirror case: a student's enrollments reference them by student_id,
-// so a student with enrollments cannot become a teacher or an admin until
-// those enrollments are removed.
-func TestChangeRoleRefusesStudentWithEnrollments(t *testing.T) {
-	admin := activeAdmin()
-	repo := &roleUsers{t: t, err: &repository.RoleDataError{Kind: repository.RoleDataEnrollments, N: 2}}
-	svc := NewUserAdminService(repo, nil, nil)
-
-	_, err := svc.ChangeRole(context.Background(), admin, uuid.New(), model.RoleTeacher)
-	if msg := conflict(t, err); !strings.Contains(msg, "2 classes") {
-		t.Errorf("the message must say how many enrollments block the change, got %q", msg)
-	}
-}
-
-// The happy path: an account with no data of its old role changes role,
-// and the acting admin is handed to the repository, which needs it to
-// refuse a self-demotion under the lock.
-func TestChangeRoleAllowsAUserWithNoData(t *testing.T) {
-	admin := activeAdmin()
-	target := uuid.New()
-	repo := &roleUsers{t: t}
-	svc := NewUserAdminService(repo, nil, nil)
-
-	u, err := svc.ChangeRole(context.Background(), admin, target, model.RoleTeacher)
-	if err != nil {
-		t.Fatalf("change role: %v", err)
-	}
-	if u == nil || u.ID != target || u.Role != model.RoleTeacher {
-		t.Fatalf("expected the updated user, got %+v", u)
-	}
-	if len(repo.calls) != 1 {
-		t.Fatalf("expected one repository call, got %v", repo.calls)
-	}
-	got := repo.calls[0]
-	if got.id != target || got.to != model.RoleTeacher || got.by != admin.ID {
-		t.Errorf("wrong call: %+v (want %v -> teacher by %v)", got, target, admin.ID)
-	}
-}
-
-// Asking for the role a user already has is idempotent, not a conflict:
-// the web app may re-send a role it believes is pending, and answering
-// 409 would make a settled state look broken. The repository short-
-// circuits it without writing (see TestRoleChangePlan), and none of the
-// data guards apply — the data a user holds is the data their current
-// role may hold.
-func TestChangeRoleToTheSameRoleIsANoOp(t *testing.T) {
-	admin := activeAdmin()
-	target := uuid.New()
-	repo := &roleUsers{t: t}
-	svc := NewUserAdminService(repo, nil, nil)
-
-	u, err := svc.ChangeRole(context.Background(), admin, target, model.RoleStudent)
-	if err != nil {
-		t.Fatalf("re-sending the current role must succeed, got %v", err)
-	}
-	if u == nil || u.Role != model.RoleStudent {
-		t.Fatalf("expected the unchanged user, got %+v", u)
-	}
-}
-
-// An admin may change their own role to the one they already have: it
-// writes nothing, so the self-demotion guard must not turn a no-op into
-// a 409.
-func TestChangeRoleToOwnCurrentRoleIsAllowed(t *testing.T) {
-	admin := activeAdmin()
-	repo := &roleUsers{t: t}
-	svc := NewUserAdminService(repo, nil, nil)
-
-	if _, err := svc.ChangeRole(context.Background(), admin, admin.ID, model.RoleAdmin); err != nil {
-		t.Fatalf("re-sending your own current role must succeed, got %v", err)
-	}
-}
-
-// An id nobody holds (or a soft-deleted account) is a 404, as it is on
-// every other admin route, not a 409.
-func TestChangeRoleUnknownUserIsNotFound(t *testing.T) {
-	admin := activeAdmin()
-	repo := &roleUsers{t: t, err: repository.ErrUserNotFound}
-	svc := NewUserAdminService(repo, nil, nil)
-
-	_, err := svc.ChangeRole(context.Background(), admin, uuid.New(), model.RoleTeacher)
-	if _, ok := IsValueError(err); !ok {
-		t.Fatalf("expected a ValueError the handler maps to 404, got %T: %v", err, err)
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			admin := activeAdmin()
+			target := uuid.New()
+			if c.self {
+				target = admin.ID
+			}
+			repo := &roleUsers{t: t, err: c.repoErr}
+			u, err := NewUserAdminService(repo, nil, nil).ChangeRole(context.Background(), admin, target, c.to)
+			if c.wantCalls >= 0 && len(repo.calls) != c.wantCalls {
+				t.Fatalf("repository calls %v, want %d", repo.calls, c.wantCalls)
+			}
+			switch {
+			case c.wantMsg != "":
+				if msg := conflict(t, err); !strings.Contains(msg, c.wantMsg) || u != nil {
+					t.Fatalf("message %q, user %+v", msg, u)
+				}
+			case c.wantNotFound:
+				if _, ok := IsValueError(err); !ok {
+					t.Fatalf("got %T %v, want a ValueError", err, err)
+				}
+			default:
+				if err != nil || u == nil || u.ID != target || u.Role != c.to {
+					t.Fatalf("user %+v err %v", u, err)
+				}
+				if c.wantCalls == 1 {
+					if got := repo.calls[0]; got.id != target || got.to != c.to || got.by != admin.ID {
+						t.Fatalf("call %+v", got)
+					}
+				}
+			}
+		})
 	}
 }
 
@@ -680,14 +483,4 @@ type ownsClassesUsers struct{ repository.UserRepository }
 
 func (ownsClassesUsers) ChangeStatus(context.Context, uuid.UUID, []model.UserStatus, model.UserStatus, uuid.UUID) (*model.User, error) {
 	return nil, &repository.OwnsClassesError{N: 2}
-}
-
-// PRD R-3: a teacher who owns classes cannot be deactivated until the
-// classes are reassigned.
-func TestSuspendRefusesTeacherWhoOwnsClasses(t *testing.T) {
-	svc := NewUserAdminService(ownsClassesUsers{}, nil, nil)
-	_, err := svc.Suspend(context.Background(), activeAdmin(), uuid.New())
-	if msg := conflict(t, err); !strings.Contains(msg, "2 classes") || !strings.Contains(msg, "Reassign") {
-		t.Fatalf("message %q", msg)
-	}
 }

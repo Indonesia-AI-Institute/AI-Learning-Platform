@@ -48,101 +48,109 @@ REDIS_URL=redis://:pw@redis:6379/0
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.DatabaseURL != "postgresql+asyncpg://app:pw@db:5432/ai_learning" {
-		t.Errorf("DATABASE_URL = %q", cfg.DatabaseURL)
+	cases := []struct {
+		name      string
+		got, want any
+	}{
+		{"DATABASE_URL from ${POSTGRES_*}, comment dropped", cfg.DatabaseURL, "postgresql+asyncpg://app:pw@db:5432/ai_learning"},
+		{"provider lower-cased", cfg.LLMProvider, "openrouter"},
+		{"banlist filter off", cfg.EnableBanlistFilter, false},
+		{"default port", cfg.Port, "8000"},
+		{"CORS origins", cfg.CORSOrigins, []string{"http://localhost:3000"}},
+		{"default banned keywords", cfg.BannedKeywords, []string{"illegal", "exploit", "bypass"}},
+		{"S3 endpoint", cfg.S3Endpoint, "minio:9000"},
+		{"S3 access key", cfg.S3AccessKey, "ailearning"},
+		{"S3 secret, inline comment dropped", cfg.S3SecretKey, "change-me-too"},
+		{"default bucket", cfg.S3Bucket, "ailearning"},
+		{"default region", cfg.S3Region, "us-east-1"},
+		{"SSL off by default", cfg.S3UseSSL, false},
+		{"Redis URL", cfg.RedisURL, "redis://:pw@redis:6379/0"},
+		{"default worker concurrency", cfg.WorkerConcurrency, 10},
+		{"default school time zone", cfg.SchoolLocation.String(), "Asia/Jakarta"},
+		{"no paused jobs", cfg.SchedulerPausedJobs, []string(nil)},
 	}
-	if cfg.LLMProvider != "openrouter" || cfg.EnableBanlistFilter || cfg.Port != "8000" ||
-		!reflect.DeepEqual(cfg.CORSOrigins, []string{"http://localhost:3000"}) ||
-		!reflect.DeepEqual(cfg.BannedKeywords, []string{"illegal", "exploit", "bypass"}) {
-		t.Errorf("config: %+v", cfg)
-	}
-	if cfg.S3Endpoint != "minio:9000" || cfg.S3AccessKey != "ailearning" || cfg.S3SecretKey != "change-me-too" ||
-		cfg.S3Bucket != "ailearning" || cfg.S3Region != "us-east-1" || cfg.S3UseSSL {
-		t.Errorf("storage config: %+v", cfg)
-	}
-	if cfg.RedisURL != "redis://:pw@redis:6379/0" || cfg.WorkerConcurrency != 10 ||
-		cfg.SchoolLocation.String() != "Asia/Jakarta" || cfg.SchedulerPausedJobs != nil {
-		t.Errorf("queue config: %+v", cfg)
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if !reflect.DeepEqual(c.got, c.want) {
+				t.Fatalf("got %#v, want %#v", c.got, c.want)
+			}
+		})
 	}
 }
 
-func TestLoadConfigRequiresSecretAndCORS(t *testing.T) {
+// baseEnv clears every setting and sets the required ones, then env.
+func baseEnv(t *testing.T, env map[string]string) {
+	t.Helper()
 	for _, k := range envKeys {
 		t.Setenv(k, "")
 		os.Unsetenv(k)
 	}
 	t.Chdir(t.TempDir())
-	t.Setenv("DATABASE_URL", "postgresql://x")
-	t.Setenv("SECRET_KEY", "short")
-	if _, err := LoadConfig(); err == nil {
-		t.Fatal("a short SECRET_KEY and no CORS_ORIGINS must fail")
+	for k, v := range map[string]string{
+		"DATABASE_URL": "postgresql://x", "SECRET_KEY": "0123456789abcdef0123456789abcdef",
+		"CORS_ORIGINS": `["http://localhost:3000"]`, "S3_ENDPOINT": "minio:9000",
+		"MINIO_ROOT_USER": "u", "MINIO_ROOT_PASSWORD": "p", "REDIS_URL": "redis://redis:6379/0",
+	} {
+		t.Setenv(k, v)
+	}
+	for k, v := range env {
+		if v == "-" {
+			os.Unsetenv(k)
+			continue
+		}
+		t.Setenv(k, v)
 	}
 }
 
-// File storage has no usable default (D-010), and S3_USE_SSL is read in
-// both states (Critical Rule 6).
-func TestLoadConfigStorage(t *testing.T) {
-	base := func() {
-		for _, k := range envKeys {
-			t.Setenv(k, "")
-			os.Unsetenv(k)
-		}
-		t.Chdir(t.TempDir())
-		t.Setenv("DATABASE_URL", "postgresql://x")
-		t.Setenv("SECRET_KEY", "0123456789abcdef0123456789abcdef")
-		t.Setenv("CORS_ORIGINS", `["http://localhost:3000"]`)
-		t.Setenv("REDIS_URL", "redis://redis:6379/0")
+// Required settings: a strong SECRET_KEY, CORS_ORIGINS, and file storage,
+// which has no usable default (D-010).
+func TestLoadConfigRequired(t *testing.T) {
+	cases := []struct {
+		name    string
+		env     map[string]string // "-" unsets
+		wantErr string            // "" when any error will do
+	}{
+		{"short secret and no CORS", map[string]string{"SECRET_KEY": "short", "CORS_ORIGINS": "-"}, ""},
+		{"no storage settings", map[string]string{"S3_ENDPOINT": "-", "MINIO_ROOT_USER": "-", "MINIO_ROOT_PASSWORD": "-"}, "S3_ENDPOINT"},
 	}
-	base()
-	if _, err := LoadConfig(); err == nil || !strings.Contains(err.Error(), "S3_ENDPOINT") {
-		t.Fatalf("no storage settings: err = %v, want one naming S3_ENDPOINT", err)
-	}
-	for _, ssl := range []bool{true, false} {
-		base()
-		t.Setenv("S3_ENDPOINT", "s3.example.org")
-		t.Setenv("MINIO_ROOT_USER", "u")
-		t.Setenv("MINIO_ROOT_PASSWORD", "p")
-		t.Setenv("S3_BUCKET", "files")
-		t.Setenv("S3_USE_SSL", strconv.FormatBool(ssl))
-		cfg, err := LoadConfig()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if cfg.S3UseSSL != ssl || cfg.S3Bucket != "files" {
-			t.Errorf("S3_USE_SSL=%v: %+v", ssl, cfg)
-		}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			baseEnv(t, c.env)
+			_, err := LoadConfig()
+			if err == nil || !strings.Contains(err.Error(), c.wantErr) {
+				t.Fatalf("err = %v, want one naming %q", err, c.wantErr)
+			}
+		})
 	}
 }
 
-// DEFAULT_LLM_MULTIMODAL is off unless set, and read in both states
-// (Critical Rule 6).
-func TestLoadConfigMultimodal(t *testing.T) {
-	for _, tc := range []struct {
-		value string
-		want  bool
-	}{{"", false}, {"true", true}, {"false", false}} {
-		for _, k := range envKeys {
-			t.Setenv(k, "")
-			os.Unsetenv(k)
-		}
-		t.Chdir(t.TempDir())
-		t.Setenv("DATABASE_URL", "postgresql://x")
-		t.Setenv("SECRET_KEY", "0123456789abcdef0123456789abcdef")
-		t.Setenv("CORS_ORIGINS", `["http://localhost:3000"]`)
-		t.Setenv("S3_ENDPOINT", "minio:9000")
-		t.Setenv("MINIO_ROOT_USER", "u")
-		t.Setenv("MINIO_ROOT_PASSWORD", "p")
-		t.Setenv("REDIS_URL", "redis://redis:6379/0")
-		if tc.value != "" {
-			t.Setenv("DEFAULT_LLM_MULTIMODAL", tc.value)
-		}
-		cfg, err := LoadConfig()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if cfg.LLMMultimodal != tc.want {
-			t.Errorf("DEFAULT_LLM_MULTIMODAL=%q: got %v", tc.value, cfg.LLMMultimodal)
-		}
+// Toggles are read in both states (Critical Rule 6): S3_USE_SSL, and
+// DEFAULT_LLM_MULTIMODAL, which is off unless set.
+func TestLoadConfigToggles(t *testing.T) {
+	cases := []struct {
+		name string
+		env  map[string]string
+		got  func(*Config) bool
+		want bool
+	}{
+		{"S3_USE_SSL true", map[string]string{"S3_USE_SSL": strconv.FormatBool(true)}, func(c *Config) bool { return c.S3UseSSL }, true},
+		{"S3_USE_SSL false", map[string]string{"S3_USE_SSL": strconv.FormatBool(false)}, func(c *Config) bool { return c.S3UseSSL }, false},
+		{"S3_BUCKET set", map[string]string{"S3_BUCKET": "files"}, func(c *Config) bool { return c.S3Bucket == "files" }, true},
+		{"multimodal unset", nil, func(c *Config) bool { return c.LLMMultimodal }, false},
+		{"multimodal true", map[string]string{"DEFAULT_LLM_MULTIMODAL": "true"}, func(c *Config) bool { return c.LLMMultimodal }, true},
+		{"multimodal false", map[string]string{"DEFAULT_LLM_MULTIMODAL": "false"}, func(c *Config) bool { return c.LLMMultimodal }, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			baseEnv(t, c.env)
+			cfg, err := LoadConfig()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := c.got(cfg); got != c.want {
+				t.Fatalf("got %v, want %v", got, c.want)
+			}
+		})
 	}
 }
 
@@ -173,20 +181,11 @@ func TestLoadConfigQueue(t *testing.T) {
 			"SCHOOL_TIMEZONE", 0, "", nil, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			for _, k := range envKeys {
-				t.Setenv(k, "")
-				os.Unsetenv(k)
-			}
-			t.Chdir(t.TempDir())
-			t.Setenv("DATABASE_URL", "postgresql://x")
-			t.Setenv("SECRET_KEY", "0123456789abcdef0123456789abcdef")
-			t.Setenv("CORS_ORIGINS", `["http://localhost:3000"]`)
-			t.Setenv("S3_ENDPOINT", "minio:9000")
-			t.Setenv("MINIO_ROOT_USER", "u")
-			t.Setenv("MINIO_ROOT_PASSWORD", "p")
+			env := map[string]string{"REDIS_URL": "-"}
 			for k, v := range tc.env {
-				t.Setenv(k, v)
+				env[k] = v
 			}
+			baseEnv(t, env)
 			cfg, err := LoadConfig()
 			if tc.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {

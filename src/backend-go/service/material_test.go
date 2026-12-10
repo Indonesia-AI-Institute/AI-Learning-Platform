@@ -7,6 +7,7 @@ import (
 	"io"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -110,169 +111,235 @@ func up(s *MaterialService, ctx context.Context, user *model.User, classID uuid.
 	return s.Upload(ctx, user, classID, name, int64(len(data)), bytes.NewReader(data))
 }
 
+// PRD p.6: PDF, DOCX, PPTX, XLSX, TXT, PNG, JPG up to 25 MB, by the class
+// owner (or an admin), into a class that exists.
 func TestUploadValidation(t *testing.T) {
-	s, _, c, owner := newMaterialTest()
-	ctx := context.Background()
 	cases := []struct {
 		name, file string
 		size       int
-		want       string
+		by         string // "owner" or "other"
+		unknown    bool   // into a class that does not exist
+		check      func(error) bool
 	}{
-		{"no extension", "notes", 10, msgMaterialType},
-		{"unsupported", "virus.exe", 10, msgMaterialType},
-		{"old word", "notes.doc", 10, msgMaterialType},
-		{"empty", "notes.txt", 0, "The file is empty."},
-		{"too large", "big.pdf", MaxMaterialSize + 1, MsgMaterialTooBig},
+		{"no extension", "notes", 10, "owner", false, valueIs(msgMaterialType)},
+		{"unsupported", "virus.exe", 10, "owner", false, valueIs(msgMaterialType)},
+		{"old word", "notes.doc", 10, "owner", false, valueIs(msgMaterialType)},
+		{"empty", "notes.txt", 0, "owner", false, valueIs("The file is empty.")},
+		{"too large", "big.pdf", MaxMaterialSize + 1, "owner", false, valueIs(MsgMaterialTooBig)},
+		{"pdf", "a.pdf", 1, "owner", false, noErr},
+		{"docx", "a.docx", 1, "owner", false, noErr},
+		{"pptx", "a.pptx", 1, "owner", false, noErr},
+		{"xlsx", "a.xlsx", 1, "owner", false, noErr},
+		{"txt", "a.txt", 1, "owner", false, noErr},
+		{"png", "a.png", 1, "owner", false, noErr},
+		{"JPG upper case", "a.JPG", 1, "owner", false, noErr},
+		{"jpeg", "a.jpeg", 1, "owner", false, noErr},
+		{"unknown class", "a.txt", 1, "owner", true, valueIs(msgNoClass)},
+		{"other teacher", "a.txt", 1, "other", false, isPermission},
 	}
-	for _, tc := range cases {
-		if _, err := up(s, ctx, owner, c.ID, tc.file, make([]byte, tc.size)); !isValue(err, tc.want) {
-			t.Errorf("%s: %v", tc.name, err)
-		}
-	}
-	for _, ok := range []string{"a.pdf", "a.docx", "a.pptx", "a.xlsx", "a.txt", "a.png", "a.JPG", "a.jpeg"} {
-		if _, err := up(s, ctx, owner, c.ID, ok, []byte("x")); err != nil {
-			t.Errorf("%s: %v", ok, err)
-		}
-	}
-	if _, err := up(s, ctx, owner, uuid.New(), "a.txt", []byte("x")); !isValue(err, msgNoClass) {
-		t.Errorf("unknown class: %v", err)
-	}
-	if _, err := up(s, ctx, teacher(), c.ID, "a.txt", []byte("x")); !isPermission(err) {
-		t.Errorf("other teacher: %v", err)
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			s, _, k, owner := newMaterialTest()
+			by, classID := owner, k.ID
+			if c.by == "other" {
+				by = teacher()
+			}
+			if c.unknown {
+				classID = uuid.New()
+			}
+			if _, err := up(s, context.Background(), by, classID, c.file, make([]byte, c.size)); !c.check(err) {
+				t.Fatalf("err %v", err)
+			}
+		})
 	}
 }
 
+// A file name is cleaned (no path, no quotes), a duplicate is numbered,
+// and the stored type is the canonical extension.
 func TestUploadNamesAndTypes(t *testing.T) {
-	s, _, c, owner := newMaterialTest()
-	ctx := context.Background()
-	r, err := up(s, ctx, owner, c.ID, `C:\Users\me\..\Week 1 "notes".TXT`, []byte("hello"))
-	if err != nil {
-		t.Fatal(err)
+	cases := []struct {
+		name     string
+		existing []string // uploaded first
+		file     string
+		wantName string
+		wantType string
+	}{
+		{"path and quotes removed", nil, `C:\Users\me\..\Week 1 "notes".TXT`, "Week 1 notes.TXT", "txt"},
+		{"duplicate numbered", []string{"Week 1 notes.TXT"}, "Week 1 notes.TXT", "Week 1 notes (2).TXT", "txt"},
+		{"jpeg stored as jpg", nil, "photo.jpeg", "photo.jpeg", "jpg"},
 	}
-	if r.FileName != "Week 1 notes.TXT" || r.FileType != "txt" || *r.UploadedBy != owner.ID {
-		t.Fatalf("row %+v", r)
-	}
-	again, _ := up(s, ctx, owner, c.ID, "Week 1 notes.TXT", []byte("hello"))
-	if again.FileName != "Week 1 notes (2).TXT" {
-		t.Fatalf("duplicate stored as %q", again.FileName)
-	}
-	jpeg, _ := up(s, ctx, owner, c.ID, "photo.jpeg", []byte("x"))
-	if jpeg.FileType != "jpg" {
-		t.Fatalf("jpeg stored as %q", jpeg.FileType)
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			s, _, k, owner := newMaterialTest()
+			ctx := context.Background()
+			for _, e := range c.existing {
+				if _, err := up(s, ctx, owner, k.ID, e, []byte("x")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			r, err := up(s, ctx, owner, k.ID, c.file, []byte("hello"))
+			if err != nil || r.FileName != c.wantName || r.FileType != c.wantType || *r.UploadedBy != owner.ID {
+				t.Fatalf("row %+v err %v", r, err)
+			}
+		})
 	}
 }
 
+// PRD p.6: a class holds at most MaxClassMaterials bytes of files, and a
+// refused row leaves no object behind.
 func TestClassLimit(t *testing.T) {
-	s, mats, c, owner := newMaterialTest()
-	mats.byID[uuid.New()] = &model.ClassMaterial{ClassID: c.ID, FileName: "big.pdf", SizeBytes: MaxClassMaterials - 5}
-	if _, err := up(s, context.Background(), owner, c.ID, "a.txt", []byte("12345")); err != nil {
-		t.Fatalf("exactly at the limit: %v", err)
+	cases := []struct {
+		name    string
+		used    int64
+		data    string
+		wantErr bool
+	}{
+		{"exactly at the limit", MaxClassMaterials - 5, "12345", false},
+		{"one byte past the limit", MaxClassMaterials - 5, "123456", true},
+		{"full class", MaxClassMaterials, "1", true},
 	}
-	if _, err := up(s, context.Background(), owner, c.ID, "b.txt", []byte("1")); !isValue(err, msgClassFull) {
-		t.Fatalf("past the limit: %v", err)
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			w := newMaterialWorld()
+			w.mats.byID[uuid.New()] = &model.ClassMaterial{ClassID: w.class.ID, FileName: "big.pdf", SizeBytes: c.used, ObjectKey: "x"}
+			_, err := up(w.svc, context.Background(), w.owner, w.class.ID, "a.txt", []byte(c.data))
+			if c.wantErr {
+				if !isValue(err, msgClassFull) || len(w.store.Keys()) != 0 {
+					t.Fatalf("err %v, objects %v", err, w.store.Keys())
+				}
+				return
+			}
+			if err != nil || len(w.store.Keys()) != 1 {
+				t.Fatalf("err %v, objects %v", err, w.store.Keys())
+			}
+		})
 	}
 }
 
+// A long name is cut to 200 bytes on a character boundary, keeping its
+// extension.
 func TestCleanFileNameKeepsUTF8(t *testing.T) {
-	name := cleanFileName(strings.Repeat("é", 150) + ".pdf")
-	if len(name) > 200 || !strings.HasSuffix(name, ".pdf") || !strings.HasPrefix(name, "é") {
-		t.Fatalf("got %d bytes: %q", len(name), name)
+	cases := []struct {
+		name, in, prefix, suffix string
+	}{
+		{"two-byte characters", strings.Repeat("é", 150) + ".pdf", "é", ".pdf"},
+		{"three-byte characters", strings.Repeat("中", 100) + ".docx", "中", ".docx"},
+		{"short name kept", "notes.txt", "notes", ".txt"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := cleanFileName(c.in)
+			if len(got) > 200 || !utf8.ValidString(got) || !strings.HasPrefix(got, c.prefix) || !strings.HasSuffix(got, c.suffix) {
+				t.Fatalf("got %d bytes: %q", len(got), got)
+			}
+		})
 	}
 }
 
 // D-010: the bytes go to object storage under materials/<class>/<id>, with
-// the type's Content-Type, and come back on download.
+// the type's Content-Type, and come back on download to the owner only.
 func TestUploadStoresTheObjectAndDownloadStreamsIt(t *testing.T) {
-	w := newMaterialWorld()
-	ctx := context.Background()
-	r, err := up(w.svc, ctx, w.owner, w.class.ID, "notes.pdf", []byte("%PDF-1.4"))
-	if err != nil {
-		t.Fatal(err)
+	cases := []struct {
+		name, file, data, contentType string
+	}{
+		{"pdf", "notes.pdf", "%PDF-1.4", "application/pdf"},
+		{"txt", "notes.txt", "hello", "text/plain"},
+		{"png", "diagram.png", "png!", "image/png"},
 	}
-	key := "materials/" + w.class.ID.String() + "/" + r.ID.String()
-	if got := w.store.Keys(); len(got) != 1 || got[0] != key {
-		t.Fatalf("stored keys %v, want [%s]", got, key)
-	}
-	m, obj, err := w.svc.Open(ctx, w.owner, r.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer obj.Body.Close()
-	body, _ := io.ReadAll(obj.Body)
-	if string(body) != "%PDF-1.4" || obj.Size != 8 || m.ContentType != "application/pdf" || obj.ContentType != "application/pdf" {
-		t.Fatalf("download: %q size %d, row type %q, object type %q", body, obj.Size, m.ContentType, obj.ContentType)
-	}
-	if _, _, err := w.svc.Open(ctx, teacher(), r.ID); !isPermission(err) {
-		t.Fatalf("other teacher: %v", err)
-	}
-}
-
-// A refused row (class full) must not leave its object behind, and a
-// failed write must not leave a row.
-func TestUploadLeavesNothingWhenRefused(t *testing.T) {
-	w := newMaterialWorld()
-	ctx := context.Background()
-	w.mats.byID[uuid.New()] = &model.ClassMaterial{ClassID: w.class.ID, FileName: "big.pdf", SizeBytes: MaxClassMaterials, ObjectKey: "x"}
-	if _, err := up(w.svc, ctx, w.owner, w.class.ID, "a.txt", []byte("1")); !isValue(err, msgClassFull) {
-		t.Fatalf("past the limit: %v", err)
-	}
-	if keys := w.store.Keys(); len(keys) != 0 {
-		t.Fatalf("objects left after a refused upload: %v", keys)
-	}
-
-	w = newMaterialWorld()
-	w.store.FailPut = errors.New("bucket down")
-	if _, err := up(w.svc, ctx, w.owner, w.class.ID, "a.txt", []byte("1")); err == nil {
-		t.Fatal("a failed write must fail the upload")
-	}
-	if len(w.mats.byID) != 0 {
-		t.Fatal("a row was saved without its object")
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			w := newMaterialWorld()
+			ctx := context.Background()
+			r, err := up(w.svc, ctx, w.owner, w.class.ID, c.file, []byte(c.data))
+			if err != nil {
+				t.Fatal(err)
+			}
+			key := "materials/" + w.class.ID.String() + "/" + r.ID.String()
+			if got := w.store.Keys(); len(got) != 1 || got[0] != key {
+				t.Fatalf("stored keys %v, want [%s]", got, key)
+			}
+			m, obj, err := w.svc.Open(ctx, w.owner, r.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer obj.Body.Close()
+			body, _ := io.ReadAll(obj.Body)
+			if string(body) != c.data || obj.Size != int64(len(c.data)) ||
+				!strings.HasPrefix(m.ContentType, c.contentType) || !strings.HasPrefix(obj.ContentType, c.contentType) {
+				t.Fatalf("download: %q size %d, row type %q, object type %q", body, obj.Size, m.ContentType, obj.ContentType)
+			}
+			if _, _, err := w.svc.Open(ctx, teacher(), r.ID); !isPermission(err) {
+				t.Fatalf("other teacher: %v", err)
+			}
+		})
 	}
 }
 
-func TestDeleteRemovesTheObject(t *testing.T) {
-	w := newMaterialWorld()
-	ctx := context.Background()
-	r, _ := up(w.svc, ctx, w.owner, w.class.ID, "notes.txt", []byte("hi"))
-	keep, _ := up(w.svc, ctx, w.owner, w.class.ID, "keep.txt", []byte("hi"))
-	if err := w.svc.Delete(ctx, w.owner, r.ID); err != nil {
-		t.Fatal(err)
+// A failed write must not leave a row; a missing object answers "Material
+// not found." rather than a broken download.
+func TestStorageFailures(t *testing.T) {
+	cases := []struct {
+		name string
+		run  func(t *testing.T, w *materialTest)
+	}{
+		{"failed write leaves no row", func(t *testing.T, w *materialTest) {
+			w.store.FailPut = errors.New("bucket down")
+			if _, err := up(w.svc, context.Background(), w.owner, w.class.ID, "a.txt", []byte("1")); err == nil {
+				t.Fatal("a failed write must fail the upload")
+			}
+			if len(w.mats.byID) != 0 {
+				t.Fatal("a row was saved without its object")
+			}
+		}},
+		{"missing object", func(t *testing.T, w *materialTest) {
+			ctx := context.Background()
+			r, _ := up(w.svc, ctx, w.owner, w.class.ID, "notes.txt", []byte("hi"))
+			_ = w.store.Delete(ctx, w.store.Keys()[0])
+			if _, _, err := w.svc.Open(ctx, w.owner, r.ID); !isValue(err, msgNoMaterial) {
+				t.Fatalf("missing object: %v", err)
+			}
+		}},
 	}
-	want := "materials/" + w.class.ID.String() + "/" + keep.ID.String()
-	if keys := w.store.Keys(); len(keys) != 1 || keys[0] != want {
-		t.Fatalf("keys after delete: %v", keys)
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) { c.run(t, newMaterialWorld()) })
 	}
 }
 
-// A row whose object is gone answers "Material not found." rather than an
-// empty or broken download.
-func TestOpenMissingObject(t *testing.T) {
-	w := newMaterialWorld()
-	ctx := context.Background()
-	r, _ := up(w.svc, ctx, w.owner, w.class.ID, "notes.txt", []byte("hi"))
-	_ = w.store.Delete(ctx, w.store.Keys()[0])
-	if _, _, err := w.svc.Open(ctx, w.owner, r.ID); !isValue(err, msgNoMaterial) {
-		t.Fatalf("missing object: %v", err)
+// Deleting a file removes its object; deleting a class removes its files'
+// objects, and only its own (D-008: the class delete takes everything).
+func TestDeleteRemovesObjects(t *testing.T) {
+	cases := []struct {
+		name  string
+		class bool // delete the class rather than one file
+	}{
+		{"one file", false},
+		{"whole class", true},
 	}
-}
-
-// Deleting a class removes its files' objects, and only its own (PRD: a
-// class owns its materials; D-008: the class delete takes everything).
-func TestClassDeleteRemovesItsObjects(t *testing.T) {
-	w := newMaterialWorld()
-	ctx := context.Background()
-	other := w.classes.add(&model.Class{OwnerID: w.owner.ID, Name: "Chemistry", StartDate: day("2026-12-01"), EndDate: day("2027-01-01")})
-	_, _ = up(w.svc, ctx, w.owner, w.class.ID, "a.txt", []byte("a"))
-	_, _ = up(w.svc, ctx, w.owner, w.class.ID, "b.txt", []byte("b"))
-	kept, _ := up(w.svc, ctx, w.owner, other.ID, "c.txt", []byte("c"))
-
-	classes := NewClassService(w.classes, &fakeUsers{byID: map[uuid.UUID]*model.User{}}, &fakeEnrollments{})
-	classes.AddFiles(w.svc)
-	if err := classes.Delete(ctx, w.owner, w.class.ID); err != nil {
-		t.Fatal(err)
-	}
-	want := "materials/" + other.ID.String() + "/" + kept.ID.String()
-	if keys := w.store.Keys(); len(keys) != 1 || keys[0] != want {
-		t.Fatalf("keys after class delete: %v, want [%s]", keys, want)
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			w := newMaterialWorld()
+			ctx := context.Background()
+			other := w.classes.add(&model.Class{OwnerID: w.owner.ID, Name: "Chemistry", StartDate: day("2026-12-01"), EndDate: day("2027-01-01")})
+			gone, _ := up(w.svc, ctx, w.owner, w.class.ID, "a.txt", []byte("a"))
+			var kept *repository.MaterialRow
+			if c.class {
+				_, _ = up(w.svc, ctx, w.owner, w.class.ID, "b.txt", []byte("b"))
+				kept, _ = up(w.svc, ctx, w.owner, other.ID, "c.txt", []byte("c"))
+				classes := NewClassService(w.classes, &fakeUsers{byID: map[uuid.UUID]*model.User{}}, &fakeEnrollments{})
+				classes.AddFiles(w.svc)
+				if err := classes.Delete(ctx, w.owner, w.class.ID); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				kept, _ = up(w.svc, ctx, w.owner, w.class.ID, "keep.txt", []byte("hi"))
+				if err := w.svc.Delete(ctx, w.owner, gone.ID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			want := "materials/" + kept.ClassID.String() + "/" + kept.ID.String()
+			if keys := w.store.Keys(); len(keys) != 1 || keys[0] != want {
+				t.Fatalf("keys after delete: %v, want [%s]", keys, want)
+			}
+		})
 	}
 }

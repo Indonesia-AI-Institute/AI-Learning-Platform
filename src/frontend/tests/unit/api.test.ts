@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach, beforeAll, beforeEach } from "bun:test";
+import { describe, it, expect, afterEach } from "bun:test";
 import api, { __resetRedirectGuardForTests } from "@/lib/api";
 
 // axios doesn't expose its registered interceptors publicly; this is the
@@ -22,166 +22,74 @@ function setLocation(pathname: string) {
   } as unknown as Location;
 }
 
+function reject(error: unknown) {
+  const handler = (api.interceptors.response as unknown as AxiosInterceptorManagerInternal).handlers[0];
+  return handler.rejected(error);
+}
+
 describe("api axios instance config", () => {
-  it("sends credentials (cookies) with every request", () => {
-    expect(api.defaults.withCredentials).toBe(true);
-  });
-
-  it("resolves baseURL through getApiUrl() rather than a hardcoded value", () => {
-    expect(api.defaults.baseURL).toBeTruthy();
-    expect(typeof api.defaults.baseURL).toBe("string");
-  });
-
-  it("sets a JSON content-type header by default", () => {
-    expect(api.defaults.headers["Content-Type"]).toBe("application/json");
-  });
+  const cases: { name: string; got: () => unknown; want: unknown }[] = [
+    { name: "sends credentials (cookies) with every request", got: () => api.defaults.withCredentials, want: true },
+    // getApiUrl() always yields a URL, never an inlined "undefined".
+    { name: "baseURL comes from getApiUrl()", got: () => typeof api.defaults.baseURL === "string" && api.defaults.baseURL.length > 0, want: true },
+    { name: "JSON content type by default", got: () => api.defaults.headers["Content-Type"], want: "application/json" },
+  ];
+  for (const c of cases) {
+    it(c.name, () => expect(c.got()).toBe(c.want));
+  }
 });
 
-describe("api 401 redirect guard", () => {
-  // The guard's isRedirecting flag is module-private state, so these tests
-  // run in the declared order and each one's effect on that flag is part
-  // of what the next test verifies — this intentionally exercises the
-  // real shared module, not a fresh instance per test. In particular: the
-  // "already on /login" test below MUST run before any test that sets
-  // isRedirecting to true, or it would pass for the wrong reason (the
-  // isRedirecting guard short-circuiting first) instead of exercising the
-  // pathname check it's actually meant to verify.
-  //
-  // isRedirecting is also a module singleton shared with every other test
-  // file in the same `bun test` process — without this reset, whichever
-  // other file's tests happen to trigger a 401 first (in a full run
-  // across all 13 files) permanently poisons it before this block even
-  // starts, breaking the ordering assumption above for reasons that have
-  // nothing to do with this file. Reset once, before this block's own
-  // intentional sequencing takes over.
-  beforeAll(() => {
-    __resetRedirectGuardForTests();
-  });
-
-  afterEach(() => {
-    window.location = originalLocation;
-  });
-
-  function reject(error: unknown) {
-    const handler = (api.interceptors.response as unknown as AxiosInterceptorManagerInternal).handlers[0];
-    return handler.rejected(error);
-  }
-
-  function reject401() {
-    return reject({ response: { status: 401 } });
-  }
-
-  it("does not redirect on a 401 when already on /login (isRedirecting still false here)", async () => {
-    setLocation("/login");
-    window.location.href = "unchanged";
-    await expect(reject401()).rejects.toBeDefined();
-    expect(window.location.href).toBe("unchanged");
-  });
-
-  it("does not redirect on a network error with no response at all (e.g. CORS failure, timeout)", async () => {
-    setLocation("/dashboard");
-    window.location.href = "unchanged";
-    await expect(reject(new Error("Network Error"))).rejects.toBeDefined();
-    expect(window.location.href).toBe("unchanged");
-  });
-
-  it("does not redirect when response.status is present but not 401", async () => {
-    setLocation("/dashboard");
-    window.location.href = "unchanged";
-    await expect(reject({ response: { status: 403 } })).rejects.toBeDefined();
-    expect(window.location.href).toBe("unchanged");
-  });
-
-  it("redirects to /login on a 401 when not already there", async () => {
-    setLocation("/dashboard");
-    await expect(reject401()).rejects.toBeDefined();
-    expect(window.location.href).toBe("/login");
-  });
-
-  it("does not redirect again on a second 401 (guards against a redirect loop)", async () => {
-    setLocation("/dashboard");
-    window.location.href = "unchanged";
-    await expect(reject401()).rejects.toBeDefined();
-    // isRedirecting is already true from the previous test — deliberately
-    // not reset here (only __resetRedirectGuardForTests, called once in
-    // beforeAll above, can do that). This is exactly the real-world
-    // scenario the guard exists for: multiple concurrent 401 responses
-    // (e.g. auth/me + another request) must only trigger one navigation.
-    expect(window.location.href).toBe("unchanged");
-  });
-
-  it("always rejects the promise so callers still see the error", async () => {
-    setLocation("/login");
-    await expect(reject401()).rejects.toMatchObject({
-      response: { status: 401 },
-    });
-  });
-
-  it("passes through non-401 errors unchanged", async () => {
-    setLocation("/dashboard");
-    await expect(reject({ response: { status: 500 } })).rejects.toMatchObject({
-      response: { status: 500 },
-    });
-  });
-});
-
-describe("api account-status redirect", () => {
-  // Each test starts with the guard open; it is shared module state (see
-  // the 401 block above).
-  beforeEach(() => {
-    __resetRedirectGuardForTests();
-  });
-
-  afterEach(() => {
-    window.location = originalLocation;
-  });
-
-  function reject(error: unknown) {
-    const handler = (api.interceptors.response as unknown as AxiosInterceptorManagerInternal).handlers[0];
-    return handler.rejected(error);
-  }
-
+// A 401 sends the user to /login once: not from /login itself, not for a
+// network error or another status, and not again while a redirect is under
+// way (several requests fail with 401 at once). A coded 403 sends the user
+// to the page for that code, except from the login form, from that page
+// itself, or for a plain role check. The promise always rejects, so
+// callers still see the error.
+//
+// The guard is module state shared with every test file in the run, so
+// each case starts from a reset guard and, when "tripped", first trips it
+// with a 401 of its own.
+describe("api redirect guard", () => {
   // axios.isAxiosError() only checks this flag, so a plain object will do.
-  function coded(code: string, url = "/classes/") {
-    return {
-      isAxiosError: true,
-      config: { url },
-      response: { status: 403, data: { detail: { code, message: "m" } } },
-    };
+  const coded = (code: string, url = "/classes/") => ({
+    isAxiosError: true,
+    config: { url },
+    response: { status: 403, data: { detail: { code, message: "m" } } },
+  });
+  const cases: { name: string; path: string; error: unknown; tripped?: boolean; want: string; status?: number }[] = [
+    { name: "401 on /login stays", path: "/login", error: { response: { status: 401 } }, want: "unchanged", status: 401 },
+    { name: "network error stays", path: "/dashboard", error: new Error("Network Error"), want: "unchanged" },
+    { name: "403 without a code stays", path: "/dashboard", error: { response: { status: 403 } }, want: "unchanged", status: 403 },
+    { name: "500 passes through", path: "/dashboard", error: { response: { status: 500 } }, want: "unchanged", status: 500 },
+    { name: "401 goes to /login", path: "/dashboard", error: { response: { status: 401 } }, want: "/login", status: 401 },
+    { name: "second 401 does not redirect again", path: "/dashboard", error: { response: { status: 401 } }, tripped: true, want: "unchanged", status: 401 },
+    { name: "suspended session to its status page", path: "/classes", error: coded("account_suspended"), want: "/account-status?state=suspended", status: 403 },
+    { name: "password change to /set-password", path: "/dashboard", error: coded("password_change_required"), want: "/set-password", status: 403 },
+    { name: "refused sign-in left to the login form", path: "/login", error: coded("account_pending", "/auth/login"), want: "unchanged", status: 403 },
+    { name: "already on the page", path: "/set-password", error: coded("password_change_required"), want: "unchanged", status: 403 },
+    {
+      name: "role check 403 stays",
+      path: "/admin/users",
+      error: { isAxiosError: true, config: { url: "/admin/users" }, response: { status: 403, data: { detail: "Requires admin role" } } },
+      want: "unchanged",
+      status: 403,
+    },
+  ];
+
+  afterEach(() => {
+    window.location = originalLocation;
+  });
+
+  for (const c of cases) {
+    it(c.name, async () => {
+      __resetRedirectGuardForTests();
+      setLocation(c.path);
+      if (c.tripped) await reject({ response: { status: 401 } }).catch(() => undefined);
+      window.location.href = "unchanged";
+      const result = expect(reject(c.error)).rejects;
+      if (c.status) await result.toMatchObject({ response: { status: c.status } });
+      else await result.toBeDefined();
+      expect(window.location.href).toBe(c.want);
+    });
   }
-
-  it("sends a suspended session to its status page", async () => {
-    setLocation("/classes");
-    await expect(reject(coded("account_suspended"))).rejects.toBeDefined();
-    expect(window.location.href).toBe("/account-status?state=suspended");
-  });
-
-  it("sends a session that must change its password to /set-password", async () => {
-    setLocation("/dashboard");
-    await expect(reject(coded("password_change_required"))).rejects.toBeDefined();
-    expect(window.location.href).toBe("/set-password");
-  });
-
-  it("leaves a refused sign-in to the login form", async () => {
-    setLocation("/login");
-    window.location.href = "unchanged";
-    await expect(reject(coded("account_pending", "/auth/login"))).rejects.toBeDefined();
-    expect(window.location.href).toBe("unchanged");
-  });
-
-  it("does not redirect to the page it is already on", async () => {
-    setLocation("/set-password");
-    window.location.href = "unchanged";
-    await expect(reject(coded("password_change_required", "/classes/"))).rejects.toBeDefined();
-    expect(window.location.href).toBe("unchanged");
-  });
-
-  it("does not redirect on a 403 without an account code", async () => {
-    setLocation("/admin/users");
-    window.location.href = "unchanged";
-    await expect(
-      reject({ isAxiosError: true, config: { url: "/admin/users" }, response: { status: 403, data: { detail: "Requires admin role" } } })
-    ).rejects.toBeDefined();
-    expect(window.location.href).toBe("unchanged");
-  });
 });

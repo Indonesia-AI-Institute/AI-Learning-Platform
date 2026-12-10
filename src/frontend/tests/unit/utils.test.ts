@@ -1,83 +1,37 @@
 import { describe, it, expect } from "bun:test";
 import { cn } from "@/lib/utils";
 
+// clsx joins and filters; tailwind-merge keeps the last of two classes in
+// the same slot (property, breakpoint and pseudo-class).
 describe("cn", () => {
-  it("joins plain string classes", () => {
-    expect(cn("a", "b", "c")).toBe("a b c");
-  });
-
-  it("drops falsy values", () => {
-    expect(cn("a", false, null, undefined, "", 0, "b")).toBe("a b");
-  });
-
-  it("resolves conflicting Tailwind classes to the last one (tailwind-merge)", () => {
-    expect(cn("px-2", "px-4")).toBe("px-4");
-    expect(cn("text-red-500", "text-blue-500")).toBe("text-blue-500");
-  });
-
-  it("keeps non-conflicting classes from both sides", () => {
-    expect(cn("px-2 py-1", "text-sm")).toBe("px-2 py-1 text-sm");
-  });
-
-  it("applies conditional classes via clsx object syntax", () => {
-    expect(cn("base", { active: true, disabled: false })).toBe("base active");
-  });
-
-  it("flattens arrays of classes", () => {
-    expect(cn(["a", "b"], "c")).toBe("a b c");
-  });
-
-  it("last conflicting class from a later conditional group wins", () => {
-    // Mirrors a real usage pattern: a base style overridden by a
-    // conditional variant class further down the className chain.
-    expect(cn("bg-gray-100", true && "bg-red-500")).toBe("bg-red-500");
-  });
-
-  it("returns an empty string for no meaningful input", () => {
-    expect(cn()).toBe("");
-    expect(cn(false, null, undefined)).toBe("");
-  });
-
-  it("resolves conflicts within the same responsive variant scope", () => {
-    // This app's grid layouts (StudentDashboard, TeacherDashboard) rely on
-    // exactly this: a later sm:/lg:-prefixed class overriding an earlier
-    // one at the *same* breakpoint.
-    expect(cn("sm:grid-cols-2", "sm:grid-cols-4")).toBe("sm:grid-cols-4");
-  });
-
-  it("keeps classes at different responsive breakpoints — they are not the same slot", () => {
-    expect(cn("grid-cols-1", "sm:grid-cols-2", "lg:grid-cols-4")).toBe(
-      "grid-cols-1 sm:grid-cols-2 lg:grid-cols-4"
-    );
-  });
-
-  it("resolves conflicts within the same pseudo-class variant (hover:, focus:)", () => {
-    expect(cn("hover:bg-red-500", "hover:bg-blue-500")).toBe("hover:bg-blue-500");
-  });
-
-  it("does not treat a bare utility and its hover: variant as conflicting", () => {
-    expect(cn("bg-red-500", "hover:bg-blue-500")).toBe("bg-red-500 hover:bg-blue-500");
-  });
-
-  it("resolves conflicts between arbitrary-value classes for the same property", () => {
-    expect(cn("w-[100px]", "w-[200px]")).toBe("w-[200px]");
-  });
-
-  it("handles a realistic component pattern: base classes plus a caller override", () => {
-    // Mirrors src/components/ui/input.tsx's own className={cn(baseClasses, className)}
-    // pattern. px-2 and pr-10 are NOT fully-conflicting here — px-2 sets
-    // both left and right padding, and pr-10 only overrides the right
-    // side, so tailwind-merge correctly keeps both rather than dropping
-    // px-2 entirely (dropping it would silently lose the left padding).
-    const base = "h-7 w-full rounded-md border px-2 py-0.5 text-sm";
-    expect(cn(base, "pr-10")).toBe("h-7 w-full rounded-md border px-2 py-0.5 text-sm pr-10");
-
-    // A same-property override (both full x-axis padding) DOES fully
-    // conflict and resolves to just the later class, as expected.
-    expect(cn(base, "px-10")).toBe("h-7 w-full rounded-md border py-0.5 text-sm px-10");
-  });
-
-  it("flattens deeply nested arrays mixed with conditional objects", () => {
-    expect(cn(["a", ["b", { c: true, d: false }]], "e")).toBe("a b c e");
-  });
+  const base = "h-7 w-full rounded-md border px-2 py-0.5 text-sm";
+  const cases: { name: string; args: Parameters<typeof cn>; want: string }[] = [
+    { name: "plain strings joined", args: ["a", "b", "c"], want: "a b c" },
+    { name: "falsy values dropped", args: ["a", false, null, undefined, "", 0, "b"], want: "a b" },
+    { name: "conflicting padding: last wins", args: ["px-2", "px-4"], want: "px-4" },
+    { name: "conflicting colour: last wins", args: ["text-red-500", "text-blue-500"], want: "text-blue-500" },
+    { name: "non-conflicting classes kept", args: ["px-2 py-1", "text-sm"], want: "px-2 py-1 text-sm" },
+    { name: "object syntax", args: ["base", { active: true, disabled: false }], want: "base active" },
+    { name: "arrays flattened", args: [["a", "b"], "c"], want: "a b c" },
+    // A base style overridden by a conditional variant further down.
+    { name: "later conditional override wins", args: ["bg-gray-100", true && "bg-red-500"], want: "bg-red-500" },
+    { name: "no input", args: [], want: "" },
+    { name: "only falsy input", args: [false, null, undefined], want: "" },
+    // The dashboards' grids rely on a later sm:/lg: class winning at the
+    // same breakpoint, and on different breakpoints being kept.
+    { name: "same breakpoint: last wins", args: ["sm:grid-cols-2", "sm:grid-cols-4"], want: "sm:grid-cols-4" },
+    { name: "different breakpoints kept", args: ["grid-cols-1", "sm:grid-cols-2", "lg:grid-cols-4"], want: "grid-cols-1 sm:grid-cols-2 lg:grid-cols-4" },
+    { name: "same pseudo-class: last wins", args: ["hover:bg-red-500", "hover:bg-blue-500"], want: "hover:bg-blue-500" },
+    { name: "bare utility and its hover: kept", args: ["bg-red-500", "hover:bg-blue-500"], want: "bg-red-500 hover:bg-blue-500" },
+    { name: "arbitrary values for one property", args: ["w-[100px]", "w-[200px]"], want: "w-[200px]" },
+    // ui/input.tsx's cn(base, className): pr-10 overrides only the right
+    // padding, so px-2 stays (dropping it would lose the left padding)...
+    { name: "caller pr- keeps base px-", args: [base, "pr-10"], want: "h-7 w-full rounded-md border px-2 py-0.5 text-sm pr-10" },
+    // ...while a full x-axis override replaces it.
+    { name: "caller px- replaces base px-", args: [base, "px-10"], want: "h-7 w-full rounded-md border py-0.5 text-sm px-10" },
+    { name: "nested arrays with objects", args: [["a", ["b", { c: true, d: false }]], "e"], want: "a b c e" },
+  ];
+  for (const c of cases) {
+    it(c.name, () => expect(cn(...c.args)).toBe(c.want));
+  }
 });

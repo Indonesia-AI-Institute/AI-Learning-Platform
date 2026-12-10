@@ -242,3 +242,18 @@ func (w *world) teacher() *model.User {
 	w.users.byID[t.ID] = t
 	return t
 }
+
+// addUser stores u with a new ID and returns that ID.
+func (w *world) addUser(u *model.User) *uuid.UUID {
+	u.ID = uuid.New()
+	w.users.byID[u.ID] = u
+	return &u.ID
+}
+
+// valueIs matches a ValueError with msg, for tables of error checks.
+func valueIs(msg string) func(error) bool {
+	return func(err error) bool { return isValue(err, msg) }
+}
+
+// noErr matches success, for tables of error checks.
+func noErr(err error) bool { return err == nil }

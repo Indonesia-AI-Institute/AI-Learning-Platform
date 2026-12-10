@@ -18,38 +18,25 @@ describe("getApiUrl", () => {
     }
   });
 
-  it("reads window.__ENV__ first — the value entrypoint.sh injects at container runtime", () => {
-    window.__ENV__ = { NEXT_PUBLIC_API_URL: "https://runtime.example.com/api/v1" };
-    expect(getApiUrl()).toBe("https://runtime.example.com/api/v1");
-  });
-
-  it("prefers window.__ENV__ over process.env when both are set", () => {
-    window.__ENV__ = { NEXT_PUBLIC_API_URL: "https://runtime.example.com/api/v1" };
-    process.env.NEXT_PUBLIC_API_URL = "https://buildtime.example.com/api/v1";
-    expect(getApiUrl()).toBe("https://runtime.example.com/api/v1");
-  });
-
-  it("falls back to process.env when window.__ENV__ is absent (server-side rendering)", () => {
-    process.env.NEXT_PUBLIC_API_URL = "https://ssr.example.com/api/v1";
-    expect(getApiUrl()).toBe("https://ssr.example.com/api/v1");
-  });
-
-  it("falls back to process.env when window.__ENV__ exists but has no NEXT_PUBLIC_API_URL", () => {
-    window.__ENV__ = {};
-    process.env.NEXT_PUBLIC_API_URL = "https://ssr.example.com/api/v1";
-    expect(getApiUrl()).toBe("https://ssr.example.com/api/v1");
-  });
-
-  it("falls back to process.env when window.__ENV__.NEXT_PUBLIC_API_URL is an empty string", () => {
-    // entrypoint.sh's `${NEXT_PUBLIC_API_URL:-}` writes an empty string, not
-    // an absent key, when the env var is unset — the `?.` check alone
-    // wouldn't catch this; the code also needs the truthiness check.
-    window.__ENV__ = { NEXT_PUBLIC_API_URL: "" };
-    process.env.NEXT_PUBLIC_API_URL = "https://ssr.example.com/api/v1";
-    expect(getApiUrl()).toBe("https://ssr.example.com/api/v1");
-  });
-
-  it("falls back to the localhost default when nothing is set at all", () => {
-    expect(getApiUrl()).toBe("http://localhost:8000/api/v1");
-  });
+  // window.__ENV__ is what entrypoint.sh injects at container runtime;
+  // process.env is the server-side fallback. entrypoint.sh's
+  // `${NEXT_PUBLIC_API_URL:-}` writes an empty string, not an absent key,
+  // when the variable is unset, so an empty value must fall back too.
+  const RUNTIME = "https://runtime.example.com/api/v1";
+  const SSR = "https://ssr.example.com/api/v1";
+  const cases: { name: string; runtime?: Record<string, string>; env?: string; want: string }[] = [
+    { name: "runtime value", runtime: { NEXT_PUBLIC_API_URL: RUNTIME }, want: RUNTIME },
+    { name: "runtime wins over build time", runtime: { NEXT_PUBLIC_API_URL: RUNTIME }, env: "https://buildtime.example.com/api/v1", want: RUNTIME },
+    { name: "no window.__ENV__ (server-side rendering)", env: SSR, want: SSR },
+    { name: "window.__ENV__ without the key", runtime: {}, env: SSR, want: SSR },
+    { name: "window.__ENV__ with an empty value", runtime: { NEXT_PUBLIC_API_URL: "" }, env: SSR, want: SSR },
+    { name: "nothing set: the localhost default", want: "http://localhost:8000/api/v1" },
+  ];
+  for (const c of cases) {
+    it(c.name, () => {
+      if (c.runtime) window.__ENV__ = c.runtime;
+      if (c.env) process.env.NEXT_PUBLIC_API_URL = c.env;
+      expect(getApiUrl()).toBe(c.want);
+    });
+  }
 });

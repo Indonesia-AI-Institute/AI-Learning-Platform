@@ -4,14 +4,18 @@ import "testing"
 
 func TestUniqueFileName(t *testing.T) {
 	taken := map[string]bool{"notes.pdf": true, "notes (2).pdf": true, "README": true}
-	cases := map[string]string{
-		"slides.pptx": "slides.pptx",
-		"notes.pdf":   "notes (3).pdf",
-		"README":      "README (2)",
+	cases := []struct {
+		name, in, want string
+	}{
+		{"free name kept", "slides.pptx", "slides.pptx"},
+		{"next free number", "notes.pdf", "notes (3).pdf"},
+		{"no extension", "README", "README (2)"},
 	}
-	for in, want := range cases {
-		if got := UniqueFileName(in, taken); got != want {
-			t.Errorf("UniqueFileName(%q) = %q, want %q", in, got, want)
-		}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := UniqueFileName(c.in, taken); got != c.want {
+				t.Fatalf("UniqueFileName(%q) = %q, want %q", c.in, got, c.want)
+			}
+		})
 	}
 }

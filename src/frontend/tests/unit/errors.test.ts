@@ -12,55 +12,49 @@ function axiosError(status: number, data: unknown) {
   });
 }
 
+// A coded 403 routes the user (rule 4); anything else is not a code.
 describe("getAccountCode", () => {
-  for (const code of ["account_pending", "account_rejected", "account_suspended", "password_change_required"]) {
-    it(`reads ${code} from a 403`, () => {
-      expect(getAccountCode(axiosError(403, { detail: { code, message: "m" } }))).toBe(code);
-    });
+  const cases: { name: string; err: unknown; want: string | null }[] = [
+    ...["account_pending", "account_rejected", "account_suspended", "password_change_required"].map((code) => ({
+      name: `reads ${code} from a 403`,
+      err: axiosError(403, { detail: { code, message: "m" } }) as unknown,
+      want: code as string | null,
+    })),
+    { name: "unknown code", err: axiosError(403, { detail: { code: "account_deleted", message: "m" } }), want: null },
+    { name: "plain-string 403, such as a role check", err: axiosError(403, { detail: "Requires admin role" }), want: null },
+    { name: "known code on another status", err: axiosError(400, { detail: { code: "account_pending", message: "m" } }), want: null },
+    { name: "not from axios", err: new Error("boom"), want: null },
+    { name: "null", err: null, want: null },
+  ];
+  for (const c of cases) {
+    it(c.name, () => expect(getAccountCode(c.err)).toBe(c.want));
   }
-
-  it("ignores a code it does not know", () => {
-    expect(getAccountCode(axiosError(403, { detail: { code: "account_deleted", message: "m" } }))).toBeNull();
-  });
-
-  it("ignores a plain-string 403, such as a role check", () => {
-    expect(getAccountCode(axiosError(403, { detail: "Requires admin role" }))).toBeNull();
-  });
-
-  it("ignores a known code on any status but 403", () => {
-    expect(getAccountCode(axiosError(400, { detail: { code: "account_pending", message: "m" } }))).toBeNull();
-  });
-
-  it("ignores errors that are not from axios", () => {
-    expect(getAccountCode(new Error("boom"))).toBeNull();
-    expect(getAccountCode(null)).toBeNull();
-  });
 });
 
 describe("accountCodePath", () => {
-  it("sends a password change to /set-password", () => {
-    expect(accountCodePath("password_change_required")).toBe("/set-password");
-  });
-
-  it("sends each account status to its status page", () => {
-    expect(accountCodePath("account_pending")).toBe("/account-status?state=pending");
-    expect(accountCodePath("account_rejected")).toBe("/account-status?state=rejected");
-    expect(accountCodePath("account_suspended")).toBe("/account-status?state=suspended");
-  });
+  const cases: { code: Parameters<typeof accountCodePath>[0]; want: string }[] = [
+    { code: "password_change_required", want: "/set-password" },
+    { code: "account_pending", want: "/account-status?state=pending" },
+    { code: "account_rejected", want: "/account-status?state=rejected" },
+    { code: "account_suspended", want: "/account-status?state=suspended" },
+  ];
+  for (const c of cases) {
+    it(c.code, () => expect(accountCodePath(c.code)).toBe(c.want));
+  }
 });
 
 describe("getErrorMessage", () => {
-  it("reads the message of a coded detail", () => {
-    const err = axiosError(403, { detail: { code: "account_suspended", message: "Your account has been suspended." } });
-    expect(getErrorMessage(err, "fallback")).toBe("Your account has been suspended.");
-  });
-
-  it("still reads a string detail and a 422 list", () => {
-    expect(getErrorMessage(axiosError(400, { detail: "Bad" }), "f")).toBe("Bad");
-    expect(getErrorMessage(axiosError(422, { detail: [{ msg: "a" }, { msg: "b" }] }), "f")).toBe("a, b");
-  });
-
-  it("falls back for an object detail without a message", () => {
-    expect(getErrorMessage(axiosError(403, { detail: { code: "x" } }), "fallback")).toBe("fallback");
-  });
+  const cases: { name: string; err: unknown; want: string }[] = [
+    {
+      name: "message of a coded detail",
+      err: axiosError(403, { detail: { code: "account_suspended", message: "Your account has been suspended." } }),
+      want: "Your account has been suspended.",
+    },
+    { name: "string detail", err: axiosError(400, { detail: "Bad" }), want: "Bad" },
+    { name: "422 list joined", err: axiosError(422, { detail: [{ msg: "a" }, { msg: "b" }] }), want: "a, b" },
+    { name: "object detail without a message falls back", err: axiosError(403, { detail: { code: "x" } }), want: "fallback" },
+  ];
+  for (const c of cases) {
+    it(c.name, () => expect(getErrorMessage(c.err, "fallback")).toBe(c.want));
+  }
 });

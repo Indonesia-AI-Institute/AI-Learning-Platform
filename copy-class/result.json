@@ -1,0 +1,243 @@
+{
+  "ok": true,
+  "checks": [
+    {
+      "name": "two temporary teachers exist",
+      "ok": true,
+      "detail": [
+        "e2e-copyclass-teacher-b@example.com",
+        "e2e-copyclass-teacher-a@example.com"
+      ]
+    },
+    {
+      "name": "Private agent seeded for teacher A",
+      "ok": true
+    },
+    {
+      "name": "New class has no teacher picker",
+      "ok": true
+    },
+    {
+      "name": "teacher A owns the new class",
+      "ok": true,
+      "detail": {
+        "id": "77b57d05-4a92-4c8f-b793-adc8daf93aef",
+        "full_name": "E2E Teacher a"
+      }
+    },
+    {
+      "name": "a shared agent is usable",
+      "ok": true
+    },
+    {
+      "name": "task image uploaded",
+      "ok": true,
+      "detail": 201
+    },
+    {
+      "name": "task on the Private agent created",
+      "ok": true,
+      "detail": 201
+    },
+    {
+      "name": "task with an image created",
+      "ok": true,
+      "detail": 201
+    },
+    {
+      "name": "material uploaded",
+      "ok": true,
+      "detail": 201
+    },
+    {
+      "name": "other teacher's card has Copy",
+      "ok": true
+    },
+    {
+      "name": "other teacher's card has no Edit, Delete, Manage or Invitation (T-2)",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "other teacher cannot open the class detail (403)",
+      "ok": true,
+      "detail": 403
+    },
+    {
+      "name": "Copy modal names source and owner",
+      "ok": true
+    },
+    {
+      "name": "default name is \"Copy of <name>\"",
+      "ok": true
+    },
+    {
+      "name": "note lists what is and is not copied",
+      "ok": true,
+      "detail": "Copies the description, 2 tasks with their tutor agents and 1 file. Due dates are cleared. Students, invitation codes, chats and ICAP results are not copied."
+    },
+    {
+      "name": "copy needs new dates",
+      "ok": true
+    },
+    {
+      "name": "the copy is the first card",
+      "ok": true,
+      "detail": "Copy of E2E Copy Physics 11-A"
+    },
+    {
+      "name": "the copy has 2 tasks and 0 students",
+      "ok": true,
+      "detail": "ID CLS-0034UpcomingCopy of E2E Copy Physics 11-AGrade 11 physics, morning group.EE2E Teacher bStart11 Jan 2027End25 Jun 2027tasks2students0Manage classGet Invitation Code"
+    },
+    {
+      "name": "copy owned by teacher B, dates as chosen",
+      "ok": true,
+      "detail": {
+        "id": "be8e5098-e2fc-4b69-ab34-fe2e1ccbf2fe",
+        "code": "CLS-0034",
+        "name": "Copy of E2E Copy Physics 11-A",
+        "description": "Grade 11 physics, morning group.",
+        "state": "upcoming",
+        "start_date": "2027-01-11",
+        "end_date": "2027-06-25",
+        "owner": {
+          "id": "03728d8f-3a14-4e74-9370-1a5959fab636",
+          "full_name": "E2E Teacher b"
+        },
+        "task_count": 2,
+        "student_count": 0,
+        "material_count": 1,
+        "created_at": "2026-12-10T02:17:02.549131Z",
+        "mine": true
+      }
+    },
+    {
+      "name": "copy keeps the source description",
+      "ok": true,
+      "detail": "Grade 11 physics, morning group."
+    },
+    {
+      "name": "tasks copied, newest first as in the source",
+      "ok": true,
+      "detail": [
+        "Energy",
+        "Forces"
+      ]
+    },
+    {
+      "name": "due dates cleared (PRD p.6)",
+      "ok": true,
+      "detail": [
+        null,
+        null
+      ]
+    },
+    {
+      "name": "Private agent copied for teacher B (TS-2)",
+      "ok": true,
+      "detail": {
+        "owner": "E2E Teacher b",
+        "shared": false
+      }
+    },
+    {
+      "name": "shared agent linked as it is",
+      "ok": true
+    },
+    {
+      "name": "instructions point at a copied image",
+      "ok": true,
+      "detail": "<p>Look at the diagram.</p><figure><img src=\"/task-images/bf95aacc-a73a-438a-95c6-68857795d948\" alt=\"ramp\"/><figcaption>Ramp</figcaption></figure>"
+    },
+    {
+      "name": "teacher B reads the copied image",
+      "ok": true,
+      "detail": 200
+    },
+    {
+      "name": "bucket: the copy has its own image and file",
+      "ok": true,
+      "detail": {
+        "images": 1,
+        "files": 1
+      }
+    },
+    {
+      "name": "copied file added by teacher B",
+      "ok": true,
+      "detail": [
+        {
+          "id": "db43c6a7-d00d-4dbe-bdcb-fc6366436edf",
+          "class_id": "be8e5098-e2fc-4b69-ab34-fe2e1ccbf2fe",
+          "file_name": "Outline.pdf",
+          "file_type": "pdf",
+          "size_bytes": 52,
+          "added_by": "03728d8f-3a14-4e74-9370-1a5959fab636",
+          "added_by_name": "E2E Teacher b",
+          "created_at": "2026-12-10T02:17:02.549131Z"
+        }
+      ]
+    },
+    {
+      "name": "source unchanged (due date kept)",
+      "ok": true
+    },
+    {
+      "name": "source still owned by teacher A",
+      "ok": true
+    },
+    {
+      "name": "source file deleted",
+      "ok": true,
+      "detail": 204
+    },
+    {
+      "name": "copy still downloads its file (PRD p.36)",
+      "ok": true,
+      "detail": 200
+    },
+    {
+      "name": "bucket: source file gone, copy file kept",
+      "ok": true
+    },
+    {
+      "name": "Manage opens the teacher page",
+      "ok": true
+    },
+    {
+      "name": "invitation code: 8 characters, no 0/O/1/I (C-1)",
+      "ok": true,
+      "detail": {
+        "code": "————————",
+        "codeNow": "T67BMJMZ"
+      }
+    },
+    {
+      "name": "admin form prefilled with \"Copy of <name>\" and description",
+      "ok": true
+    },
+    {
+      "name": "name already used by teacher B refused (409)",
+      "ok": true
+    },
+    {
+      "name": "admin copy owned by teacher B",
+      "ok": true
+    },
+    {
+      "name": "teacher B sees both copies as their own",
+      "ok": true
+    },
+    {
+      "name": "no console errors",
+      "ok": true,
+      "detail": []
+    }
+  ],
+  "cleanup": {
+    "classes": 3,
+    "objects_left": 0
+  },
+  "consoleErrors": []
+}

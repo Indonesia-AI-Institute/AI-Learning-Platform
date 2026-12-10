@@ -72,6 +72,13 @@ func (s *minioStore) Get(ctx context.Context, key string) (*Object, error) {
 	return &Object{Body: obj, Size: info.Size, ContentType: info.ContentType}, nil
 }
 
+func (s *minioStore) Copy(ctx context.Context, src, dst string) error {
+	_, err := s.client.CopyObject(ctx,
+		minio.CopyDestOptions{Bucket: s.bucket, Object: dst},
+		minio.CopySrcOptions{Bucket: s.bucket, Object: src})
+	return mapErr(err)
+}
+
 func (s *minioStore) Delete(ctx context.Context, key string) error {
 	return mapErr(s.client.RemoveObject(ctx, s.bucket, key, minio.RemoveObjectOptions{}))
 }

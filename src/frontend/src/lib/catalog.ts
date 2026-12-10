@@ -56,6 +56,18 @@ export const matchesClass = (c: AdminClass, term: string) =>
 // ---- class dates (PRD p.6: plain dates, states in Asia/Jakarta)
 
 /** "2026-12-01" as "1 Dec 2026"; "" when not a date. */
+/** The default name of a copy (PRD TS-2, AS-5), cut to the 80-character limit. */
+export function copyName(name: string): string {
+  return Array.from(`Copy of ${name}`).slice(0, 80).join("").trimEnd();
+}
+
+/** What a copy brings and what it leaves (PRD p.6, TS-2; D-017 point 2). */
+export function copyNote(source: Pick<AdminClass, "task_count" | "material_count">): string {
+  return `Copies the description, ${plural(source.task_count, "task")} with their tutor agents and `
+    + `${plural(source.material_count, "file")}. Due dates are cleared. Students, invitation codes, chats and `
+    + "ICAP results are not copied.";
+}
+
 export function formatDay(day: string | null): string {
   const m = day ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(day) : null;
   if (!m) return "";

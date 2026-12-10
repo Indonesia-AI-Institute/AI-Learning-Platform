@@ -10,14 +10,16 @@ import {
   Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
 import { getErrorMessage } from "@/lib/errors";
-import { catalogService } from "@/services/catalog.service";
-import type { AdminClass } from "@/types/catalog.types";
+import { classRoutes } from "@/hooks/useCatalog";
+import type { AdminClass, ClassScope } from "@/types/catalog.types";
 
-export function InviteCodeDialog({ klass, onOpenChange }: { klass: AdminClass | null; onOpenChange: (open: boolean) => void }) {
+export function InviteCodeDialog({ scope = "admin", klass, onOpenChange }: {
+  scope?: ClassScope; klass: AdminClass | null; onOpenChange: (open: boolean) => void;
+}) {
   return (
     <Dialog open={klass !== null} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-[480px] p-5">
-        {klass && <InviteBody key={klass.id} klass={klass} />}
+        {klass && <InviteBody key={klass.id} scope={scope} klass={klass} />}
       </DialogContent>
     </Dialog>
   );
@@ -33,8 +35,8 @@ function minutesLeft(expires: string, now: number) {
 
 // Opening the dialog shows the class's current code, or makes one; "New
 // code" replaces it, which stops the old one working.
-function InviteBody({ klass }: { klass: AdminClass }) {
-  const invite = useMutation({ mutationFn: (renew: boolean) => catalogService.inviteCode(klass.id, renew) });
+function InviteBody({ scope, klass }: { scope: ClassScope; klass: AdminClass }) {
+  const invite = useMutation({ mutationFn: (renew: boolean) => classRoutes(scope).inviteCode(klass.id, renew) });
   const [copied, setCopied] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const { mutate } = invite;

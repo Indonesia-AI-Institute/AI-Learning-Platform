@@ -2,7 +2,8 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { catalogService } from "@/services/catalog.service";
-import type { AdminClassInput, AdminTaskInput } from "@/types/catalog.types";
+import { classService } from "@/services/class.service";
+import type { AdminClassInput, AdminTaskInput, ClassCopyInput, ClassScope, InviteCode } from "@/types/catalog.types";
 
 // Query keys of the admin classes screens. Counts on one screen depend on
 // writes made on another (a task changes its class's card, a removed
@@ -14,11 +15,13 @@ export const catalogKeys = {
   class: (id: string) => ["adminClass", id] as const,
   students: (id: string) => ["adminClassStudents", id] as const,
   chats: (id: string) => ["adminClassChats", id] as const,
+  schoolClasses: ["schoolClasses"] as const,
 };
 
 const CATALOG_ROOTS = [
   "adminClassTasks", "adminClassMaterials",
   "adminClasses", "adminClass", "adminClassStudents", "adminClassChats",
+  "schoolClasses", "myClasses", "teacherDashboard",
 ];
 
 function useRefresh() {
@@ -65,15 +68,48 @@ export function useMaterialMutations(classId: string) {
   };
 }
 
-export function useClassMutations() {
+// Class writes for the admin's screens (`/admin/classes`) or a teacher's own
+// classes (`/classes`); a copy has one route for both (D-018).
+interface ClassRoutes {
+  create: (data: AdminClassInput) => Promise<unknown>;
+  update: (id: string, data: AdminClassInput) => Promise<unknown>;
+  remove: (id: string) => Promise<void>;
+  inviteCode: (id: string, renew: boolean) => Promise<InviteCode>;
+}
+
+const CLASS_ROUTES: Record<ClassScope, ClassRoutes> = {
+  admin: {
+    create: (data: AdminClassInput) => catalogService.createClass(data),
+    update: (id: string, data: AdminClassInput) => catalogService.updateClass(id, data),
+    remove: (id: string) => catalogService.deleteClass(id),
+    inviteCode: (id: string, renew: boolean) => catalogService.inviteCode(id, renew),
+  },
+  teacher: {
+    create: (data: AdminClassInput) => classService.createClass(data),
+    update: (id: string, data: AdminClassInput) => classService.updateClass(id, data),
+    remove: (id: string) => classService.deleteClass(id),
+    inviteCode: (id: string, renew: boolean) => classService.inviteCode(id, renew),
+  },
+};
+
+export function classRoutes(scope: ClassScope) {
+  return CLASS_ROUTES[scope];
+}
+
+export function useClassMutations(scope: ClassScope = "admin") {
   const refresh = useRefresh();
+  const routes = CLASS_ROUTES[scope];
   return {
-    create: useMutation({ mutationFn: (data: AdminClassInput) => catalogService.createClass(data), onSuccess: refresh }),
+    create: useMutation({ mutationFn: (data: AdminClassInput) => routes.create(data), onSuccess: refresh }),
     update: useMutation({
-      mutationFn: ({ id, data }: { id: string; data: AdminClassInput }) => catalogService.updateClass(id, data),
+      mutationFn: ({ id, data }: { id: string; data: AdminClassInput }) => routes.update(id, data),
       onSuccess: refresh,
     }),
-    remove: useMutation({ mutationFn: (id: string) => catalogService.deleteClass(id), onSuccess: refresh }),
+    remove: useMutation({ mutationFn: (id: string) => routes.remove(id), onSuccess: refresh }),
+    copy: useMutation({
+      mutationFn: ({ id, data }: { id: string; data: ClassCopyInput }) => classService.copyClass(id, data),
+      onSuccess: refresh,
+    }),
     removeStudent: useMutation({
       mutationFn: ({ classId, studentId }: { classId: string; studentId: string }) =>
         catalogService.removeStudent(classId, studentId),

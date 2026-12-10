@@ -14,23 +14,32 @@ import { Label } from "@/components/ui/label";
 import { useClassMutations } from "@/hooks/useCatalog";
 import { getErrorMessage } from "@/lib/errors";
 import { adminService } from "@/services/admin.service";
-import type { AdminClass } from "@/types/catalog.types";
+import { copyName, copyNote } from "@/lib/catalog";
+import type { AdminClass, ClassScope } from "@/types/catalog.types";
 
 interface ClassFormDialogProps {
+  scope?: ClassScope;
   /** null closed, "new" to create, or the class to edit. */
   klass: AdminClass | "new" | null;
+  /** Admin only: the class to copy (PRD A-12, AS-5); opens the form prefilled. */
+  copyOf?: AdminClass | null;
   onOpenChange: (open: boolean) => void;
+  onSaved?: () => void;
 }
 
-export function ClassFormDialog({ klass, onOpenChange }: ClassFormDialogProps) {
+export function ClassFormDialog({ scope = "admin", klass, copyOf = null, onOpenChange, onSaved }: ClassFormDialogProps) {
+  const open = klass !== null || copyOf !== null;
   return (
-    <Dialog open={klass !== null} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-[480px] p-5">
-        {klass !== null && (
+        {open && (
           <ClassFormBody
-            key={klass === "new" ? "new" : klass.id}
+            key={copyOf ? `copy-${copyOf.id}` : klass === "new" ? "new" : klass?.id}
+            scope={scope}
             klass={klass === "new" ? null : klass}
+            copyOf={copyOf}
             close={() => onOpenChange(false)}
+            onSaved={onSaved}
           />
         )}
       </DialogContent>
@@ -39,18 +48,25 @@ export function ClassFormDialog({ klass, onOpenChange }: ClassFormDialogProps) {
 }
 
 // A class belongs to one teacher, whom an admin chooses and can change
-// later (PRD p.6). Layout from the admin Classes design; plain dates and the
-// PRD's limits rather than the design's date-times (D-008).
-function ClassFormBody({ klass, close }: { klass: AdminClass | null; close: () => void }) {
+// later (PRD p.6); a teacher's own classes are theirs, so they get no
+// picker. Layout from the Classes designs; plain dates and the PRD's limits
+// rather than the designs' date-times (D-008, D-017). An admin's copy is this
+// form prefilled with "Copy of <name>" and the source's description, with new
+// dates to choose (AS-5).
+function ClassFormBody({ scope, klass, copyOf, close, onSaved }: {
+  scope: ClassScope; klass: AdminClass | null; copyOf: AdminClass | null; close: () => void; onSaved?: () => void;
+}) {
   const ids = { name: useId(), desc: useId(), owner: useId(), starts: useId(), ends: useId() };
-  const { create, update } = useClassMutations();
-  const mutation = klass ? update : create;
+  const { create, update, copy } = useClassMutations(scope);
+  const mutation = copyOf ? copy : klass ? update : create;
+  const picksOwner = scope === "admin";
   const teachers = useQuery({
     queryKey: ["adminUsers", { role: "teacher", status: "active" }],
     queryFn: () => adminService.listUsers({ role: "teacher", status: "active" }),
+    enabled: picksOwner,
   });
-  const [name, setName] = useState(klass?.name ?? "");
-  const [description, setDescription] = useState(klass?.description ?? "");
+  const [name, setName] = useState(copyOf ? copyName(copyOf.name) : klass?.name ?? "");
+  const [description, setDescription] = useState((copyOf ?? klass)?.description ?? "");
   const [ownerId, setOwnerId] = useState(klass?.owner.id ?? "");
   const [starts, setStarts] = useState(klass?.start_date ?? "");
   const [ends, setEnds] = useState(klass?.end_date ?? "");
@@ -60,7 +76,7 @@ function ClassFormBody({ klass, close }: { klass: AdminClass | null; close: () =
   const errors = {
     name: trimmed.length < 3 || trimmed.length > 80 ? "Name must be 3 to 80 characters." : null,
     desc: description.trim().length > 300 ? "Description must be 300 characters or fewer." : null,
-    owner: !ownerId ? "Choose an active teacher." : null,
+    owner: picksOwner && !ownerId ? "Choose an active teacher." : null,
     starts: !starts ? "Choose the start date." : null,
     ends: !ends ? "Choose the end date." : starts && ends < starts ? "End date must be on or after the start date." : null,
   };
@@ -70,9 +86,14 @@ function ClassFormBody({ klass, close }: { klass: AdminClass | null; close: () =
     e.preventDefault();
     setTried(true);
     if (Object.values(errors).some(Boolean)) return;
-    const data = { name: trimmed, description: description.trim() || null, owner_id: ownerId, start_date: starts, end_date: ends };
-    if (klass) update.mutate({ id: klass.id, data }, { onSuccess: close });
-    else create.mutate(data, { onSuccess: close });
+    const data = {
+      name: trimmed, description: description.trim() || null, start_date: starts, end_date: ends,
+      ...(picksOwner ? { owner_id: ownerId } : {}),
+    };
+    const done = () => { close(); onSaved?.(); };
+    if (copyOf) copy.mutate({ id: copyOf.id, data }, { onSuccess: done });
+    else if (klass) update.mutate({ id: klass.id, data }, { onSuccess: close });
+    else create.mutate(data, { onSuccess: done });
   };
 
   const field = (key: keyof typeof errors, id: string) => ({
@@ -90,9 +111,11 @@ function ClassFormBody({ klass, close }: { klass: AdminClass | null; close: () =
   return (
     <form onSubmit={submit} className="flex flex-col gap-3" noValidate>
       <DialogHeader>
-        <DialogTitle>{klass ? "Edit class" : "New class"}</DialogTitle>
+        <DialogTitle>{copyOf ? "Copy class" : klass ? "Edit class" : "New class"}</DialogTitle>
         <DialogDescription>
-          {klass ? `Class ID ${klass.code}.` : "You can add tasks and materials and enroll students after the class is created."}
+          {copyOf
+            ? `Copying ${copyOf.name} by ${copyOf.owner.full_name}. The teacher you choose owns the new class.`
+            : klass ? `Class ID ${klass.code}.` : "You can add tasks and materials and enroll students after the class is created."}
         </DialogDescription>
       </DialogHeader>
       <div className="space-y-1.5">
@@ -105,7 +128,7 @@ function ClassFormBody({ klass, close }: { klass: AdminClass | null; close: () =
         <textarea {...field("desc", ids.desc)} rows={4} maxLength={300} placeholder="Grade, track or any note for teachers" className={TEXTAREA} value={description} onChange={(e) => setDescription(e.target.value)} />
         {error("desc", ids.desc)}
       </div>
-      <div className="space-y-1.5">
+      {picksOwner && <div className="space-y-1.5">
         <Label htmlFor={ids.owner}>Teacher</Label>
         <select {...field("owner", ids.owner)} className={SELECT} value={ownerId} onChange={(e) => setOwnerId(e.target.value)} disabled={teachers.isLoading}>
           <option value="">{teachers.isLoading ? "Loading teachers..." : "Choose a teacher"}</option>
@@ -114,7 +137,7 @@ function ClassFormBody({ klass, close }: { klass: AdminClass | null; close: () =
         </select>
         {error("owner", ids.owner)}
         {teachers.isError && <Alert variant="error">Teachers could not be loaded.</Alert>}
-      </div>
+      </div>}
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="space-y-1.5">
           <Label htmlFor={ids.starts}>Start date</Label>
@@ -127,11 +150,12 @@ function ClassFormBody({ klass, close }: { klass: AdminClass | null; close: () =
           {error("ends", ids.ends)}
         </div>
       </div>
-      {mutation.error && <Alert variant="error">{getErrorMessage(mutation.error, "The class could not be saved.")}</Alert>}
+      {copyOf && <p className="text-xs leading-normal text-ink-subtle">{copyNote(copyOf)}</p>}
+      {mutation.error && <Alert variant="error">{getErrorMessage(mutation.error, copyOf ? "The class could not be copied." : "The class could not be saved.")}</Alert>}
       <div className="flex justify-end gap-2">
         <Button type="button" variant="secondary" onClick={close}>Cancel</Button>
         <Button type="submit" disabled={mutation.isPending}>
-          {mutation.isPending ? "Saving..." : klass ? "Save changes" : "Create class"}
+          {mutation.isPending ? (copyOf ? "Copying..." : "Saving...") : copyOf ? "Copy class" : klass ? "Save changes" : "Create class"}
         </Button>
       </div>
     </form>

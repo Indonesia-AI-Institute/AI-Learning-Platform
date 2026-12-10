@@ -28,6 +28,11 @@ type Store interface {
 	Put(ctx context.Context, key string, r io.Reader, size int64, contentType string) error
 	// Get opens the object, or returns ErrNotFound.
 	Get(ctx context.Context, key string) (*Object, error)
+	// Copy makes a new object at dst with src's bytes and content type,
+	// inside the bucket (nothing passes through the API). ErrNotFound when
+	// src is missing. A copied class gets its own objects this way (PRD
+	// p.36: it keeps its files when the source's are deleted).
+	Copy(ctx context.Context, src, dst string) error
 	// Delete removes the object; a missing one is not an error.
 	Delete(ctx context.Context, key string) error
 	// Ready reports whether the bucket can be reached.

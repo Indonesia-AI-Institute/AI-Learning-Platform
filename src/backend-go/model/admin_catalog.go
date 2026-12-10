@@ -27,6 +27,14 @@ type AdminClassResponse struct {
 	CreatedAt     *utils.PyTime `json:"created_at"`
 }
 
+// SchoolClassResponse is a card on a teacher's Classes page (PRD T-1):
+// every school class; Mine says whether the viewer manages it, which
+// decides the Edit, Delete, Manage and Invitation actions (T-2).
+type SchoolClassResponse struct {
+	AdminClassResponse
+	Mine bool `json:"mine"`
+}
+
 // AdminTaskResponse is a row of a class's Tasks tab (PRD T-7), newest first.
 type AdminTaskResponse struct {
 	ID          uuid.UUID     `json:"id"`

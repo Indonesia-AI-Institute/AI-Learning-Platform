@@ -49,6 +49,16 @@ func (s *AdminCatalogService) Classes(ctx context.Context, state, query string) 
 		Today: model.SchoolDay(s.now())})
 }
 
+// SchoolClasses is every class in the school for a teacher's Classes page
+// (PRD T-1): cards with owner, dates and counts, never students, chats or
+// codes. A teacher may copy any of them but manage only their own (T-2).
+func (s *AdminCatalogService) SchoolClasses(ctx context.Context, user *model.User, state, query string) ([]repository.ClassRow, error) {
+	if !user.ManagesClasses() {
+		return nil, permissionErr("Only teachers can access this.")
+	}
+	return s.Classes(ctx, state, query)
+}
+
 func (s *AdminCatalogService) Class(ctx context.Context, id uuid.UUID) (*repository.ClassRow, error) {
 	row, err := s.catalog.Class(ctx, id)
 	if err != nil {
@@ -193,6 +203,15 @@ func (s *AdminCatalogService) InviteCode(ctx context.Context, classID uuid.UUID,
 		}
 	}
 	return "", time.Time{}, errors.New("could not find a free invitation code")
+}
+
+// OwnInviteCode is InviteCode for a class the user manages: its owner
+// teacher, or an admin (PRD T-2, TS-3; D-018 Q-4).
+func (s *AdminCatalogService) OwnInviteCode(ctx context.Context, user *model.User, classID uuid.UUID, renew bool) (string, time.Time, error) {
+	if _, err := s.classes.Get(ctx, user, classID); err != nil {
+		return "", time.Time{}, err
+	}
+	return s.InviteCode(ctx, classID, renew)
 }
 
 // ClassForInviteCode is the class a valid, unexpired code opens (PRD C-4):

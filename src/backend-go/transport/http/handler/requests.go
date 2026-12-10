@@ -263,6 +263,18 @@ func parseClass(errs *utils.Errors, raw any, ownerRequired bool) service.ClassIn
 	return service.ClassInput{Name: *name, Description: strippedOrNil(desc), StartDate: *start, EndDate: *end, OwnerID: owner}
 }
 
+// parseClassCopy is a class copy (PRD p.6, TS-2, AS-5): the class fields
+// with parseClass's rules. A body without "description" keeps the
+// source's (the teacher's Copy modal has no description field); with it,
+// even null or blank, the body's value is used (the admin's prefilled
+// form).
+func parseClassCopy(errs *utils.Errors, raw any, ownerRequired bool) service.CopyInput {
+	in := parseClass(errs, raw, ownerRequired)
+	obj, _ := raw.(map[string]any)
+	_, has := obj["description"]
+	return service.CopyInput{ClassInput: in, KeepDescription: !has}
+}
+
 // parseTaskCreate is a new task (PRD p.6–7): title 3–120, instructions
 // (rich-text HTML, required: the service cleans it and refuses it empty),
 // optional due date, and a tutor agent, which is required.

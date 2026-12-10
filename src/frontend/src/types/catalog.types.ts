@@ -22,12 +22,32 @@ export interface AdminClass {
   created_at: string | null;
 }
 
+/** A card on the teacher's Classes page (PRD T-1): every school class;
+ *  `mine` is whether the viewer manages it (T-2). */
+export interface SchoolClass extends AdminClass {
+  mine: boolean;
+}
+
+/** A class copy (PRD p.6, D-018). Without `description` the copy keeps
+ *  the source's; an admin names the teacher who owns it. */
+export interface ClassCopyInput {
+  name: string;
+  description?: string | null;
+  start_date: string;
+  end_date: string;
+  owner_id?: string;
+}
+
+/** Which routes a class screen uses: the admin's or the teacher's own. */
+export type ClassScope = "admin" | "teacher";
+
 export interface AdminClassInput {
   name: string;
   description: string | null;
   start_date: string;
   end_date: string;
-  owner_id: string;
+  /** Required for an admin; a teacher's own classes are theirs. */
+  owner_id?: string;
 }
 
 /** A row of a class's Tasks tab, newest first. */

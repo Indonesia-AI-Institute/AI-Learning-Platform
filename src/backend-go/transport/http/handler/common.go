@@ -60,6 +60,9 @@ func serviceError(err error, valueStatus int) error {
 	if e, ok := err.(*service.ConflictError); ok {
 		return utils.NewHTTPError(http.StatusConflict, e.Msg)
 	}
+	if e, ok := err.(*service.UnavailableError); ok {
+		return utils.NewHTTPError(http.StatusServiceUnavailable, e.Msg)
+	}
 	if e, ok := service.IsAccountStatusError(err); ok {
 		return utils.NewHTTPError(http.StatusForbidden, model.AccountDetail{Code: e.Code(), Message: e.Message()})
 	}

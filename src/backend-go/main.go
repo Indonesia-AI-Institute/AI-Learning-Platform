@@ -258,6 +258,7 @@ func newServer(bg context.Context, cfg *utils.Config, db *gorm.DB, rdb redis.Uni
 	classService.AddFiles(materialService)
 	taskImageService := service.NewTaskImageService(taskImageRepo, classRepo, enrollmentRepo, store)
 	classService.AddFiles(taskImageService)
+	classCopyService := service.NewClassCopyService(classService, repository.NewClassCopyRepository(db), store)
 	taskService.SetInstructions(taskImageService)
 	conversationService.SetTaskImages(taskImageService, cfg.LLMMultimodal)
 	literacyService := service.NewLiteracyService(literacyRepo)
@@ -277,7 +278,7 @@ func newServer(bg context.Context, cfg *utils.Config, db *gorm.DB, rdb redis.Uni
 	setupHandler := handler.NewSetupHandler(setupService)
 	adminHandler := handler.NewAdminHandler(userAdminService)
 	agentHandler := handler.NewAgentHandler(tutorAgentService)
-	catalogHandler := handler.NewCatalogHandler(catalogService, materialService)
+	catalogHandler := handler.NewCatalogHandler(catalogService, materialService, classCopyService)
 	taskImageHandler := handler.NewTaskImageHandler(taskImageService)
 	literacyHandler := handler.NewLiteracyHandler(literacyService, teacherDashboardService)
 	// [HANDLERS-INIT]

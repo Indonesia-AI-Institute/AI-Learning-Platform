@@ -60,14 +60,51 @@ describe("AdminClassesScreen", () => {
     expect(within(card).getByText("Active")).toBeInTheDocument();
     expect(within(card).getByText("ID CLS-0001")).toBeInTheDocument();
     expect(screen.queryByText("Course")).toBeNull();
-    // D-008: copying waits for WP-2.
-    expect(within(card).queryByRole("button", { name: /copy/i })).toBeNull();
+    // PRD A-12: a copy icon on every card (WP-2, D-018).
+    expect(within(card).getByRole("button", { name: "Copy Physics 7A" })).toBeInTheDocument();
     expect(screen.getByText("Showing 1–3 of 3 classes")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: /Upcoming/ }));
     expect(screen.getAllByRole("article").map((a) => a.getAttribute("aria-label"))).toEqual(["Physics 7B"]);
     await user.click(screen.getByRole("button", { name: /Ended/ }));
     expect(screen.getAllByRole("article").map((a) => a.getAttribute("aria-label"))).toEqual(["Physics 6A"]);
+  });
+
+  // PRD A-12, AS-5: the copy icon opens the class form prefilled with
+  // "Copy of <name>" and the source's description, with a teacher picker,
+  // and saves through the copy route.
+  it("copies a class for a chosen teacher from the prefilled form", async () => {
+    const user = userEvent.setup();
+    let sent: unknown = null;
+    asAdmin(
+      http.get(`${API}/admin/classes`, () => HttpResponse.json([klass({ description: "Mechanics", material_count: 2 })])),
+      http.get(`${API}/admin/users`, () => HttpResponse.json([TEACHER])),
+      http.post(`${API}/classes/k-1/copy`, async ({ request }) => {
+        sent = await request.json();
+        return HttpResponse.json(klass({ id: "k-9", name: "Copy of Physics 7A" }), { status: 201 });
+      }),
+    );
+    renderWith(<AdminClassesScreen />);
+    await user.click(await screen.findByRole("button", { name: "Copy Physics 7A" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByRole("heading", { name: "Copy class" })).toBeInTheDocument();
+    expect(within(dialog).getByText(/Copying Physics 7A by Ratna Dewi/)).toBeInTheDocument();
+    expect(within(dialog).getByLabelText("Class name")).toHaveValue("Copy of Physics 7A");
+    expect(within(dialog).getByLabelText("Description")).toHaveValue("Mechanics");
+    expect(within(dialog).getByText(/3 tasks with their tutor agents and 2 files.*ICAP results are not copied/)).toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole("button", { name: "Copy class" }));
+    expect(within(dialog).getByText("Choose an active teacher.")).toBeInTheDocument();
+    expect(sent).toBeNull();
+
+    await user.selectOptions(within(dialog).getByLabelText("Teacher"), "t-1");
+    await user.type(within(dialog).getByLabelText("Start date"), "2027-01-11");
+    await user.type(within(dialog).getByLabelText("End date"), "2027-06-25");
+    await user.click(within(dialog).getByRole("button", { name: "Copy class" }));
+    await waitFor(() => expect(sent).toEqual({
+      name: "Copy of Physics 7A", description: "Mechanics", start_date: "2027-01-11", end_date: "2027-06-25", owner_id: "t-1",
+    }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
   it("shows the 8-character invitation code and makes a new one on request", async () => {

@@ -1,0 +1,111 @@
+import type { ClassState } from "@/types/catalog.types";
+
+/** An attempt's review status, from its essays' PRD statuses (D-013). */
+export type ReviewStatus = "needs_manual_grading" | "grading" | "ai_graded" | "revised";
+
+/** An essay's grading status (PRD p.17). */
+export type GradingStatus = "PENDING" | "AI_GRADED" | "REVISED" | "FAILED";
+
+export interface LiteracyResult {
+  attempt_id: string;
+  student_id: string;
+  full_name: string;
+  id_number: string | null;
+  mc_score: number;
+  mc_max: number;
+  essay_score: number;
+  essay_max: number;
+  is_final: boolean;
+  /** Whole percentage; null until the score is final. */
+  total: number | null;
+  review_status: ReviewStatus;
+  submitted_at: string;
+}
+
+export interface LiteracyClassOption {
+  id: string;
+  name: string;
+  students: number;
+}
+
+export interface LiteracyResults {
+  can_grade: boolean;
+  /** The class filter applied: "mine", "all" or a class ID. */
+  class: string;
+  tiles: { submitted: number; needs_grading: number; students: number };
+  classes: LiteracyClassOption[];
+  items: LiteracyResult[];
+  total: number;
+  skip: number;
+  limit: number;
+}
+
+export interface LiteracyResultsFilter {
+  class?: string;
+  q?: string;
+  status?: ReviewStatus;
+  skip: number;
+  limit: number;
+}
+
+export interface LiteracyAnswer {
+  id: string;
+  position: number;
+  type: "MCQ" | "ESSAY";
+  /** Sanitised HTML. */
+  prompt: string;
+  options: string[];
+  correct_index: number | null;
+  chosen_index: number | null;
+  max_score: number;
+  auto_score: number | null;
+  /** What the answer counts now; null while an essay has no grade. */
+  score: number | null;
+  essay_text: string | null;
+  grading_status: GradingStatus | null;
+  ai_score: number | null;
+  ai_feedback: string | null;
+  revised_score: number | null;
+  revision_reason: string | null;
+  revised_by_name: string | null;
+  revised_at: string | null;
+}
+
+export interface LiteracyAttempt {
+  id: string;
+  student: { id: string; full_name: string; id_number: string | null };
+  class_names: string[];
+  submitted_at: string | null;
+  mc_score: number;
+  mc_max: number;
+  essay_score: number;
+  essay_max: number;
+  is_final: boolean;
+  total: number | null;
+  review_status: ReviewStatus;
+  answers: LiteracyAnswer[];
+}
+
+export interface TeacherDashboardData {
+  classes: number;
+  classes_by_state: Partial<Record<ClassState, number>>;
+  students: number;
+  chats_today: number;
+  literacy_average: number | null;
+  literacy_count: number;
+  my_classes: {
+    id: string;
+    name: string;
+    description: string | null;
+    state: ClassState;
+    tasks: number;
+    students: number;
+  }[];
+  recent_chats: {
+    session_id: string;
+    student_name: string;
+    task_title: string;
+    class_name: string;
+    at: string;
+  }[];
+}

@@ -196,25 +196,6 @@ func (s *TaskImageService) Sweep(ctx context.Context) (int, error) {
 	return len(keys), nil
 }
 
-// RunSweep sweeps every interval until ctx ends. Until the WP-4
-// scheduler exists, the API runs it itself.
-func (s *TaskImageService) RunSweep(ctx context.Context, every time.Duration) {
-	t := time.NewTicker(every)
-	defer t.Stop()
-	for {
-		if n, err := s.Sweep(ctx); err != nil {
-			log.Error().Err(err).Msg("task_image.sweep_failed")
-		} else if n > 0 {
-			log.Info().Int("deleted", n).Msg("task_image.swept")
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
-		}
-	}
-}
-
 // TutorImage is an image sent to a multimodal model.
 type TutorImage struct {
 	ContentType string

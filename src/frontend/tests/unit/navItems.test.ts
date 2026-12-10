@@ -17,6 +17,19 @@ describe("navItemsFor", () => {
     expect(navItemsFor("student").find((i) => i.label === "My Classes")?.href).toBe("/classes");
   });
 
+  // D-014 Q-1: the design's order, with Tasks and Analytics kept until WP-8.
+  it("gives teachers Dashboard, Literacy test and Classes first", () => {
+    expect(navItemsFor("teacher").map((i) => i.label)).toEqual(["Dashboard", "Literacy test", "Classes", "Tasks", "Analytics"]);
+  });
+
+  it.each([
+    ["teacher", "/literacy/results"],
+    ["student", undefined],
+    [undefined, undefined],
+  ])("Literacy test for %s: %s", (role, href) => {
+    expect(navItemsFor(role).find((i) => i.label === "Literacy test")?.href).toBe(href);
+  });
+
   it("shows the student menu until the user is known", () => {
     expect(navItemsFor(undefined)).toEqual(navItemsFor("student"));
   });

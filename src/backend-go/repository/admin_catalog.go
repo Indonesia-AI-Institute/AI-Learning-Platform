@@ -60,6 +60,11 @@ type ClassStudentRow struct {
 	Status     model.UserStatus
 	EnrolledAt *time.Time
 	ChatsCount int64
+	// LiteracyScore is the final literacy percentage (PRD T-5), nil when
+	// the student has not submitted or grading is not finished
+	// (LiteracyGrading).
+	LiteracyScore   *int
+	LiteracyGrading bool
 }
 
 // ClassChatRow is one (student, task) pair with every session the student
@@ -179,8 +184,12 @@ func (r *adminCatalogRepository) Students(ctx context.Context, classID uuid.UUID
 	err := r.db.WithContext(ctx).Table("enrollments AS e").
 		Select(`u.id AS student_id, u.full_name, u.email, u.id_number, u.status, e.enrolled_at,
 			(SELECT count(DISTINCT s.task_id) FROM chat_sessions s JOIN tasks t ON t.id = s.task_id
-				WHERE s.student_id = u.id AND t.class_id = e.class_id) AS chats_count`).
+				WHERE s.student_id = u.id AND t.class_id = e.class_id) AS chats_count,
+			CASE WHEN la.is_final AND la.mc_max + la.essay_max > 0
+				THEN round((la.mc_score + la.essay_score) * 100.0 / (la.mc_max + la.essay_max))::int END AS literacy_score,
+			COALESCE(NOT la.is_final, false) AS literacy_grading`).
 		Joins("JOIN users u ON u.id = e.student_id").
+		Joins("LEFT JOIN literacy_attempts la ON la.student_id = u.id AND la.status = 'SUBMITTED'").
 		Where("e.class_id = ?", classID).
 		Order("u.full_name ASC, u.id ASC").Scan(&out).Error
 	return out, err

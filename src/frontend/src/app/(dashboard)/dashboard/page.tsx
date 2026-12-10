@@ -24,7 +24,7 @@ export default function DashboardPage() {
       {user.role === "admin" ? (
         <AdminDashboard fullName={user.full_name} userId={user.id} />
       ) : user.role === "teacher" ? (
-        <TeacherDashboard fullName={user.full_name} />
+        <TeacherDashboard />
       ) : (
         <StudentDashboard fullName={user.full_name} />
       )}

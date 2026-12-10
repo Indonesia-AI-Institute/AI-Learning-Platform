@@ -81,6 +81,41 @@ jobs:
           S3_TEST_SECRET_KEY: testtest
         run: go test ./repository/storage/ -count=1 -run TestMinIO -v
 
+  test-queue-integration:
+    name: Backend Go Tests (job queue, real Redis)
+    runs-on: ubuntu-latest
+
+    # Same image and digest as docker-compose*.yml; no password here, the
+    # tests only need a throwaway Redis.
+    services:
+      redis:
+        image: redis:8-alpine@sha256:2bde1a2433be5f310d1be735ac9024348caee9e03de84e20f17bc324d8c04177
+        ports:
+          - 6390:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 2s
+          --health-timeout 2s
+          --health-retries 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: src/backend-go/go.mod # pinned, matches src/backend-go/Dockerfile
+
+      # A job enqueued, run by a worker and its result read back; the same
+      # task ID twice runs once; two schedulers, the leader stops, the
+      # other takes over. Each package uses its own Redis database.
+      - name: Run queue tests
+        working-directory: src/backend-go
+        env:
+          REDIS_TEST_URL: redis://localhost:6390/0
+        run: go test -race ./queue/ ./worker/ ./scheduler/ -count=1 -run Redis -v
+
   test-frontend-integration:
     name: Frontend Tests (bun test, integration)
     runs-on: ubuntu-latest

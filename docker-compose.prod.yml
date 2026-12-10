@@ -25,6 +25,37 @@ services:
       retries: 5
       start_period: 10s
 
+  # JOB QUEUE
+  # Redis (PRD p.9, D-016): the Asynq queues and the scheduler's leader
+  # lease. Official image, 8.12.2, pinned by digest. The password comes
+  # from REDIS_PASSWORD in .env.be and is fed to redis-server on stdin, so
+  # it is not in the process list or `docker inspect`; the Go processes
+  # use REDIS_URL with the same password. Append-only file on a volume. No host port.
+  redis:
+    image: redis:8-alpine@sha256:2bde1a2433be5f310d1be735ac9024348caee9e03de84e20f17bc324d8c04177
+    container_name: ailearning-redis
+    restart: unless-stopped
+    command:
+      - sh
+      - -c
+      - |
+        exec redis-server - <<EOF
+        requirepass $$REDIS_PASSWORD
+        appendonly yes
+        EOF
+    env_file:
+      - .env.be
+    volumes:
+      - redisdata:/data
+    networks:
+      - ai-learning-net
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+
   # MIGRATIONS
   # One-shot: applies the Alembic migrations to the external Postgres in
   # .env.be and exits. api-go waits for it, so `up -d` migrates first.
@@ -50,6 +81,43 @@ services:
         condition: service_completed_successfully
       minio:
         condition: service_healthy
+      # Started, not healthy: the API serves without Redis (D-016 Q-5).
+      redis:
+        condition: service_started
+    networks:
+      - ai-learning-net
+
+  # WORKER and SCHEDULER (D-016 Q-1): the api-go image with another
+  # command. No host ports.
+  worker:
+    image: ghcr.io/indonesia-ai-institute/ai-learning-platform-api-go:${IMAGE_TAG:-latest}
+    container_name: ailearning-worker
+    command: ["worker"]
+    restart: unless-stopped
+    env_file:
+      - .env.be
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      minio:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - ai-learning-net
+
+  scheduler:
+    image: ghcr.io/indonesia-ai-institute/ai-learning-platform-api-go:${IMAGE_TAG:-latest}
+    container_name: ailearning-scheduler
+    command: ["scheduler"]
+    restart: unless-stopped
+    env_file:
+      - .env.be
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
     networks:
       - ai-learning-net
 
@@ -70,4 +138,6 @@ networks:
 
 volumes:
   miniodata:
+    driver: local
+  redisdata:
     driver: local

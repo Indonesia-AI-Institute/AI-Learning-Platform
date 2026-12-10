@@ -175,9 +175,11 @@ is never on the critical path — a slow classification, or even a failed
 one, has zero effect on how fast the student sees their reply.
 
 **Stack:** a Go API (Echo + GORM) on PostgreSQL, with the schema kept in
-Alembic, class files in MinIO (S3), and Next.js 16 + React 19 on the
-frontend, shipped as three Docker images (`-migrate`, `-api-go`,
-`-frontend`); the compose files add Postgres (dev only) and MinIO. See
+Alembic, class files in MinIO (S3), a job queue and scheduler on Redis
+(Asynq), and Next.js 16 + React 19 on the frontend, shipped as three
+Docker images (`-migrate`, `-api-go`, `-frontend`; the `-api-go` image
+also runs the `worker` and the `scheduler`); the compose files add
+Postgres (dev only), MinIO and Redis. See
 [Documentation](#-documentation) below for the full technical breakdown.
 
 ## 🚀 Quick Start
@@ -197,7 +199,8 @@ curl -o .env.fe https://raw.githubusercontent.com/Indonesia-AI-Institute/AI-Lear
 ```
 
 Fill in `.env.be` (Postgres credentials, `SECRET_KEY`, `MINIO_ROOT_PASSWORD`
-for the bundled file storage, an LLM provider key) and `.env.fe` (the API
+for the bundled file storage, `REDIS_PASSWORD` for the bundled Redis, an
+LLM provider key) and `.env.fe` (the API
 URL), then:
 
 ```bash
@@ -226,7 +229,8 @@ Either way, once it's up:
 - API → `http://localhost:8000/api/v1/health/ready`
 
 ```bash
-docker compose ps -a                  # migrate exited 0, minio, api and frontend healthy
+docker compose ps -a                  # migrate exited 0; minio, redis, api, worker, scheduler, frontend healthy
+docker exec ailearning-worker ./backend-go ping   # a test job through the queue and a worker
 docker compose logs migrate           # the schema upgrade, if the api did not start
 docker compose logs api --tail=30     # tail the API if something looks off
 ```

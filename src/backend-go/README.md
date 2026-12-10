@@ -16,7 +16,10 @@ courses.
 ## Layout
 
 ```
-main.go                      wiring: config -> DB -> repos -> services -> handlers -> router
+main.go                      the commands (api, worker, scheduler, ping) and their wiring
+queue/                       the job queue: Asynq over Redis, queues, task IDs, retries
+worker/                      the worker command: one handler per task type
+scheduler/                   the scheduler command: leader lease, job registry, run log
 transport/http/routes/       routes.json (route table) + routes.go (access rules)
 transport/http/handler/      one file per resource; request parsing in requests.go
 transport/http/middleware/   auth, body decoding, CORS, trailing-slash redirects
@@ -48,22 +51,69 @@ the file.
 # published by default: add "127.0.0.1:9000:9000" to the minio service's
 # ports in your local docker-compose.yml first.
 DATABASE_URL=postgresql+asyncpg://USER:PASSWORD@localhost:5432/ai_learning \
-  S3_ENDPOINT=localhost:9000 PORT=8001 go run .
+  S3_ENDPOINT=localhost:9000 REDIS_URL=redis://localhost:6390/0 PORT=8001 go run .
 ```
 
-`DATABASE_URL` and `S3_ENDPOINT` are overridden here only because
+`DATABASE_URL`, `S3_ENDPOINT` and `REDIS_URL` (any local Redis, e.g. the
+test one below) are overridden here only because
 `.env.be` points at the `db` and `minio` hosts, which resolve inside
 Docker Compose only. The API refuses to start without storage
 (`S3_ENDPOINT`, `MINIO_ROOT_USER`, `MINIO_ROOT_PASSWORD`; decision D-011:
 it uses MinIO's root user from the same `.env.be` the `minio` container
 reads), creates the bucket (`S3_BUCKET`, default `ailearning`) if it is
 missing, and `GET /api/v1/health/ready` answers 503 while the bucket
-cannot be reached.
+cannot be reached, or Redis (`checks.redis`, D-016 Q-5: the API still
+serves).
 
 ### With the dev stack and the frontend
 
 `docker compose up -d --build` from the repo root runs `migrate` (Alembic),
-then this API as the `api` service on port 8000, then the frontend.
+then this API as the `api` service on port 8000, the `worker` and the
+`scheduler` (the same image, see below), then the frontend.
+
+### Commands: api, worker, scheduler (D-016)
+
+One binary and one image, three long-running commands (the image's
+`ENTRYPOINT` is the binary, Compose passes the command):
+
+| Command | Does | Needs |
+|---|---|---|
+| `api` (default) | the HTTP API | Postgres, MinIO; Redis only for `/health/ready` (it serves without it) |
+| `worker` | runs queued jobs: queues `critical` (6), `default` (3), `low` (1); `WORKER_CONCURRENCY` (default 10); on SIGTERM running jobs get 30 s | Postgres, MinIO, Redis |
+| `scheduler` | one leader at a time runs the Asynq Scheduler; each tick enqueues a `scheduler:run` trigger that a scheduler process handles: it records a `scheduler_runs` row, calls the job's `Find`, which only enqueues work | Postgres, Redis |
+| `ping` | enqueues `system:ping` and waits up to 30 s for a worker to run it: a check that the queue works (`docker exec ailearning-worker ./backend-go ping`) | Redis |
+
+The worker and the scheduler answer `/api/v1/health/live` and `/ready`
+(Redis, database, and storage for the worker) on `PORT` inside their
+container, so the image's `HEALTHCHECK` works for all three.
+
+**Rules** (PRD p.9, p.27–28):
+- Every task has an ID (`queue.Task.ID`, SC-6, E-6). An ID that is still
+  queued, running or retained is `queue.ErrAlreadyQueued`: treat it as
+  success, so a job enqueued twice runs once. Retries use Asynq's
+  exponential backoff (3 by default; per type in `queue.typeLimits`).
+- **Leader lease** (SC-2): key `scheduler:leader`, 60 s, extended every
+  30 s; followers try every 15 s. A stopped leader releases it (handover
+  in seconds); a dead one is replaced within about 75 s. A leader that
+  fails to extend stops scheduling at once.
+- **A tick runs once** (SC-6): the Asynq Scheduler sends the same trigger
+  every tick, so the run claims `scheduler:tick:<job>:<minute>` with
+  `SET NX` before it starts. A failed run is not retried; the next tick
+  is the retry (SC-5). Three failures in a row log `scheduler.alert`
+  (the Admin dashboard card is WP-10).
+- Times are in `SCHOOL_TIMEZONE` (default `Asia/Jakarta`, SC-3).
+- **Pause** a job with `SCHEDULER_PAUSED_JOBS=name,name` and a restart of
+  the scheduler container (SC-7): its ticks are recorded as `paused`.
+  `SCHEDULER_CRON_OVERRIDES=name=spec;name=spec` changes a spec (for
+  testing). An unknown name in either stops the scheduler at start.
+
+| Job | Cron | Does |
+|---|---|---|
+| `ended_task_check` | `*/15 * * * *` | E-1..E-6. A stub that finds nothing until tasks can end (WP-3) and chats are classified on the queue (WP-6); its runs are recorded |
+| `task_image_sweep` | `0 * * * *` | enqueues `task_images:sweep` (ID per tick); the worker deletes task images no save used within 24 h (D-012 E-4) |
+
+Adding a job: add it to `scheduler.Jobs`; adding a task type: a constant
+in `queue`, its limits in `queue.typeLimits`, its handler in `worker.NewMux`.
 
 ### Docker
 
@@ -102,6 +152,19 @@ docker run -d --name minio-test -p 9100:9000 -e MINIO_ROOT_USER=test -e MINIO_RO
 S3_TEST_ENDPOINT=localhost:9100 S3_TEST_ACCESS_KEY=test S3_TEST_SECRET_KEY=testtest \
   go test ./repository/storage/ -run TestMinIO -v
 docker rm -f minio-test
+```
+
+The queue, worker and scheduler are unit-tested against an in-memory
+Redis (`miniredis`). Three tests need a real Redis and are skipped unless
+`REDIS_TEST_URL` is set (CI's `test-queue-integration` job runs them): a
+ping run end to end, the same ID twice runs once, and leader failover.
+Each package empties its own database (`queue.TestDB*`), so never point
+`REDIS_TEST_URL` at a Redis whose data matters:
+
+```bash
+docker run -d --name redis-test -p 6390:6379 redis:8-alpine
+REDIS_TEST_URL=redis://localhost:6390/0 go test -race ./queue/ ./worker/ ./scheduler/ -run Redis -v
+docker rm -f redis-test
 ```
 
 ### Behaviour worth knowing
@@ -159,7 +222,7 @@ Alembic revision `0b4656e6c1bd`, which backfilled every existing account as
 | `POST /auth/change-password` | signed in | `current_password`, `new_password`; clears `must_change_password` |
 | `GET /admin/users` | admin | filters `status`, `role`, `q` (name, email, ID), `skip`, `limit` |
 | `GET /admin/users/summary` | admin | counts by status, active counts by role, classes |
-| `GET /admin/users/{id}` | admin | one account with its classes, last status change (and who made it), session and prompt totals, and the (always null) literacy scores |
+| `GET /admin/users/{id}` | admin | one account with its classes, last status change (and who made it), session and prompt totals, and the literacy scores (still always null here) |
 | `POST /admin/users` | admin | creates an active account of any role; returns a one-time `temporary_password` |
 | `POST /admin/users/{id}/approve` | admin | pending or rejected → active |
 | `POST /admin/users/{id}/reject` | admin | pending → rejected |
@@ -288,8 +351,10 @@ the copy in the student's class.
   under `materials/<class_id>/<id>` (D-010), streamed through the API on
   download; deleting a file or its class removes the objects.
   Download only: nothing indexes them and the tutor does not read them.
-- **ICAP and literacy** fields are always `null` until those features
-  exist; the screens show placeholders.
+- **ICAP** fields are always `null` until that feature exists. A
+  student's **Literacy Score** (Students tab, T-5) is their final
+  literacy percentage, `literacy_grading: true` while an essay still
+  waits for a grade, and `null` if they have not taken the test.
 
 | Route | Access | Does |
 |---|---|---|
@@ -319,3 +384,22 @@ the copy in the student's class.
 `hexa-go add ...` can scaffold a model/service/handler, but its output uses
 hexa-go's own response envelope and validator, so adapt it to the patterns
 here.
+
+## Literacy test and teacher dashboard (D-013, D-014)
+
+Nobody takes the test through the app yet (the student test, question
+authoring and AI grading come in WP-7); these routes read and grade
+attempts that exist.
+
+| Route | Access | Does |
+|---|---|---|
+| `GET /teacher/dashboard` | teacher, admin | the caller's classes by state (top 5 listed), students, chats since 00:00 WIB, recent chats, literacy average of final attempts |
+| `GET /literacy/results?class=&status=&q=&skip=&limit=` | teacher, admin | `can_grade`, tiles, class options and one row per submitted attempt. `class` is `mine` (default), `all` (graders and admins only, else `403`) or a class id in scope; `status` is `needs_manual_grading`, `grading`, `ai_graded` or `revised` |
+| `GET /literacy/attempts/{id}` | grader, admin | every answer with the student's choice or essay, AI grade, feedback and revision |
+| `PUT /literacy/attempts/{id}/answers/{answer_id}/revision` | grader, admin | `score` (whole number, 0..max), `reason` (10–500 characters); essays only |
+| `DELETE /literacy/attempts/{id}/answers/{answer_id}/revision` | grader, admin | back to the AI grade (`409` if none, or not revised) |
+| `GET/PUT /admin/literacy/graders` | admin | the graders; body `user_ids`, active teachers only (`422`) |
+
+The total is `(mc + essay) / (mc_max + essay_max)` rounded to a whole
+percent, and only once no essay is Pending or Failed. A Failed essay is
+"Needs manual grading": a revision grades it by hand.

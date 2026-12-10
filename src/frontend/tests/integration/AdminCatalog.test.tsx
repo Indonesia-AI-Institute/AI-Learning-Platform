@@ -128,7 +128,7 @@ describe("AdminClassesScreen", () => {
 describe("AdminClassDetailScreen", () => {
   const student = {
     student_id: "s-1", full_name: "Budi Santoso", email: "budi@example.com", id_number: "2024-0042", status: "active",
-    enrolled_at: "2026-07-14T00:00:00Z", chats_count: 1, literacy_score: null, literacy_attempt: null, icap: null,
+    enrolled_at: "2026-07-14T00:00:00Z", chats_count: 1, literacy_score: null, literacy_grading: false, icap: null,
   };
   const task = {
     id: "t-1", class_id: "k-1", title: "Inclined planes", description: "<h2>Ramps</h2><p>Work through the <strong>ramp</strong> problems.</p>",

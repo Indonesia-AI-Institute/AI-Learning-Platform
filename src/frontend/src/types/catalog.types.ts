@@ -84,8 +84,10 @@ export interface ClassStudent {
   enrolled_at: string | null;
   /** Tasks of the class the student has chatted on. */
   chats_count: number;
+  /** Final literacy percentage (PRD T-5); null when not taken or still grading. */
   literacy_score: number | null;
-  literacy_attempt: number | null;
+  /** Submitted, but an essay is still Pending or Failed. */
+  literacy_grading: boolean;
   icap: IcapShares | null;
 }
 

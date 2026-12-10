@@ -31,11 +31,14 @@ src/backend/    the schema only: SQLAlchemy models + Alembic revisions,
                 `alembic upgrade head` (the FastAPI app was retired on
                 2026-12-08, decision D-002) — see its own CLAUDE.md
 src/frontend/   Next.js 16 + React 19 — see its own CLAUDE.md
-docker-compose.yml        dev: builds the images locally, bundles a local db
-                          and MinIO (class files, D-010); `migrate` runs
-                          first, then `api` (Go) and frontend
+docker-compose.yml        dev: builds the images locally, bundles a local db,
+                          MinIO (class files, D-010) and Redis (job queue,
+                          D-016); `migrate` runs first, then `api`,
+                          `worker` and `scheduler` (one Go image, three
+                          commands) and frontend
 docker-compose.prod.yml   prod: pulls prebuilt GHCR images (-migrate,
-                          -api-go, -frontend) and runs MinIO; no bundled db
+                          -api-go, -frontend) and runs MinIO and Redis; no
+                          bundled db
 .env.be.example            backend runtime config (copy to .env.be)
 .env.fe.example            frontend runtime config (copy to .env.fe)
 .github/workflows/
@@ -198,7 +201,7 @@ don't "fix" them without a product decision:
   whoever owns that call, not something to do unilaterally — once either
   happens, the required checks would be `pr-validate.yml`'s `test-unit`
   (a Go-backend and a frontend check) and `test-integration` (the
-  schema-migration, file-storage and frontend checks), plus `test-build-migrate`,
+  schema-migration, file-storage, job-queue and frontend checks), plus `test-build-migrate`,
   `test-build-api-go` and `test-build-frontend`.
 - **No automated deployment.** `.github/workflows/deploy.yml` (SSH to a
   production host, pull the latest images, restart via `deploy.sh`) was
@@ -211,8 +214,9 @@ don't "fix" them without a product decision:
   action are gone, not just disabled.
 - **Placeholders until their features exist.** Class files (materials)
   are download only: the tutor does not read them and nothing indexes
-  them (PRD T-11). The ICAP and literacy fields on the admin class
-  screens are always `null`. The admin class detail's Chats tab is built
+  them (PRD T-11). The ICAP fields on the admin class
+  screens are always `null`; literacy scores are real, but no student can
+  take the test until WP-7 (D-014). The admin class detail's Chats tab is built
   but hidden until WP-6. The tutor sees a task's images only when
   `DEFAULT_LLM_MULTIMODAL=true` (D-012; Admin Settings replaces the flag
   later); otherwise it gets their captions.

@@ -109,3 +109,70 @@ export interface TeacherDashboardData {
     at: string;
   }[];
 }
+
+// The student's literacy test (D-019, D-020). Questions never carry the
+// answer key or the rubric.
+
+export type LiteracyQuestionType = "MCQ" | "ESSAY";
+
+export interface LiteracyTestQuestion {
+  position: number;
+  type: LiteracyQuestionType;
+  /** The question's sanitised HTML, rendered through lib/richText. */
+  prompt: string;
+  options: string[];
+  max_score: number;
+  chosen_index: number | null;
+  essay_text: string | null;
+}
+
+/** After submitting: essay points and the total only once final (D-019). */
+export interface LiteracyTestResult {
+  mc_score: number;
+  mc_max: number;
+  essay_score: number | null;
+  essay_max: number;
+  blank: number;
+  final: boolean;
+  total: number | null;
+  submitted_at: string;
+}
+
+export type LiteracyTestState = "not_started" | "in_progress" | "submitted";
+
+export interface LiteracyTestView {
+  state: LiteracyTestState;
+  /** False while the bank has no question to take. */
+  ready: boolean;
+  questions: LiteracyTestQuestion[];
+  result: LiteracyTestResult | null;
+}
+
+/** One answer: a choice or essay text; null clears it. */
+export type LiteracyTestAnswer = { chosen_index: number | null } | { essay_text: string | null };
+
+export interface StudentDashboardTask {
+  id: string;
+  title: string;
+  class_id: string;
+  class_name: string;
+  due_date: string | null;
+}
+
+export interface StudentDashboardChat {
+  session_id: string;
+  task_id: string;
+  task_title: string;
+  class_id: string;
+  class_name: string;
+  messages: number;
+  at: string;
+}
+
+export interface StudentDashboardData {
+  active_classes: number;
+  ongoing_tasks: number;
+  literacy: LiteracyTestView;
+  upcoming_tasks: StudentDashboardTask[];
+  recent_chats: StudentDashboardChat[];
+}

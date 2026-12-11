@@ -215,8 +215,9 @@ don't "fix" them without a product decision:
 - **Placeholders until their features exist.** Class files (materials)
   are download only: the tutor does not read them and nothing indexes
   them (PRD T-11). The ICAP fields on the admin class
-  screens are always `null`; literacy scores are real, but no student can
-  take the test until WP-7 (D-014). The admin class detail's Chats tab is built
+  screens are always `null`; students take the literacy test (D-019), but
+  the bank is seeded until the question editor (A-7) and essays stay
+  Pending until AI grading (WP-7). The admin class detail's Chats tab is built
   but hidden until WP-6. The tutor sees a task's images only when
   `DEFAULT_LLM_MULTIMODAL=true` (D-012; Admin Settings replaces the flag
   later); otherwise it gets their captions.

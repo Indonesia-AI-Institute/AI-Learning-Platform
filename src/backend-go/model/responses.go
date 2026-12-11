@@ -44,6 +44,13 @@ func NewUserResponse(u *User) UserResponse {
 	}
 }
 
+// MeResponse is GET /auth/me: the user, and whether they are held at the
+// literacy test (G-2), so the web app shows only the test.
+type MeResponse struct {
+	UserResponse
+	LiteracyTestRequired bool `json:"literacy_test_required"`
+}
+
 func NewUserResponses(us []User) []UserResponse {
 	out := make([]UserResponse, len(us))
 	for i := range us {

@@ -226,6 +226,8 @@ func newServer(bg context.Context, cfg *utils.Config, db *gorm.DB, rdb redis.Uni
 	taskImageRepo := repository.NewTaskImageRepository(db)
 	literacyRepo := repository.NewLiteracyRepository(db)
 	teacherDashboardRepo := repository.NewTeacherDashboardRepository(db)
+	literacyTestRepo := repository.NewLiteracyTestRepository(db)
+	studentDashboardRepo := repository.NewStudentDashboardRepository(db)
 	// [REPOS-INIT]
 
 	store, err := openStorage(bg, cfg)
@@ -263,6 +265,8 @@ func newServer(bg context.Context, cfg *utils.Config, db *gorm.DB, rdb redis.Uni
 	conversationService.SetTaskImages(taskImageService, cfg.LLMMultimodal)
 	literacyService := service.NewLiteracyService(literacyRepo)
 	teacherDashboardService := service.NewTeacherDashboardService(teacherDashboardRepo)
+	literacyTestService := service.NewLiteracyTestService(literacyTestRepo)
+	studentDashboardService := service.NewStudentDashboardService(studentDashboardRepo, literacyTestService)
 	// [SERVICES-INIT]
 
 	healthHandler := handler.NewHealthHandler(
@@ -281,6 +285,7 @@ func newServer(bg context.Context, cfg *utils.Config, db *gorm.DB, rdb redis.Uni
 	catalogHandler := handler.NewCatalogHandler(catalogService, materialService, classCopyService)
 	taskImageHandler := handler.NewTaskImageHandler(taskImageService)
 	literacyHandler := handler.NewLiteracyHandler(literacyService, teacherDashboardService)
+	studentHandler := handler.NewStudentHandler(literacyTestService, studentDashboardService)
 	// [HANDLERS-INIT]
 
 	router := routes.Router{
@@ -297,6 +302,7 @@ func newServer(bg context.Context, cfg *utils.Config, db *gorm.DB, rdb redis.Uni
 		Catalog:    catalogHandler,
 		TaskImage:  taskImageHandler,
 		Literacy:   literacyHandler,
+		Student:    studentHandler,
 	}
 	// [ROUTER-HANDLERS-INIT]
 
@@ -305,7 +311,7 @@ func newServer(bg context.Context, cfg *utils.Config, db *gorm.DB, rdb redis.Uni
 	e.HTTPErrorHandler = utils.ErrorHandler
 	e.JSONSerializer = utils.JSONSerializer{}
 
-	matcher, err := routes.SetupRoutes(e, &router, mw.NewAuth(authService))
+	matcher, err := routes.SetupRoutes(e, &router, mw.NewAuth(authService).WithLiteracyGate(literacyTestService))
 	if err != nil {
 		return nil, err
 	}

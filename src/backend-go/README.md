@@ -405,9 +405,9 @@ here.
 
 ## Literacy test and teacher dashboard (D-013, D-014)
 
-Nobody takes the test through the app yet (the student test, question
-authoring and AI grading come in WP-7); these routes read and grade
-attempts that exist.
+Students take the test in the app (D-019 = A, D-020); question
+authoring and AI grading come later in WP-7, so the bank is seeded and
+essays stay Pending until a grader revises them.
 
 | Route | Access | Does |
 |---|---|---|
@@ -417,6 +417,17 @@ attempts that exist.
 | `PUT /literacy/attempts/{id}/answers/{answer_id}/revision` | grader, admin | `score` (whole number, 0..max), `reason` (10–500 characters); essays only |
 | `DELETE /literacy/attempts/{id}/answers/{answer_id}/revision` | grader, admin | back to the AI grade (`409` if none, or not revised) |
 | `GET/PUT /admin/literacy/graders` | admin | the graders; body `user_ids`, active teachers only (`422`) |
+| `GET /literacy/test` | student | `state` (`not_started`, `in_progress`, `submitted`), `ready` (the bank has a question), the questions with the saved answers while in progress, and after submit the result: the choice score, and the essay score and total only once final |
+| `POST /literacy/test/start` | student | starts the one attempt, or returns the one in progress; `409` if submitted or the bank is empty |
+| `PUT /literacy/test/answers/{position}` | student | exactly one of `chosen_index` (0..options−1) or `essay_text` (at most 5000 characters, `null` or blank clears); `422` for the wrong kind |
+| `POST /literacy/test/submit` | student | scores the choices, essays go Pending; `409` if not started or already submitted |
+| `GET /student/dashboard` | student | active classes, ongoing tasks, upcoming tasks (top 5 by due date), recent chats (5) and the literacy view |
+| `GET/PUT /admin/settings/literacy` | admin | `require_literacy_test` (body, boolean), `gate_active`, `reason` (`off`, `no_questions` or `null`) |
+
+A student who has not submitted is refused every other route with
+`403 {"detail": {"code": "literacy_test_required", ...}}`, and
+`GET /auth/me` carries `literacy_test_required`, while the setting is on
+and the bank has a question (PRD p.21–22, G-1..G-3).
 
 The total is `(mc + essay) / (mc_max + essay_max)` rounded to a whole
 percent, and only once no essay is Pending or Failed. A Failed essay is

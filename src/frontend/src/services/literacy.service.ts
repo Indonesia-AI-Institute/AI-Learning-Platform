@@ -3,6 +3,9 @@ import type {
   LiteracyAttempt,
   LiteracyResults,
   LiteracyResultsFilter,
+  LiteracyTestAnswer,
+  LiteracyTestView,
+  StudentDashboardData,
   TeacherDashboardData,
 } from "@/types/literacy.types";
 
@@ -23,4 +26,20 @@ export const literacyService = {
 
   restore: async (attemptId: string, answerId: string): Promise<LiteracyAttempt> =>
     (await api.delete<LiteracyAttempt>(`/literacy/attempts/${attemptId}/answers/${answerId}/revision`)).data,
+
+  // The student's own test (D-019, D-020) and Dashboard.
+  test: async (): Promise<LiteracyTestView> =>
+    (await api.get<LiteracyTestView>("/literacy/test")).data,
+
+  startTest: async (): Promise<LiteracyTestView> =>
+    (await api.post<LiteracyTestView>("/literacy/test/start")).data,
+
+  saveAnswer: async (position: number, answer: LiteracyTestAnswer): Promise<{ position: number; saved_at: string }> =>
+    (await api.put<{ position: number; saved_at: string }>(`/literacy/test/answers/${position}`, answer)).data,
+
+  submitTest: async (): Promise<LiteracyTestView> =>
+    (await api.post<LiteracyTestView>("/literacy/test/submit")).data,
+
+  studentDashboard: async (): Promise<StudentDashboardData> =>
+    (await api.get<StudentDashboardData>("/student/dashboard")).data,
 };

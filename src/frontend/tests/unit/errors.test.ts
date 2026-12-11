@@ -15,7 +15,7 @@ function axiosError(status: number, data: unknown) {
 // A coded 403 routes the user (rule 4); anything else is not a code.
 describe("getAccountCode", () => {
   const cases: { name: string; err: unknown; want: string | null }[] = [
-    ...["account_pending", "account_rejected", "account_suspended", "password_change_required"].map((code) => ({
+    ...["account_pending", "account_rejected", "account_suspended", "password_change_required", "literacy_test_required"].map((code) => ({
       name: `reads ${code} from a 403`,
       err: axiosError(403, { detail: { code, message: "m" } }) as unknown,
       want: code as string | null,
@@ -34,6 +34,7 @@ describe("getAccountCode", () => {
 describe("accountCodePath", () => {
   const cases: { code: Parameters<typeof accountCodePath>[0]; want: string }[] = [
     { code: "password_change_required", want: "/set-password" },
+    { code: "literacy_test_required", want: "/literacy-test" },
     { code: "account_pending", want: "/account-status?state=pending" },
     { code: "account_rejected", want: "/account-status?state=rejected" },
     { code: "account_suspended", want: "/account-status?state=suspended" },

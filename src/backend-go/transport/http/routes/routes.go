@@ -35,6 +35,7 @@ type Router struct {
 	Catalog    *handler.CatalogHandler
 	TaskImage  *handler.TaskImageHandler
 	Literacy   *handler.LiteracyHandler
+	Student    *handler.StudentHandler
 	// [HANDLER-FIELDS-EXPORTED]
 }
 
@@ -143,6 +144,16 @@ var access = map[string]mw.Access{
 	"DELETE /literacy/attempts/:attempt_id/answers/:answer_id/revision": mw.Teacher,
 	"GET /admin/literacy/graders":                                       mw.Admin,
 	"PUT /admin/literacy/graders":                                       mw.Admin,
+
+	// The student's literacy test and Dashboard (D-019, D-020), and the
+	// P-0 setting.
+	"GET /literacy/test":                   mw.Student,
+	"POST /literacy/test/start":            mw.Student,
+	"PUT /literacy/test/answers/:position": mw.Student,
+	"POST /literacy/test/submit":           mw.Student,
+	"GET /student/dashboard":               mw.Student,
+	"GET /admin/settings/literacy":         mw.Admin,
+	"PUT /admin/settings/literacy":         mw.Admin,
 }
 
 // passwordChange lists the routes a user who must change their password
@@ -151,6 +162,18 @@ var access = map[string]mw.Access{
 var passwordChange = map[string]bool{
 	"GET /auth/me":               true,
 	"POST /auth/change-password": true,
+}
+
+// literacyTest lists the routes a student held at the literacy test may
+// still use (PRD p.21–22, G-2): who they are, their password, and the test
+// itself. Logout is public, so it needs no entry.
+var literacyTest = map[string]bool{
+	"GET /auth/me":                         true,
+	"POST /auth/change-password":           true,
+	"GET /literacy/test":                   true,
+	"POST /literacy/test/start":            true,
+	"PUT /literacy/test/answers/:position": true,
+	"POST /literacy/test/submit":           true,
 }
 
 // withBody lists the routes that take a JSON body. Their body is decoded
@@ -185,6 +208,8 @@ var withBody = map[string]bool{
 	"POST /chat/sessions/:session_id/stream":                         true,
 	"PUT /literacy/attempts/:attempt_id/answers/:answer_id/revision": true,
 	"PUT /admin/literacy/graders":                                    true,
+	"PUT /literacy/test/answers/:position":                           true,
+	"PUT /admin/settings/literacy":                                   true,
 }
 
 // routeDef is one entry of routes.json. Handler is "Field.Method": a field of
@@ -236,7 +261,7 @@ func SetupRoutes(e *echo.Echo, r *Router, auth *mw.Auth) (*mw.PathMatcher, error
 		if withBody[key] {
 			chain = append(chain, mw.ParseBody)
 		}
-		chain = append(chain, auth.Require(access[key], passwordChange[key]))
+		chain = append(chain, auth.Require(access[key], passwordChange[key], literacyTest[key]))
 		full := rf.Prefix + def.Path
 		// No HEAD for GET routes: FastAPI's routes answer HEAD with 405.
 		e.Add(method, full, h, chain...)

@@ -52,6 +52,7 @@ func TestAccessTableNamesRealRoutes(t *testing.T) {
 		{"access rules", sortedKeys(access)},
 		{"body flags", sortedKeys(withBody)},
 		{"password-change routes", sortedKeys(passwordChange)},
+		{"literacy-test routes", sortedKeys(literacyTest)},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -165,6 +166,48 @@ func TestPasswordChangeRoutes(t *testing.T) {
 	})
 }
 
+// A student held at the literacy test can only see who they are, set their
+// password and take the test (PRD p.21–22, G-2): no classes, joining,
+// tasks, chats or Dashboard.
+func TestLiteracyTestRoutes(t *testing.T) {
+	cases := []struct {
+		route string
+		want  bool
+	}{
+		{"GET /auth/me", true},
+		{"POST /auth/change-password", true},
+		{"GET /literacy/test", true},
+		{"POST /literacy/test/start", true},
+		{"PUT /literacy/test/answers/:position", true},
+		{"POST /literacy/test/submit", true},
+		{"GET /student/dashboard", false},
+		{"GET /enrollments/me", false},
+		{"POST /enrollments/join", false},
+		{"GET /classes/:class_id", false},
+		{"POST /chat/sessions/task/:task_id", false},
+		{"GET /tasks/:task_id", false},
+	}
+	for _, c := range cases {
+		t.Run(c.route, func(t *testing.T) {
+			if literacyTest[c.route] != c.want {
+				t.Fatalf("allowed = %v, want %v", literacyTest[c.route], c.want)
+			}
+		})
+	}
+	t.Run("no other route", func(t *testing.T) {
+		if got := len(literacyTest); got != 6 {
+			t.Fatalf("literacy-test routes: %v", sortedKeys(literacyTest))
+		}
+	})
+	t.Run("the test routes are for students", func(t *testing.T) {
+		for k := range literacyTest {
+			if strings.HasPrefix(k[strings.Index(k, " ")+1:], "/literacy/test") && access[k] != mw.Student {
+				t.Errorf("%s is not student-only", k)
+			}
+		}
+	})
+}
+
 // testRouter is every handler routes.json names, with nil services: the
 // route table is registered and matched here, never served, so the
 // services are never touched.
@@ -183,6 +226,7 @@ func testRouter() *Router {
 		Catalog:    handler.NewCatalogHandler(nil, nil, nil),
 		TaskImage:  handler.NewTaskImageHandler(nil),
 		Literacy:   handler.NewLiteracyHandler(nil, nil),
+		Student:    handler.NewStudentHandler(nil, nil),
 	}
 }
 

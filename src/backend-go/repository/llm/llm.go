@@ -5,8 +5,6 @@ package llm
 
 import (
 	"context"
-	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
 
@@ -17,8 +15,8 @@ type Message struct {
 	Role    string `json:"role"`
 	Content string `json:"content"`
 	// Images go with the text to a multimodal model (task images, PRD
-	// p.26). Only user turns carry them; each provider writes them in its
-	// own format.
+	// p.26, D-012). Only user turns carry them; litellm writes them in each
+	// provider's format (provider.go).
 	Images []Image `json:"-"`
 }
 
@@ -27,27 +25,6 @@ type Message struct {
 type Image struct {
 	ContentType string
 	Data        []byte
-}
-
-func (i Image) dataURL() string {
-	return "data:" + i.ContentType + ";base64," + base64.StdEncoding.EncodeToString(i.Data)
-}
-
-// MarshalJSON writes the OpenAI chat format, which OpenRouter, Gemini's
-// OpenAI endpoint and custom OpenAI-compatible servers share: plain text
-// content, or a list of parts when there are images.
-func (m Message) MarshalJSON() ([]byte, error) {
-	if len(m.Images) == 0 {
-		return json.Marshal(struct {
-			Role    string `json:"role"`
-			Content string `json:"content"`
-		}{m.Role, m.Content})
-	}
-	parts := []map[string]any{{"type": "text", "text": m.Content}}
-	for _, img := range m.Images {
-		parts = append(parts, map[string]any{"type": "image_url", "image_url": map[string]string{"url": img.dataURL()}})
-	}
-	return json.Marshal(map[string]any{"role": m.Role, "content": parts})
 }
 
 // Params override the provider defaults (DEFAULT_TEMPERATURE,

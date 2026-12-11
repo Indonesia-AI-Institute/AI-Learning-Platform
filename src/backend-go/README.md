@@ -26,7 +26,9 @@ transport/http/middleware/   auth, body decoding, CORS, trailing-slash redirects
 service/                     business rules (PRD) and ownership checks
 repository/                  GORM queries
 repository/storage/          file bytes in an S3 bucket (MinIO); storage.Memory for tests
-repository/llm/              LLM providers: OpenAI-compatible (openai, openrouter, gemini, custom), Anthropic
+repository/llm/              every AI call, over github.com/voocel/litellm (PRD p.9, D-023): Chat
+                             Completions via its compat provider (openai, gemini, custom), openrouter,
+                             anthropic; task images as inline image blocks (D-012)
 repository/agent/            direct and socratic tutors, prompt classifier; prompts/ embeds their YAML
 model/                       entities (the Alembic schema) and response bodies
 utils/                       config, DB, JWT, passwords, pydantic-compatible validation and JSON
@@ -177,6 +179,9 @@ docker rm -f redis-test
 | Negative `skip`/`limit` where unbounded | treated as `0` |
 | `null` for `title`, `is_active` or `agent_id` in a task update | ignored (a task always has an agent) |
 | Anthropic provider, several system messages | joined into one |
+| Provider answers 429 or 5xx | retried twice with backoff (0.5 s doubling, `Retry-After` honoured up to 60 s) |
+| Provider answers 409, or the connection drops mid-request | not retried: the request may have reached the provider, and a repeat could bill twice (D-023) |
+| `DEFAULT_MAX_TOKENS=0` | `max_tokens` is left out, so the provider's default applies |
 
 The banlist checks every user message in the session's context, so after
 one banned message every later message in that session is refused too.

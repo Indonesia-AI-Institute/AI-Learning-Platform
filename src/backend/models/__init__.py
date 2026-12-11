@@ -6,6 +6,7 @@ from .enrollment import Enrollment
 from .literacy import LiteracyAnswer, LiteracyAttempt, LiteracyGrader, LiteracyQuestion
 from .prompt_classification import PromptClassification
 from .scheduler_run import SchedulerRun
+from .school_settings import SchoolSettings
 from .session_analytics import SessionAnalytics
 from .task import Task
 from .task_image import TaskImage

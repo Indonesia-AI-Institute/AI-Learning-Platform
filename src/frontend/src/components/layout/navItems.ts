@@ -1,5 +1,5 @@
 import {
-  BarChart2, BookOpenCheck, Bot, ClipboardList, LayoutDashboard, MessageSquare, UserCog, Users, type LucideIcon,
+  BarChart2, BookOpenCheck, Bot, ClipboardList, LayoutDashboard, UserCog, Users, type LucideIcon,
 } from "lucide-react";
 
 export interface NavItem {
@@ -8,12 +8,17 @@ export interface NavItem {
   icon: LucideIcon;
 }
 
+// D-020 Q-3: the design's menu. Tasks, Chat and Analytics stay reachable by
+// URL until WP-9 replaces them with the class page tabs.
 const STUDENT_NAV: NavItem[] = [
   { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
-  { label: "My Classes", href: "/classes", icon: Users },
-  { label: "Tasks", href: "/tasks", icon: ClipboardList },
-  { label: "Chat", href: "/chat/sessions", icon: MessageSquare },
-  { label: "Analytics", href: "/analytics/me", icon: BarChart2 },
+  { label: "My classes", href: "/classes", icon: Users },
+];
+
+// A student held at the literacy test sees only the test (PRD p.21–22);
+// Sign out stays in the top bar.
+const LITERACY_GATE_NAV: NavItem[] = [
+  { label: "Literacy test", href: "/literacy-test", icon: BookOpenCheck },
 ];
 
 const ADMIN_NAV: NavItem[] = [
@@ -39,6 +44,8 @@ const TEACHER_NAV: NavItem[] = [
  *  Kept apart from Sidebar.tsx so it can be tested without rendering it:
  *  several integration tests stub the Sidebar module, and on Linux that
  *  stub leaked into a render test of the real one (CI, PR #13). */
-export function navItemsFor(role: string | undefined): NavItem[] {
-  return role === "admin" ? ADMIN_NAV : role === "teacher" ? TEACHER_NAV : STUDENT_NAV;
+export function navItemsFor(role: string | undefined, opts: { literacyGate?: boolean } = {}): NavItem[] {
+  if (role === "admin") return ADMIN_NAV;
+  if (role === "teacher") return TEACHER_NAV;
+  return opts.literacyGate ? LITERACY_GATE_NAV : STUDENT_NAV;
 }

@@ -112,6 +112,17 @@ for their own classes only. A revision is a whole number from 0 to the
 question's maximum and a reason of 10–500 characters. There is no
 "Reviewed" status.
 
+The student side (D-019, D-020): a student who has not submitted is held
+at the test by `Auth.Require` itself (`admit`: status, then the password
+change, then the literacy gate, then the role), read on every request
+(G-3), so the only routes open to them are the `literacyTest` set in
+`routes.go`; anything else is `403 literacy_test_required`. The gate holds
+only while `school_settings.require_literacy_test` is on **and** the bank
+has a live question, so an empty bank never locks students out. Start
+snapshots the bank (choice questions first), answers save one at a time,
+and submit scores the choices and leaves every essay Pending, blank ones
+too. A student sees the essay score and the total only once final.
+
 **12. Background work goes through the queue, and the scheduler only
 enqueues (D-016).** One binary, three commands: `api`, `worker`,
 `scheduler`. Every task needs an ID derived from its item or tick

@@ -6,6 +6,7 @@ const ACCOUNT_CODES: readonly AccountCode[] = [
   "account_rejected",
   "account_suspended",
   "password_change_required",
+  "literacy_test_required",
 ];
 
 // Every mutation's onError handler in this app extracts the backend's
@@ -42,8 +43,8 @@ export function getErrorMessage(error: unknown, fallback: string): string {
 }
 
 // The code of a 403 that says the account may not continue: pending,
-// rejected or suspended, or it must set a new password first. null for any
-// other error.
+// rejected or suspended, it must set a new password first, or a student
+// must take the literacy test first (G-2). null for any other error.
 export function getAccountCode(error: unknown): AccountCode | null {
   if (!axios.isAxiosError(error) || error.response?.status !== 403) return null;
   const code = error.response.data?.detail?.code;
@@ -52,7 +53,10 @@ export function getAccountCode(error: unknown): AccountCode | null {
 
 // Where a user with that code is sent.
 export function accountCodePath(code: AccountCode): string {
-  return code === "password_change_required"
-    ? "/set-password"
-    : `/account-status?state=${code.replace("account_", "")}`;
+  if (code === "password_change_required") return "/set-password";
+  if (code === "literacy_test_required") return LITERACY_TEST_PATH;
+  return `/account-status?state=${code.replace("account_", "")}`;
 }
+
+/** The literacy test page, where a held student is sent (PRD p.21–22). */
+export const LITERACY_TEST_PATH = "/literacy-test";

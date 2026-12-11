@@ -1,9 +1,14 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { DashboardPanel as Panel, DashboardRow as Row } from "@/components/dashboard/DashboardPanel";
 import { StatCard } from "@/components/dashboard/StatCard";
-import { analyticsService } from "@/services/analytics.service";
+import { Alert } from "@/components/ui/alert";
+import { useStudentDashboard } from "@/hooks/useLiteracy";
+import { formatDue } from "@/lib/catalog";
+import { plural, recentLabel } from "@/lib/literacy";
+import { literacyTile } from "@/lib/literacyTest";
 
+// Kept here for /analytics/me, which shows the learning time.
 export function formatDuration(seconds: number): string {
   if (seconds < 60) return `${seconds}s`;
   const minutes = Math.floor(seconds / 60);
@@ -12,60 +17,49 @@ export function formatDuration(seconds: number): string {
   return `${hours}h ${minutes % 60}m`;
 }
 
+// The student Dashboard (design Student-Dashboard, D-019 = A; not in the
+// PRD): three tiles and two lists. The literacy tile shows the score only
+// once it is final, "Grading" before that.
 export function StudentDashboard({ fullName }: { fullName: string }) {
-  const { data: analytics, isLoading } = useQuery({
-    queryKey: ["myAnalytics"],
-    queryFn: () => analyticsService.getMyAnalytics(),
-  });
+  const { data, isLoading, isError } = useStudentDashboard();
+  const dash = (v: number | undefined) => (isLoading || v === undefined ? "—" : v);
+  const tile = literacyTile(data?.literacy);
+  const latest = data?.recent_chats[0];
 
   return (
-    <div className="space-y-6">
-
-      {/* Welcome */}
-      <div>
-        <h2 className="text-2xl font-semibold">Welcome back, {fullName}</h2>
-        <p className="text-muted-foreground mt-1">
-          Track your AI learning progress below.
-        </p>
+    <div className="space-y-5">
+      <div className="space-y-1">
+        <h2 className="type-page-title">Dashboard</h2>
+        <p className="text-muted-foreground">Welcome back, {fullName.split(" ")[0]}.</p>
       </div>
 
-      {/* Stats */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard
-          title="Total Sessions"
-          value={isLoading ? "—" : (analytics?.total_sessions ?? 0)}
-          description="Chat sessions completed"
-        />
-        <StatCard
-          title="Total Prompts"
-          value={isLoading ? "—" : (analytics?.total_prompts ?? 0)}
-          description="Messages sent to AI"
-        />
-        <StatCard
-          title="Tokens Used"
-          value={isLoading ? "—" : (analytics?.total_tokens ?? 0).toLocaleString()}
-          description="Total LLM tokens consumed"
-        />
-        <StatCard
-          title="Learning Time"
-          value={isLoading ? "—" : formatDuration(analytics?.total_duration_seconds ?? 0)}
-          description="Total active chat duration"
-        />
+      {isError && <Alert variant="error">The dashboard could not be loaded. Please try again.</Alert>}
+
+      <div className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(200px,1fr))]">
+        <StatCard title="Active classes" value={dash(data?.active_classes)} description="Classes you have joined that are running" />
+        <StatCard title="Ongoing tasks" value={dash(data?.ongoing_tasks)} description="Tasks you are working on" />
+        <StatCard title="Literacy test" value={isLoading ? "—" : tile.value} description={tile.note || undefined} />
       </div>
 
-      {/* Avg prompt length */}
-      {analytics && analytics.total_prompts > 0 && (
-        <div className="rounded-lg border p-4 bg-muted/30">
-          <p className="text-sm text-muted-foreground">Average prompt length</p>
-          <p className="text-lg font-semibold mt-1">
-            {analytics.avg_prompt_length.toFixed(0)} characters
-          </p>
-          <p className="text-xs text-muted-foreground mt-1">
-            Longer prompts generally lead to better AI responses
-          </p>
+      {data && (
+        <div className="grid items-start gap-3 pb-3 [grid-template-columns:repeat(auto-fit,minmax(340px,1fr))]">
+          <Panel id="upcoming-tasks" title="Upcoming tasks" link="My classes" href="/classes"
+            empty={data.upcoming_tasks.length === 0 ? "No upcoming tasks." : null}>
+            {data.upcoming_tasks.map((t) => (
+              <Row key={t.id} href={`/classes/${t.class_id}`} title={t.title} sub={t.class_name} side={formatDue(t.due_date)} />
+            ))}
+          </Panel>
+          <Panel id="recent-chats" title="Recent chats"
+            link={latest ? "Continue latest chat" : "My classes"}
+            href={latest ? `/chat/${latest.session_id}` : "/classes"}
+            empty={data.recent_chats.length === 0 ? "No chats yet." : null}>
+            {data.recent_chats.map((r) => (
+              <Row key={r.session_id} href={`/chat/${r.session_id}`} title={r.task_title}
+                sub={`${r.class_name} · ${plural(r.messages, "message")}`} side={recentLabel(r.at)} />
+            ))}
+          </Panel>
         </div>
       )}
-
     </div>
   );
 }

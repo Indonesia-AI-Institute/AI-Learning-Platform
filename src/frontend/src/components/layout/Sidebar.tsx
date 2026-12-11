@@ -19,7 +19,7 @@ export function Sidebar() {
   const { user } = useCurrentUser();
   const [collapsed, setCollapsed] = useState(false);
 
-  const navItems = navItemsFor(user?.role);
+  const navItems = navItemsFor(user?.role, { literacyGate: user?.literacy_test_required === true });
 
   // Requests waiting on an admin are shown next to Users.
   const { data: summary } = useQuery({

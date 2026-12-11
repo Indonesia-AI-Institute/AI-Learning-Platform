@@ -16,6 +16,9 @@ export interface User {
   id_number: string | null;
   /** Set after an admin creates the account or resets its password. */
   must_change_password: boolean;
+  /** A student held at the literacy test until they submit it (PRD G-2);
+   *  only on GET /auth/me. */
+  literacy_test_required?: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -53,7 +56,8 @@ export type AccountCode =
   | "account_pending"
   | "account_rejected"
   | "account_suspended"
-  | "password_change_required";
+  | "password_change_required"
+  | "literacy_test_required";
 
 export interface AccountDetail {
   code: AccountCode;

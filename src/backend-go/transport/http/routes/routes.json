@@ -480,6 +480,41 @@
       "method": "PUT",
       "path": "/admin/literacy/graders",
       "handler": "Literacy.SetGraders"
+    },
+    {
+      "method": "GET",
+      "path": "/literacy/test",
+      "handler": "Student.LiteracyTest"
+    },
+    {
+      "method": "POST",
+      "path": "/literacy/test/start",
+      "handler": "Student.StartLiteracyTest"
+    },
+    {
+      "method": "PUT",
+      "path": "/literacy/test/answers/:position",
+      "handler": "Student.SaveLiteracyAnswer"
+    },
+    {
+      "method": "POST",
+      "path": "/literacy/test/submit",
+      "handler": "Student.SubmitLiteracyTest"
+    },
+    {
+      "method": "GET",
+      "path": "/student/dashboard",
+      "handler": "Student.Dashboard"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/settings/literacy",
+      "handler": "Student.LiteracySettings"
+    },
+    {
+      "method": "PUT",
+      "path": "/admin/settings/literacy",
+      "handler": "Student.SetLiteracySettings"
     }
   ]
 }

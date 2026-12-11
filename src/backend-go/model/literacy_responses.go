@@ -158,3 +158,79 @@ type LiteracyGraderResponse struct {
 	Email    string       `json:"email"`
 	AddedAt  utils.PyTime `json:"added_at"`
 }
+
+// The student's literacy test (D-019, D-020).
+
+// LiteracyTestQuestionResponse never carries the answer key or rubric.
+type LiteracyTestQuestionResponse struct {
+	Position    int      `json:"position"`
+	Type        string   `json:"type"`
+	Prompt      string   `json:"prompt"`
+	Options     []string `json:"options"`
+	MaxScore    int      `json:"max_score"`
+	ChosenIndex *int     `json:"chosen_index"`
+	EssayText   *string  `json:"essay_text"`
+}
+
+// LiteracyTestResultResponse is what the student sees after submitting:
+// essay points and the total only once final (D-019).
+type LiteracyTestResultResponse struct {
+	MCScore     int          `json:"mc_score"`
+	MCMax       int          `json:"mc_max"`
+	EssayScore  *int         `json:"essay_score"`
+	EssayMax    int          `json:"essay_max"`
+	Blank       int          `json:"blank"`
+	Final       bool         `json:"final"`
+	Total       *int         `json:"total"`
+	SubmittedAt utils.PyTime `json:"submitted_at"`
+}
+
+type LiteracyTestResponse struct {
+	// State is not_started, in_progress or submitted.
+	State string `json:"state"`
+	// Ready is false while the bank has no question to take.
+	Ready     bool                           `json:"ready"`
+	Questions []LiteracyTestQuestionResponse `json:"questions"`
+	Result    *LiteracyTestResultResponse    `json:"result"`
+}
+
+type LiteracyAnswerSavedResponse struct {
+	Position int          `json:"position"`
+	SavedAt  utils.PyTime `json:"saved_at"`
+}
+
+// LiteracySettingsResponse is P-0 and whether the gate holds anyone.
+type LiteracySettingsResponse struct {
+	RequireLiteracyTest bool `json:"require_literacy_test"`
+	GateActive          bool `json:"gate_active"`
+	// Reason is "off" or "no_questions" while the gate is not active.
+	Reason *string `json:"reason"`
+}
+
+// Student Dashboard (D-019).
+
+type StudentTaskResponse struct {
+	ID        uuid.UUID     `json:"id"`
+	Title     string        `json:"title"`
+	ClassID   uuid.UUID     `json:"class_id"`
+	ClassName string        `json:"class_name"`
+	DueDate   *utils.PyTime `json:"due_date"`
+}
+
+type StudentChatResponse struct {
+	SessionID uuid.UUID    `json:"session_id"`
+	TaskID    uuid.UUID    `json:"task_id"`
+	TaskTitle string       `json:"task_title"`
+	ClassID   uuid.UUID    `json:"class_id"`
+	ClassName string       `json:"class_name"`
+	Messages  int64        `json:"messages"`
+	At        utils.PyTime `json:"at"`
+}
+
+type StudentDashboardResponse struct {
+	ActiveClasses int                   `json:"active_classes"`
+	OngoingTasks  int                   `json:"ongoing_tasks"`
+	Literacy      LiteracyTestResponse  `json:"literacy"`
+	UpcomingTasks []StudentTaskResponse `json:"upcoming_tasks"`
+	RecentChats   []StudentChatResponse `json:"recent_chats"`
+}

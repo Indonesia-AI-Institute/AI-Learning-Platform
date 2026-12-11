@@ -157,6 +157,8 @@ only `.env.be`/`.env.fe`, no third orchestration-only env file) — if
 | `src/app/(dashboard)/classes/page.tsx` | Teachers and admins: `TeacherClassesScreen`, every school class (`GET /classes/school`) with Copy on all cards and Edit, Delete, Manage, Invitation only on their own (PRD T-1..T-4, D-017, D-018); students: their enrolled classes (WP-9 restyles it). "Manage class" opens the old `/classes/[classId]` until WP-8 |
 | `src/components/classes/` | `ClassesBoard` (search, state filter, cards, pagination and the class dialogs, shared by the admin and teacher Classes pages; `scope` picks `/admin/classes` or `/classes` routes), `CopyClassDialog` (teacher copy, PRD TS-2), `ClassStateBadge`. The admin copy is `ClassFormDialog` with `copyOf` (AS-5) |
 | `src/app/(dashboard)/literacy/results/**` | Teachers and admins: literacy results (`TeacherLiteracyScreen`), and for graders and admins an attempt's answers with Revise / Restore AI grade (`LiteracyAttemptScreen`, `ReviseGradeDialog`). PRD rules over the designs (D-013): no "Reviewed" status, non-graders see scores only |
+| `src/app/(dashboard)/literacy-test/page.tsx` | Students: the literacy test (`StudentLiteracyTestScreen`): the gate card with the PRD message, the full-screen runner (no timer, D-015), Save and exit, the submit dialog with the blanks, the done screen; the score only once final (D-019). A held student is sent here by `DashboardLayout` (`mustTakeLiteracyTest`) and by the `literacy_test_required` 403 in `lib/api.ts`; the sidebar then shows only Literacy test (`navItemsFor(role, { literacyGate })`) |
+| `src/lib/literacyTest.ts` | The student test's rules: what counts as answered, the grid note, the blank list, word count, the Dashboard tile |
 | `src/lib/literacy.ts`, `src/hooks/useLiteracy.ts` | Review-status labels, totals (mirroring the API), the revision checks (0..max, reason 10–500), dates in Asia/Jakarta; the grade mutations, which refresh results, the dashboard and the admin Students tab |
 | `src/app/(dashboard)/**/page.tsx` | Protected pages — classes, tasks, chat, analytics; `/enrollments/join` takes an 8-character invitation code only |
 | `src/proxy.ts` | Route guard — presence-only cookie check, see Critical Rule 2 |
@@ -165,7 +167,7 @@ only `.env.be`/`.env.fe`, no third orchestration-only env file) — if
 | `src/hooks/useCurrentUser.ts` | `GET /auth/me`, cached, no refetch-on-focus (avoids 401 redirect loops) |
 | `src/hooks/useChat.ts` | Manual SSE-style streaming over raw `fetch` (not axios) — see its own comments for the abort/unmount handling |
 | `src/services/*.ts` | One file per backend resource, each a thin object of axios calls — no business logic lives here |
-| `src/lib/api.ts` | Shared axios instance; response interceptor redirects to `/login` on 401, and on a coded 403 (`account_*`, `password_change_required`, see `lib/errors.ts`) to the matching page, guarded against redirect loops |
+| `src/lib/api.ts` | Shared axios instance; response interceptor redirects to `/login` on 401, and on a coded 403 (`account_*`, `password_change_required`, `literacy_test_required`, see `lib/errors.ts`) to the matching page, guarded against redirect loops |
 | `src/lib/roles.ts` | `managesClasses()` (teacher **or admin** gets the teacher view) and `isAdmin()` — use these, not `role === "teacher"` |
 | `src/lib/env.ts` | `getApiUrl()` — see Critical Rule 1 |
 | `src/lib/utils.ts` | `cn()` — clsx + tailwind-merge |
@@ -177,7 +179,7 @@ only `.env.be`/`.env.fe`, no third orchestration-only env file) — if
 | `src/lib/catalog.ts`, `src/hooks/useCatalog.ts` | Class screen helpers (upload staging that mirrors the API's checks, class dates as plain `YYYY-MM-DD` days, today in Asia/Jakarta, invitation-code normalising, search) and their mutations, which refresh every catalog list |
 | `src/lib/agents.ts` | Tutor-agent prompt preview (mirrors the Go API's `AssemblePrompt`), search and labels |
 | `src/components/chat/` | `ChatInput`, `ChatMessage`, `ChatHeader`, `StreamingMessage` |
-| `src/components/dashboard/` | `StudentDashboard`, `TeacherDashboard` (one `GET /teacher/dashboard`: tiles, My classes, Recent student chats), `AdminDashboard`, `StatCard` |
+| `src/components/dashboard/` | `StudentDashboard` (one `GET /student/dashboard`: tiles, Upcoming tasks, Recent chats; D-019), `TeacherDashboard` (one `GET /teacher/dashboard`: tiles, My classes, Recent student chats), `DashboardPanel` (the list card both use), `AdminDashboard`, `StatCard` |
 | `src/components/layout/` | `DashboardLayout`, `Navbar`, `Sidebar` |
 | `entrypoint.sh` | Generates `public/env-config.js` from runtime env, then `exec bun server.js` |
 | `tests/` | Bun test suite — `unit/` and `integration/`, see "Testing" below |

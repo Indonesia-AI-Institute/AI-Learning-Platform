@@ -2,6 +2,7 @@ package model
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -341,9 +342,17 @@ type TaskResponse struct {
 	ClassInfo   *ClassInfo    `json:"class_info"`
 	AgentID     uuid.UUID     `json:"agent_id"`
 	CreatedAt   utils.PyTime  `json:"created_at"`
+	// EndsAt and Ended follow E-1 (TaskEnd); set when the class is known.
+	EndsAt *utils.PyTime `json:"ends_at"`
+	Ended  bool          `json:"ended"`
+	// MyStatus and MyChatID are the student's own (S-4); absent for
+	// teachers and admins.
+	MyStatus *ChatStatus `json:"my_status,omitempty"`
+	MyChatID *uuid.UUID  `json:"my_chat_id,omitempty"`
 }
 
-// NewTaskResponse renders a task; class, when given, fills class_info.
+// NewTaskResponse renders a task; class, when given, fills class_info and
+// the task's end.
 func NewTaskResponse(t *Task, class *Class) TaskResponse {
 	r := TaskResponse{
 		ID: t.ID, Title: t.Title, Description: t.Description, DueDate: utils.PyTimePtr(t.DueDate),
@@ -351,24 +360,50 @@ func NewTaskResponse(t *Task, class *Class) TaskResponse {
 	}
 	if class != nil {
 		r.ClassInfo = &ClassInfo{ID: class.ID, Name: class.Name}
+		end := TaskEnd(t, class)
+		r.EndsAt = &utils.PyTime{Time: end}
+		r.Ended = TaskEnded(t, class, utils.Now())
 	}
 	return r
 }
 
+// ChatSessionResponse is a student's chat on a task (one per task, D-024)
+// with its derived status (PRD p.7) and, when it takes no messages, why
+// (PRD p.26).
 type ChatSessionResponse struct {
-	ID        uuid.UUID     `json:"id"`
-	StudentID uuid.UUID     `json:"student_id"`
-	TaskID    uuid.UUID     `json:"task_id"`
-	Title     *string       `json:"title"`
-	IsActive  bool          `json:"is_active"`
-	EndedAt   *utils.PyTime `json:"ended_at"`
+	ID             uuid.UUID     `json:"id"`
+	StudentID      uuid.UUID     `json:"student_id"`
+	TaskID         uuid.UUID     `json:"task_id"`
+	TaskTitle      *string       `json:"task_title"`
+	Status         ChatStatus    `json:"status"`
+	CompletedAt    *utils.PyTime `json:"completed_at"`
+	CompletedBy    *string       `json:"completed_by"`
+	ReadOnlyReason *string       `json:"read_only_reason"`
+	ReadOnlyNote   *string       `json:"read_only_note"`
+	EndsAt         *utils.PyTime `json:"ends_at"`
+	CreatedAt      utils.PyTime  `json:"created_at"`
+	UpdatedAt      utils.PyTime  `json:"updated_at"`
 }
 
-func NewChatSessionResponse(s *ChatSession) ChatSessionResponse {
-	return ChatSessionResponse{
-		ID: s.ID, StudentID: s.StudentID, TaskID: s.TaskID, Title: s.Title, IsActive: s.IsActive,
-		EndedAt: utils.PyTimePtr(s.EndedAt),
+// NewChatSessionResponse renders a chat; task may be nil, and reason and
+// note are empty while it takes messages.
+func NewChatSessionResponse(s *ChatSession, task *Task, status ChatStatus, reason, note string, endsAt *time.Time) ChatSessionResponse {
+	r := ChatSessionResponse{
+		ID: s.ID, StudentID: s.StudentID, TaskID: s.TaskID, Status: status,
+		CompletedAt: utils.PyTimePtr(s.CompletedAt), EndsAt: utils.PyTimePtr(endsAt),
+		CreatedAt: utils.PyTime{Time: s.CreatedAt}, UpdatedAt: utils.PyTime{Time: s.UpdatedAt},
 	}
+	if task != nil {
+		r.TaskTitle = &task.Title
+	}
+	if s.CompletedBy != nil {
+		by := strings.ToLower(string(*s.CompletedBy))
+		r.CompletedBy = &by
+	}
+	if reason != "" {
+		r.ReadOnlyReason, r.ReadOnlyNote = &reason, &note
+	}
+	return r
 }
 
 type ChatMessageItem struct {
@@ -392,14 +427,13 @@ func NewChatHistoryResponse(sessionID uuid.UUID, msgs []ChatHistory) ChatHistory
 
 // TeacherSessionItem is a plain dict in the Python route, hence IsoTime.
 type TeacherSessionItem struct {
-	ID        string         `json:"id"`
-	StudentID string         `json:"student_id"`
-	TaskID    string         `json:"task_id"`
-	TaskTitle *string        `json:"task_title"`
-	Title     *string        `json:"title"`
-	IsActive  bool           `json:"is_active"`
-	CreatedAt utils.IsoTime  `json:"created_at"`
-	EndedAt   *utils.IsoTime `json:"ended_at"`
+	ID          string         `json:"id"`
+	StudentID   string         `json:"student_id"`
+	TaskID      string         `json:"task_id"`
+	TaskTitle   *string        `json:"task_title"`
+	Status      ChatStatus     `json:"status"`
+	CreatedAt   utils.IsoTime  `json:"created_at"`
+	CompletedAt *utils.IsoTime `json:"completed_at"`
 }
 
 type ChatResponse struct {

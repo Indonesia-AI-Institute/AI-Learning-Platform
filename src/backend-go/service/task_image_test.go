@@ -100,6 +100,16 @@ func (f *fakeTasks) Update(_ context.Context, t *model.Task, fields map[string]a
 	if v, ok := fields["title"].(string); ok {
 		stored.Title = v
 	}
+	if v, ok := fields["due_date"]; ok {
+		switch d := v.(type) {
+		case time.Time:
+			stored.DueDate = &d
+		case *time.Time:
+			stored.DueDate = d
+		default:
+			stored.DueDate = nil
+		}
+	}
 	*t = *stored
 	return nil
 }

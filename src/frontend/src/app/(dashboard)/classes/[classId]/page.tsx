@@ -14,6 +14,7 @@ import { formatDay } from "@/lib/catalog";
 import { ArrowLeft, ClipboardList, Plus, LogOut } from "lucide-react";
 import { useState } from "react";
 import { instructionsText } from "@/lib/richText";
+import { TaskChatActions, TaskStatusChip } from "@/components/tasks/TaskChatActions";
 
 export default function ClassDetailPage() {
   const { classId } = useParams<{ classId: string }>();
@@ -125,18 +126,26 @@ export default function ClassDetailPage() {
                       className="flex items-center justify-between border rounded-lg p-3 hover:bg-muted/50 cursor-pointer transition-colors"
                       onClick={() => router.push(`/tasks/${task.id}`)}
                     >
-                      <div>
-                        <p className="text-sm font-medium">{task.title}</p>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <p className="text-sm font-medium">{task.title}</p>
+                          {!isTeacher && <TaskStatusChip task={task} />}
+                        </div>
                         {task.description && (
                           <p className="text-xs text-muted-foreground mt-0.5 line-clamp-1">
                             {instructionsText(task.description)}
                           </p>
                         )}
+                        {task.due_date && (
+                          <p className="text-xs text-muted-foreground mt-0.5">
+                            Due {new Date(task.due_date).toLocaleDateString()}
+                          </p>
+                        )}
                       </div>
-                      {task.due_date && (
-                        <span className="text-xs text-muted-foreground shrink-0 ml-4">
-                          Due {new Date(task.due_date).toLocaleDateString()}
-                        </span>
+                      {!isTeacher && (
+                        <div className="shrink-0 ml-4">
+                          <TaskChatActions task={task} />
+                        </div>
                       )}
                     </div>
                   ))}

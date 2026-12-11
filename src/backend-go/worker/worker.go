@@ -5,8 +5,11 @@ package worker
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/hibiken/asynq"
 	"github.com/redis/go-redis/v9"
 	"github.com/rs/zerolog/log"
@@ -19,10 +22,28 @@ type Sweeper interface {
 	Sweep(ctx context.Context) (int, error)
 }
 
+// TaskEnder locks an ended task's chats (E-3, E-4).
+type TaskEnder interface {
+	Process(ctx context.Context, taskID uuid.UUID) (int, error)
+}
+
 // NewMux registers the handler of every task type the worker runs.
-func NewMux(images Sweeper) *asynq.ServeMux {
+func NewMux(images Sweeper, ends TaskEnder) *asynq.ServeMux {
 	mux := asynq.NewServeMux()
 	mux.HandleFunc(queue.TypePing, handlePing)
+	mux.HandleFunc(queue.TypeTaskEnd, func(ctx context.Context, t *asynq.Task) error {
+		var p queue.TaskEnd
+		if err := json.Unmarshal(t.Payload(), &p); err != nil {
+			// A payload that does not decode never will: do not retry it.
+			return fmt.Errorf("task:end payload: %v: %w", err, asynq.SkipRetry)
+		}
+		n, err := ends.Process(ctx, p.TaskID)
+		if err != nil {
+			return err
+		}
+		log.Info().Str("task_id", p.TaskID.String()).Int("chats_locked", n).Msg("task_end.processed")
+		return nil
+	})
 	mux.HandleFunc(queue.TypeTaskImageSweep, func(ctx context.Context, _ *asynq.Task) error {
 		n, err := images.Sweep(ctx)
 		if err != nil {

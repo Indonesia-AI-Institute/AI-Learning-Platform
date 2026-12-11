@@ -60,22 +60,20 @@ export const handlers = [
       id: params.sessionId,
       student_id: "user-1",
       task_id: "task-1",
-      title: "Test session",
-      is_active: true,
+      task_title: "Test task",
+      status: "in_progress",
+      completed_at: null,
+      completed_by: null,
+      read_only_reason: null,
+      read_only_note: null,
+      ends_at: null,
       created_at: new Date().toISOString(),
-      ended_at: null,
     })
   ),
 
   http.get(`${API_BASE}/chat/sessions/:sessionId/history`, () =>
     HttpResponse.json({ messages: [] })
   ),
-
-  http.post(`${API_BASE}/chat/sessions/:sessionId/auto-end`, () =>
-    new HttpResponse(null, { status: 204 })
-  ),
-
-  http.get(`${API_BASE}/chat/sessions/task/:taskId`, () => HttpResponse.json([])),
 
   http.get(`${API_BASE}/classes/`, () => HttpResponse.json([])),
   http.get(`${API_BASE}/analytics/me`, () =>

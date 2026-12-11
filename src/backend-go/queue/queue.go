@@ -36,6 +36,8 @@ const (
 	TypePing           = "system:ping"
 	TypeTaskImageSweep = "task_images:sweep"
 	TypeSchedulerRun   = "scheduler:run"
+	// TypeTaskEnd locks one ended task's chats (E-3, E-4); payload TaskEnd.
+	TypeTaskEnd = "task:end"
 )
 
 // Sources: who enqueued a task (PRD p.38, SC-8). Sent as the task's
@@ -75,6 +77,7 @@ var typeLimits = map[string]limits{
 	TypePing:           {3, 30 * time.Second},
 	TypeTaskImageSweep: {3, 5 * time.Minute},
 	TypeSchedulerRun:   {0, 5 * time.Minute},
+	TypeTaskEnd:        {3, 5 * time.Minute},
 }
 
 var defaultLimits = limits{3, 10 * time.Minute}

@@ -6,7 +6,6 @@ import { useChat } from "@/hooks/useChat";
 import { withQueryClient } from "./testUtils";
 
 const STREAM_URL = "http://localhost:8000/api/v1/chat/sessions/:sessionId/stream";
-const AUTO_END_URL = "http://localhost:8000/api/v1/chat/sessions/:sessionId/auto-end";
 
 function sseStream(chunks: string[]) {
   return new ReadableStream({
@@ -169,44 +168,28 @@ describe("useChat — resetMessages", () => {
   });
 });
 
-describe("useChat — auto-end on unmount", () => {
-  it("fires auto-end when unmounting an active session", async () => {
-    let autoEndCalled = false;
-    server.use(
-      http.post(AUTO_END_URL, () => {
-        autoEndCalled = true;
-        return new HttpResponse(null, { status: 204 });
-      })
-    );
+describe("useChat — a refused send (PRD flow 5)", () => {
+  const cases = [
+    { name: "task ended a minute ago", note: "This task ended on Thu 17 Dec. Your chat stays readable but takes no new messages." },
+    { name: "completed elsewhere", note: "You completed this task. Your chat stays readable but takes no new messages." },
+  ];
+  for (const c of cases) {
+    it(`${c.name}: drops the message, shows the note and locks`, async () => {
+      server.use(http.post(STREAM_URL, () => HttpResponse.json({ detail: c.note }, { status: 403 })));
+      let locked: string | null = null;
+      const { result } = renderHook(
+        () => useChat({ sessionId: "session-1", onLocked: (note) => { locked = note; } }),
+        { wrapper: withQueryClient() }
+      );
 
-    const { unmount } = renderHook(
-      () => useChat({ sessionId: "session-1", isSessionActive: true }),
-      { wrapper: withQueryClient() }
-    );
+      act(() => {
+        result.current.sendMessage("Hi");
+      });
 
-    unmount();
-
-    await waitFor(() => expect(autoEndCalled).toBe(true));
-  });
-
-  it("does not fire auto-end when the session was already inactive", async () => {
-    let autoEndCalled = false;
-    server.use(
-      http.post(AUTO_END_URL, () => {
-        autoEndCalled = true;
-        return new HttpResponse(null, { status: 204 });
-      })
-    );
-
-    const { unmount } = renderHook(
-      () => useChat({ sessionId: "session-1", isSessionActive: false }),
-      { wrapper: withQueryClient() }
-    );
-
-    unmount();
-
-    // Give any accidental fetch a moment to land before asserting it didn't.
-    await new Promise((r) => setTimeout(r, 50));
-    expect(autoEndCalled).toBe(false);
-  });
+      await waitFor(() => expect(locked).toBe(c.note));
+      expect(result.current.error).toBe(c.note);
+      expect(result.current.isStreaming).toBe(false);
+      expect(result.current.messages).toHaveLength(0);
+    });
+  }
 });

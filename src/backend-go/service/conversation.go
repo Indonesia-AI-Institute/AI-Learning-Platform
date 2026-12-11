@@ -187,20 +187,8 @@ func (c *ConversationService) StartSessionStream(ctx context.Context, user *mode
 	if err != nil {
 		return nil, err
 	}
-	if !sess.IsActive {
-		return nil, valueErr(MsgSessionInactive)
-	}
-	if user.Role == model.RoleStudent {
-		task, err := c.sessions.tasks.Get(ctx, sess.TaskID)
-		if err != nil {
-			return nil, err
-		}
-		if task == nil {
-			return nil, valueErr(msgNoTask)
-		}
-		if _, err := c.sessions.ChatOpen(ctx, user.ID, task); err != nil {
-			return nil, err
-		}
+	if err := c.sessions.CanSend(ctx, user, sess); err != nil {
+		return nil, err
 	}
 	ag, err := c.agents.Get(agentType)
 	if err != nil {

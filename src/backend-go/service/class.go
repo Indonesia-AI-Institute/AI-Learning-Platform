@@ -40,6 +40,7 @@ type ClassService struct {
 	users       repository.UserRepository
 	enrollments repository.EnrollmentRepository
 	files       []ClassFiles
+	ends        TaskEnds
 	now         func() time.Time
 }
 
@@ -189,11 +190,22 @@ func (s *ClassService) Update(ctx context.Context, user *model.User, id uuid.UUI
 		"name": in.Name, "description": in.Description, "owner_id": owner,
 		"start_date": model.DateOnly(in.StartDate), "end_date": model.DateOnly(in.EndDate),
 	}
+	endMoved := !model.DateOnly(c.EndDate).Equal(model.DateOnly(in.EndDate))
 	if err := s.classes.Update(ctx, c, fields); err != nil {
 		return nil, err
 	}
+	// Tasks without a due date end with the class (E-1): a later end date
+	// reopens their chats locked by the end (D-024 Q-3).
+	if endMoved && s.ends != nil {
+		if err := s.ends.ReopenClass(ctx, c); err != nil {
+			return nil, err
+		}
+	}
 	return c, nil
 }
+
+// SetTaskEnds reopens chats when the class's end date moves later.
+func (s *ClassService) SetTaskEnds(e TaskEnds) { s.ends = e }
 
 // Delete removes the class with its tasks, chats, materials and
 // enrollments (the schema's cascades), then its stored objects. Keys are

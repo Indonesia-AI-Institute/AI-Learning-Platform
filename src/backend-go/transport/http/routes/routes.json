@@ -143,11 +143,6 @@
     },
     {
       "method": "GET",
-      "path": "/chat/sessions/task/:task_id",
-      "handler": "Chat.SessionsByTask"
-    },
-    {
-      "method": "GET",
       "path": "/chat/sessions/:session_id",
       "handler": "Chat.SessionDetail"
     },
@@ -158,23 +153,8 @@
     },
     {
       "method": "POST",
-      "path": "/chat/sessions/:session_id/end",
-      "handler": "Chat.EndSession"
-    },
-    {
-      "method": "POST",
-      "path": "/chat/sessions/:session_id/resume",
-      "handler": "Chat.ResumeSession"
-    },
-    {
-      "method": "POST",
-      "path": "/chat/sessions/:session_id/auto-end",
-      "handler": "Chat.AutoEndSession"
-    },
-    {
-      "method": "DELETE",
-      "path": "/chat/sessions/:session_id",
-      "handler": "Chat.DeleteSession"
+      "path": "/chat/sessions/:session_id/complete",
+      "handler": "Chat.CompleteSession"
     },
     {
       "method": "GET",

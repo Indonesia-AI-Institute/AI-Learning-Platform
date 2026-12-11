@@ -8,13 +8,30 @@ import { getApiUrl } from "@/lib/env";
 interface UseChatOptions {
   sessionId: string;
   initialMessages?: ChatMessage[];
-  isSessionActive?: boolean;
+  /**
+   * Called when the server refuses the message (403): the chat takes no new
+   * messages, because the task was completed or ended or the class ended,
+   * even before the page knew it (PRD flow 5). The note says why.
+   */
+  onLocked?: (note: string) => void;
+}
+
+const SEND_FAILED = "Failed to send message. Please try again.";
+
+/** The detail of a refused send, if the body has one. */
+async function refusalNote(response: Response): Promise<string | null> {
+  try {
+    const body = await response.json();
+    return typeof body?.detail === "string" ? body.detail : null;
+  } catch {
+    return null;
+  }
 }
 
 export function useChat({
   sessionId,
   initialMessages = [],
-  isSessionActive = true,
+  onLocked,
 }: UseChatOptions) {
   const queryClient = useQueryClient();
   const [messages, setMessages] = useState<ChatMessage[]>(initialMessages);
@@ -22,37 +39,11 @@ export function useChat({
   const [isStreaming, setIsStreaming] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
-
-  // Refs (not state) so the unmount cleanup below always reads the latest
-  // value instead of the one captured when the effect first ran.
-  const isActiveRef = useRef(isSessionActive);
-  const sessionIdRef = useRef(sessionId);
+  const onLockedRef = useRef(onLocked);
 
   useEffect(() => {
-    isActiveRef.current = isSessionActive;
-  }, [isSessionActive]);
-
-  useEffect(() => {
-    sessionIdRef.current = sessionId;
-  }, [sessionId]);
-
-  // Ends the session when the student navigates away from the chat room.
-  useEffect(() => {
-    return () => {
-      if (!sessionIdRef.current) return;
-      if (!isActiveRef.current) return;
-
-      fetch(
-        `${getApiUrl()}/chat/sessions/${sessionIdRef.current}/auto-end`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          credentials: "include",
-          keepalive: true, // lets the request finish even after page unload
-        }
-      ).catch(() => {});
-    };
-  }, []);
+    onLockedRef.current = onLocked;
+  }, [onLocked]);
 
   const sendMessage = useCallback(
     async (content: string) => {
@@ -86,6 +77,15 @@ export function useChat({
           }
         );
 
+        if (response.status === 403) {
+          // Refused: the server stored nothing, so the message goes too.
+          const note = (await refusalNote(response)) ?? SEND_FAILED;
+          setMessages((prev) => prev.filter((m) => m !== userMessage));
+          setError(note);
+          setIsStreaming(false);
+          onLockedRef.current?.(note);
+          return;
+        }
         if (!response.ok) {
           throw new Error(`Stream error: ${response.status}`);
         }
@@ -123,6 +123,9 @@ export function useChat({
               queryClient.invalidateQueries({
                 queryKey: ["chatHistory", sessionId],
               });
+              // The first message moves the task to In progress (SS-2).
+              queryClient.invalidateQueries({ queryKey: ["session", sessionId] });
+              queryClient.invalidateQueries({ queryKey: ["tasksByClass"] });
               return;
             }
 
@@ -132,7 +135,7 @@ export function useChat({
         }
       } catch (err) {
         if (err instanceof Error && err.name === "AbortError") return;
-        setError("Failed to send message. Please try again.");
+        setError(SEND_FAILED);
         setIsStreaming(false);
         setStreamingContent("");
       }

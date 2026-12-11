@@ -23,10 +23,24 @@ type TaskInput struct {
 
 const msgNoTask = "Task not found."
 
-// TaskView is a task with its class.
+// TaskView is a task with its class and, for a student, their chat on it
+// (S-4).
 type TaskView struct {
 	Task  model.Task
 	Class *model.Class
+	My    *TaskChat
+}
+
+// TaskChatReader is the student's status on each task; SessionService.
+type TaskChatReader interface {
+	TaskChats(ctx context.Context, studentID uuid.UUID, tasks []model.Task, class *model.Class) (map[uuid.UUID]TaskChat, error)
+}
+
+// TaskEnds reopens chats locked by a task's end when the end moves into
+// the future (E-5, D-024 Q-3); TaskEndService.
+type TaskEnds interface {
+	Reopen(ctx context.Context, tasks []model.Task, class *model.Class) error
+	ReopenClass(ctx context.Context, class *model.Class) error
 }
 
 // TaskService is a class's tasks, for its owner, an admin (both manage
@@ -37,7 +51,35 @@ type TaskService struct {
 	enrollments  repository.EnrollmentRepository
 	agents       *TutorAgentService
 	instructions TaskInstructions
+	chats        TaskChatReader
+	ends         TaskEnds
 	now          func() time.Time
+}
+
+// SetChats adds the student's own status to their task lists.
+func (s *TaskService) SetChats(c TaskChatReader) { s.chats = c }
+
+// SetTaskEnds reopens chats when a due date moves into the future.
+func (s *TaskService) SetTaskEnds(e TaskEnds) { s.ends = e }
+
+// withMy fills each view's My for a student.
+func (s *TaskService) withMy(ctx context.Context, user *model.User, views []TaskView, class *model.Class) error {
+	if s.chats == nil || user.Role != model.RoleStudent || class == nil {
+		return nil
+	}
+	tasks := make([]model.Task, len(views))
+	for i := range views {
+		tasks[i] = views[i].Task
+	}
+	mine, err := s.chats.TaskChats(ctx, user.ID, tasks, class)
+	if err != nil {
+		return err
+	}
+	for i := range views {
+		tc := mine[views[i].Task.ID]
+		views[i].My = &tc
+	}
+	return nil
 }
 
 // TaskInstructions cleans a task's rich-text instructions and keeps its
@@ -149,6 +191,9 @@ func (s *TaskService) ListByClass(ctx context.Context, user *model.User, classID
 	for i := range tasks {
 		out[i] = TaskView{Task: tasks[i], Class: class}
 	}
+	if err := s.withMy(ctx, user, out, class); err != nil {
+		return nil, err
+	}
 	return out, nil
 }
 
@@ -167,7 +212,11 @@ func (s *TaskService) Detail(ctx context.Context, user *model.User, id uuid.UUID
 		}
 		return nil, err
 	}
-	return &TaskView{Task: *t, Class: class}, nil
+	views := []TaskView{{Task: *t, Class: class}}
+	if err := s.withMy(ctx, user, views, class); err != nil {
+		return nil, err
+	}
+	return &views[0], nil
 }
 
 // Owned is a task the user may manage, with its class.
@@ -193,7 +242,7 @@ func (s *TaskService) Owned(ctx context.Context, user *model.User, id uuid.UUID)
 // due_date, is_active, agent_id). Keeping the agent a task already has is
 // always allowed, even one the user could not pick now.
 func (s *TaskService) Update(ctx context.Context, user *model.User, id uuid.UUID, fields map[string]any) (*model.Task, error) {
-	t, _, err := s.Owned(ctx, user, id)
+	t, class, err := s.Owned(ctx, user, id)
 	if err != nil {
 		return nil, err
 	}
@@ -225,6 +274,11 @@ func (s *TaskService) Update(ctx context.Context, user *model.User, id uuid.UUID
 	}
 	if setDesc && s.instructions != nil {
 		if err := s.instructions.Attach(ctx, t.ID, images); err != nil {
+			return nil, err
+		}
+	}
+	if _, moved := fields["due_date"]; moved && s.ends != nil {
+		if err := s.ends.Reopen(ctx, []model.Task{*t}, class); err != nil {
 			return nil, err
 		}
 	}

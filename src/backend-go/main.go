@@ -249,6 +249,10 @@ func newServer(bg context.Context, cfg *utils.Config, db *gorm.DB, rdb redis.Uni
 	taskService := service.NewTaskService(taskRepo, classRepo, enrollmentRepo, tutorAgentService)
 	analyticsService := service.NewAnalyticsService(db)
 	sessionService := service.NewSessionService(sessionRepo, taskRepo, classRepo, enrollmentRepo, analyticsService)
+	taskEndService := service.NewTaskEndService(taskRepo, classRepo, sessionRepo, sessionService)
+	taskService.SetChats(sessionService)
+	taskService.SetTaskEnds(taskEndService)
+	classService.SetTaskEnds(taskEndService)
 	conversationService := service.NewConversationService(sessionService, chatHistoryRepo, agents,
 		agent.NewClassifier(llmService), analyticsService, tutorAgentService)
 	setupService, err := service.NewSetupService(userRepo, cfg.SetupCode)
@@ -400,7 +404,12 @@ func runWorker(cfg *utils.Config) error {
 		handler.ReadyCheck{Name: "storage", Check: store.Ready},
 	)
 	srv := worker.NewServer(rdb, worker.Config{Concurrency: cfg.WorkerConcurrency, ShutdownTimeout: 30 * time.Second})
-	return worker.Run(ctx, srv, worker.NewMux(images))
+	sessionRepo := repository.NewSessionRepository(db)
+	taskRepo, classRepo := repository.NewTaskRepository(db), repository.NewClassRepository(db)
+	chats := service.NewSessionService(sessionRepo, taskRepo, classRepo, repository.NewEnrollmentRepository(db),
+		service.NewAnalyticsService(db))
+	ends := service.NewTaskEndService(taskRepo, classRepo, sessionRepo, chats)
+	return worker.Run(ctx, srv, worker.NewMux(images, ends))
 }
 
 func runScheduler(cfg *utils.Config) error {
@@ -420,7 +429,9 @@ func runScheduler(cfg *utils.Config) error {
 	}
 	defer rdb.Close()
 
-	jobs, err := scheduler.ApplyOverrides(scheduler.Jobs(queue.NewClient(rdb)), overrides)
+	taskRepo, classRepo := repository.NewTaskRepository(db), repository.NewClassRepository(db)
+	ends := service.NewTaskEndService(taskRepo, classRepo, repository.NewSessionRepository(db), nil)
+	jobs, err := scheduler.ApplyOverrides(scheduler.Jobs(queue.NewClient(rdb), ends), overrides)
 	if err != nil {
 		return err
 	}

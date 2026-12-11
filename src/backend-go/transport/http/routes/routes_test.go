@@ -419,3 +419,36 @@ func TestBodyReadersAreFlagged(t *testing.T) {
 		})
 	}
 }
+
+// PRD p.6, D-024 Q-4: one chat per student per task. The retired session
+// routes (list per task, end, resume, auto-end, delete) are gone, and
+// Complete task is there, for students.
+func TestOneChatPerTaskRoutes(t *testing.T) {
+	keys := map[string]bool{}
+	for _, k := range routeKeys(t) {
+		keys[k] = true
+	}
+	cases := []struct {
+		route string
+		want  bool
+	}{
+		{"POST /chat/sessions/task/:task_id", true},
+		{"POST /chat/sessions/:session_id/complete", true},
+		{"POST /chat/sessions/:session_id/stream", true},
+		{"GET /chat/sessions/task/:task_id", false},
+		{"POST /chat/sessions/:session_id/end", false},
+		{"POST /chat/sessions/:session_id/resume", false},
+		{"POST /chat/sessions/:session_id/auto-end", false},
+		{"DELETE /chat/sessions/:session_id", false},
+	}
+	for _, c := range cases {
+		t.Run(c.route, func(t *testing.T) {
+			if keys[c.route] != c.want {
+				t.Fatalf("route present = %v, want %v", keys[c.route], c.want)
+			}
+			if _, guarded := access[c.route]; guarded != c.want {
+				t.Fatalf("access entry present = %v, want %v", guarded, c.want)
+			}
+		})
+	}
+}

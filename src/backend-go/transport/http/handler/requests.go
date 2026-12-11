@@ -390,15 +390,6 @@ func parseChatRequest(errs *utils.Errors, raw any) chatRequest {
 	return req
 }
 
-func parseSessionCreate(errs *utils.Errors, raw any) *string {
-	obj, ok := errs.BodyObject(raw)
-	if !ok {
-		return nil
-	}
-	title, _ := errs.Str(obj, body, "title", utils.StrRule{Field: optionalNil, MaxLen: 255})
-	return title
-}
-
 // agentSectionMax bounds each prompt section; together they stay far
 // below any model's context.
 const agentSectionMax = 4000

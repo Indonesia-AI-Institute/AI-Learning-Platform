@@ -35,16 +35,39 @@ const (
 	TaskImageSweep = "task_image_sweep"
 )
 
+// DueTaskEnds finds the ended tasks whose chats are not locked yet (E-2);
+// service.TaskEndService.
+type DueTaskEnds interface {
+	Due(ctx context.Context, now time.Time) ([]queue.TaskEnd, error)
+}
+
 // Jobs is every registered job.
-func Jobs(q queue.Enqueuer) []Job {
+func Jobs(q queue.Enqueuer, ends DueTaskEnds) []Job {
 	return []Job{
 		{
-			// E-1..E-6. A stub until tasks can end (WP-3, D12) and chats are
-			// classified on the queue (WP-6): it finds nothing yet, but its
-			// runs are recorded like any job's.
+			// E-1..E-5: one task:end job per ended, unprocessed task; the
+			// worker locks its chats. Re-queuing chats stuck in Pending
+			// comes with the ICAP pipeline (WP-6).
 			Name: EndedTaskCheck,
 			Cron: "*/15 * * * *",
-			Find: func(context.Context, time.Time) (int, int, error) { return 0, 0, nil },
+			Find: func(ctx context.Context, tick time.Time) (int, int, error) {
+				due, err := ends.Due(ctx, tick)
+				if err != nil {
+					return 0, 0, err
+				}
+				enqueued := 0
+				for _, d := range due {
+					err := q.Enqueue(ctx, d.Task(queue.SourceScheduler))
+					switch {
+					case errors.Is(err, queue.ErrAlreadyQueued):
+					case err != nil:
+						return len(due), enqueued, err
+					default:
+						enqueued++
+					}
+				}
+				return len(due), enqueued, nil
+			},
 		},
 		{
 			// D-012 E-4: unattached task images, swept hourly by the worker.

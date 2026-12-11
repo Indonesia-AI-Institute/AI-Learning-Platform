@@ -36,7 +36,7 @@ func TestValidate(t *testing.T) {
 		jobs    []Job
 		wantErr string
 	}{
-		{"the registered jobs", Jobs(&fakeQueue{}), ""},
+		{"the registered jobs", Jobs(&fakeQueue{}, fakeEnds{}), ""},
 		{"descriptors", []Job{{Name: "a", Cron: "@hourly", Find: noop}, {Name: "b", Cron: "@every 1m", Find: noop}}, ""},
 		{"a name twice", []Job{{Name: "a", Cron: "* * * * *", Find: noop}, {Name: "a", Cron: "* * * * *", Find: noop}},
 			`"a" is registered twice`},
@@ -63,7 +63,7 @@ func TestRegisteredJobs(t *testing.T) {
 		{TaskImageSweep, "0 * * * *"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			for _, j := range Jobs(&fakeQueue{}) {
+			for _, j := range Jobs(&fakeQueue{}, fakeEnds{}) {
 				if j.Name == tc.name {
 					if j.Cron != tc.cron {
 						t.Errorf("cron = %q, want %q", j.Cron, tc.cron)
@@ -112,7 +112,7 @@ func TestApplyOverrides(t *testing.T) {
 		{"unknown job", map[string]string{"nope": "@hourly"}, "", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			registry := Jobs(&fakeQueue{})
+			registry := Jobs(&fakeQueue{}, fakeEnds{})
 			jobs, err := ApplyOverrides(registry, tc.overrides)
 			if (err != nil) != tc.wantErr {
 				t.Fatalf("err = %v", err)
@@ -138,7 +138,7 @@ func TestCheckPaused(t *testing.T) {
 		{"a typo", []string{"ended_tasks_check"}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if err := CheckPaused(Jobs(&fakeQueue{}), tc.paused); (err != nil) != tc.wantErr {
+			if err := CheckPaused(Jobs(&fakeQueue{}, fakeEnds{}), tc.paused); (err != nil) != tc.wantErr {
 				t.Errorf("err = %v", err)
 			}
 		})
@@ -161,13 +161,65 @@ func TestTaskImageSweepJob(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			q := &fakeQueue{err: tc.queueErr}
-			found, enqueued, err := Jobs(q)[1].Find(context.Background(), tick)
+			found, enqueued, err := Jobs(q, fakeEnds{})[1].Find(context.Background(), tick)
 			if found != 1 || enqueued != tc.wantEnqueued || (err != nil) != tc.wantErr {
 				t.Fatalf("found %d, enqueued %d, err %v", found, enqueued, err)
 			}
 			if tc.queueErr == nil && (len(q.tasks) != 1 || q.tasks[0].ID != "task_images:sweep:2026-12-09T03:00:00Z" ||
 				q.tasks[0].Type != queue.TypeTaskImageSweep || q.tasks[0].Source != queue.SourceScheduler) {
 				t.Errorf("task: %+v", q.tasks)
+			}
+		})
+	}
+}
+
+type fakeEnds struct {
+	due []queue.TaskEnd
+	err error
+}
+
+func (f fakeEnds) Due(context.Context, time.Time) ([]queue.TaskEnd, error) { return f.due, f.err }
+
+// The ended-task check (E-2): one task:end job per ended task, its ID from
+// the task and its end, so the same end is queued once and a moved end is
+// a new job (E-5).
+func TestEndedTaskCheckJob(t *testing.T) {
+	tick := time.Date(2026, 12, 18, 0, 15, 0, 0, model.SchoolZone)
+	a, b := uuid.MustParse("00000000-0000-0000-0000-00000000000a"), uuid.MustParse("00000000-0000-0000-0000-00000000000b")
+	end := time.Date(2026, 12, 17, 23, 59, 0, 0, model.SchoolZone)
+	two := []queue.TaskEnd{{TaskID: a, End: end}, {TaskID: b, End: end}}
+	for _, tc := range []struct {
+		name         string
+		ends         fakeEnds
+		queueErr     error
+		wantFound    int
+		wantEnqueued int
+		wantErr      bool
+		wantIDs      []string
+	}{
+		{"nothing ended", fakeEnds{}, nil, 0, 0, false, nil},
+		{"two ended tasks", fakeEnds{due: two}, nil, 2, 2, false, []string{
+			"task_end:00000000-0000-0000-0000-00000000000a:1797526740",
+			"task_end:00000000-0000-0000-0000-00000000000b:1797526740"}},
+		{"already queued is success", fakeEnds{due: two}, queue.ErrAlreadyQueued, 2, 0, false, nil},
+		{"queue down", fakeEnds{due: two}, errors.New("redis down"), 2, 0, true, nil},
+		{"database down", fakeEnds{err: errors.New("db down")}, nil, 0, 0, true, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			q := &fakeQueue{err: tc.queueErr}
+			found, enqueued, err := Jobs(q, tc.ends)[0].Find(context.Background(), tick)
+			if found != tc.wantFound || enqueued != tc.wantEnqueued || (err != nil) != tc.wantErr {
+				t.Fatalf("found %d, enqueued %d, err %v", found, enqueued, err)
+			}
+			var ids []string
+			for _, task := range q.tasks {
+				if task.Type != queue.TypeTaskEnd || task.Source != queue.SourceScheduler {
+					t.Errorf("task: %+v", task)
+				}
+				ids = append(ids, task.ID)
+			}
+			if tc.queueErr == nil && !reflect.DeepEqual(ids, tc.wantIDs) {
+				t.Errorf("ids %v, want %v", ids, tc.wantIDs)
 			}
 		})
 	}

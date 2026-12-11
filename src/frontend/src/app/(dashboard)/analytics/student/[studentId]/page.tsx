@@ -7,6 +7,7 @@ import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { analyticsService, PromptClassificationRow } from "@/services/analytics.service";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { STATUS_LABEL, STATUS_VARIANT } from "@/lib/taskStatus";
 import { ArrowLeft, MessageSquare, ChevronDown, ChevronUp } from "lucide-react";
 import { cn } from "@/lib/utils";
 import ReactMarkdown from "react-markdown";
@@ -158,15 +159,13 @@ function SessionCard({ session }: { session: ChatSession }) {
         <div className="space-y-0.5 flex-1 min-w-0">
           <div className="flex items-center gap-2">
             <p className="text-sm font-medium truncate">
-              {session.title ?? "Untitled session"}
+              {session.task_title ?? "Task"}
             </p>
-            <Badge variant={session.is_active ? "success" : "neutral"} dot={session.is_active}>
-              {session.is_active ? "Active" : "Ended"}
-            </Badge>
+            <Badge variant={STATUS_VARIANT[session.status]}>{STATUS_LABEL[session.status]}</Badge>
           </div>
           <p className="text-xs text-muted-foreground pl-3.5">
             {new Date(session.created_at).toLocaleString()}
-            {session.ended_at && ` → ${new Date(session.ended_at).toLocaleString()}`}
+            {session.completed_at && ` → ${new Date(session.completed_at).toLocaleString()}`}
           </p>
         </div>
         {expanded

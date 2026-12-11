@@ -70,8 +70,15 @@ admins.
 `end_date` are plain dates; `model.ClassState` makes Upcoming, Active or
 Ended from them on the school day (`model.SchoolDay`, UTC+7). Never store
 a state, and never compare a date with `time.Now()` directly. Chats open
-only while Active (`SessionService.ChatOpen`, checked on start and on
-every message); students join with a code while Upcoming or Active.
+only while Active and until the task ends (`SessionService.ChatOpen`,
+checked on start and on every message); students join with a code while
+Upcoming or Active. A task ends at its due date, else at the class end
+day's 23:59 WIB (`model.TaskEnd`). A student has one chat per task
+(D-024, unique `uq_chat_sessions_student_task`): `SessionService.Start`
+returns the existing one. Only the chat's student writes, and a chat is
+read-only once completed by the student or locked by the task end
+(`model.ReadOnly`, `SessionService.CanSend`); extending the due date or
+the class end reopens TASK_END chats (`TaskEndService.Reopen`).
 
 **9. File bytes live in object storage, never in Postgres (D-010).**
 `repository/storage.Store` is the bucket (MinIO over S3, `storage.Memory`
@@ -133,7 +140,9 @@ Only the lease holder schedules (`scheduler:leader`); a run claims its
 tick before starting, is recorded in `scheduler_runs`, and is never
 retried by Asynq (the next tick is the retry). Do not start goroutine
 tickers in the API for periodic work: register a job in
-`scheduler.Jobs` and a handler in `worker.NewMux`. Today's per-prompt
+`scheduler.Jobs` and a handler in `worker.NewMux` (e.g. `ended_task_check`
+enqueues one `task:end` per ended task, `task_end:<id>:<end unix>`, and
+the worker completes its open chats). Today's per-prompt
 classifier goroutine is the known exception until WP-6 (D-003).
 
 **13. Unit tests are table-driven.** A slice of named cases looped with

@@ -81,10 +81,9 @@ compile to the literal string `"undefined"`.
 `${getApiUrl()}/chat/sessions/{id}/stream` with `credentials: "include"`
 (so the auth cookie rides along) and reads the response body as an SSE-style
 token stream, appending to a `streamingContent` state as chunks arrive.
-It also registers a cleanup effect that fires `POST .../auto-end` when a
-student navigates away mid-session, using refs (not state) so the
-unmount handler always sees the latest `sessionId`/`isSessionActive`
-rather than a stale closure.
+A refused send (`403`: the task was completed or ended) removes the
+optimistic message and calls `onLocked`, so the page swaps the input for
+the read-only note (D-024).
 
 ## Project layout
 

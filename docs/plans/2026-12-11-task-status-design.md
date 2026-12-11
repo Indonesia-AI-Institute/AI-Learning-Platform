@@ -1,7 +1,7 @@
 # WP-3: Task status per student, Complete task, task end lock — design and plan
 
 **Date:** 2026-12-11
-**Status:** approved 2026-12-11 (D-024), in progress
+**Status:** approved 2026-12-11 (D-024); built and verified 2026-12-11 (E2E 24/24, `evidence/2026-12-11-task-status/`)
 **WP:** WP-3 (`/Users/Project/IAII/docs/roadmap.md`), the slice after the editor (v2.0.0)
 **Sources:**
 - PRD p.6 (Chat entity: "One chat per student per task"), p.7 (task status per

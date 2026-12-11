@@ -18,9 +18,21 @@ func NewTaskHandler(svc *service.TaskService) *TaskHandler { return &TaskHandler
 func taskList(vs []service.TaskView) []model.TaskResponse {
 	out := make([]model.TaskResponse, len(vs))
 	for i := range vs {
-		out[i] = model.NewTaskResponse(&vs[i].Task, vs[i].Class)
+		out[i] = taskViewResponse(&vs[i])
 	}
 	return out
+}
+
+// taskViewResponse renders a task with, for a student, their own status
+// and chat (S-4, D-024).
+func taskViewResponse(v *service.TaskView) model.TaskResponse {
+	r := model.NewTaskResponse(&v.Task, v.Class)
+	if v.My != nil {
+		status := v.My.Status
+		r.MyStatus = &status
+		r.MyChatID = v.My.ChatID
+	}
+	return r
 }
 
 // Create adds a task to a class the user manages.
@@ -64,7 +76,7 @@ func (h *TaskHandler) Detail(c echo.Context) error {
 	if err != nil {
 		return serviceError(err, http.StatusNotFound)
 	}
-	return c.JSON(http.StatusOK, model.NewTaskResponse(&v.Task, v.Class))
+	return c.JSON(http.StatusOK, taskViewResponse(v))
 }
 
 func (h *TaskHandler) Update(c echo.Context) error {

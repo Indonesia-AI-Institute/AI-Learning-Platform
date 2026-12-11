@@ -111,7 +111,7 @@ container, so the image's `HEALTHCHECK` works for all three.
 
 | Job | Cron | Does |
 |---|---|---|
-| `ended_task_check` | `*/15 * * * *` | E-1..E-6. A stub that finds nothing until tasks can end (WP-3) and chats are classified on the queue (WP-6); its runs are recorded |
+| `ended_task_check` | `*/15 * * * *` | E-1..E-6 (D-024): enqueues `task:end` (ID `task_end:<task>:<end unix>`) for each task whose end (due date, else class end 23:59 WIB) has passed and is not processed; the worker completes its open chats as `TASK_END` and marks the task. Classifying them on the queue is WP-6 |
 | `task_image_sweep` | `0 * * * *` | enqueues `task_images:sweep` (ID per tick); the worker deletes task images no save used within 24 h (D-012 E-4) |
 
 Adding a job: add it to `scheduler.Jobs`; adding a task type: a constant
@@ -328,6 +328,16 @@ the copy in the student's class.
 - **Chats** open only while the class is Active: in an Upcoming class
   starting a chat is `403` "Chats open on <date>.", in an Ended class
   sending is `403` (read-only).
+- **One chat per task** (D-024, PRD S-4..S-6, E-1..E-6): `POST
+  /chat/sessions` returns the student's chat for the task (`201` new,
+  `200` existing); `POST /chat/sessions/{id}/complete` (student, at
+  least one message) makes it read-only. A task ends at its due date,
+  else at the class end day 23:59 WIB; after that a new chat or a send is
+  `403` "This task ended on <day>.", and `ended_task_check` locks open
+  chats (`completed_by` `task_end`). Extending the due date or the class
+  end reopens them; a student's own Complete stays. Tasks carry
+  `ends_at`, `ended` and, for a student, `my_status` (`not_started`,
+  `in_progress`, `completed`) and `my_chat_id`.
 - **Tasks** (PRD p.7): title 3–120, instructions (required), optional
   due date (the web app saves 23:59 Asia/Jakarta, D-012), an agent;
   newest first. Deleting a task deletes its chats and images; deleting a

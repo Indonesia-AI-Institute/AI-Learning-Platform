@@ -45,6 +45,11 @@ type UserRepository interface {
 	// admin role, and *RoleDataError when rows of the old role's data
 	// would be left pointing at a user whose new role cannot hold them.
 	ChangeRole(ctx context.Context, id uuid.UUID, to model.UserRole, by uuid.UUID) (*model.User, error)
+	// ChangeStatusAndRole is ChangeStatus that also sets the role, in the
+	// same transaction, with ChangeRole's data guards (an approval with a
+	// changed role, PRD R-7). A nil role is plain ChangeStatus.
+	ChangeStatusAndRole(ctx context.Context, id uuid.UUID, from []model.UserStatus, to model.UserStatus,
+		role *model.UserRole, by uuid.UUID) (*model.User, error)
 	// AdminRows returns the admin users table's per-user aggregates for
 	// the given users, in a bounded number of queries however many ids
 	// are passed. Users with nothing to report are absent from the map.
@@ -232,6 +237,16 @@ func (r *userRepository) CreateFirstAdmin(ctx context.Context, u *model.User) er
 }
 
 func (r *userRepository) ChangeStatus(ctx context.Context, id uuid.UUID, from []model.UserStatus, to model.UserStatus, by uuid.UUID) (*model.User, error) {
+	return r.ChangeStatusAndRole(ctx, id, from, to, nil, by)
+}
+
+// ChangeStatusAndRole is ChangeStatus that may also set the role in the
+// same transaction, for an approval that changes the requested role (PRD
+// R-7, AS-2): either both land or neither does. The role guards are the
+// ones ChangeRole applies (planRoleChange, RoleDataError); a role equal to
+// the current one writes no role.
+func (r *userRepository) ChangeStatusAndRole(ctx context.Context, id uuid.UUID, from []model.UserStatus,
+	to model.UserStatus, role *model.UserRole, by uuid.UUID) (*model.User, error) {
 	var out *model.User
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Exec(adminLock).Error; err != nil {
@@ -277,13 +292,19 @@ func (r *userRepository) ChangeStatus(ctx context.Context, id uuid.UUID, from []
 		// The audit fields are written in the same statement as the
 		// status, so they can never describe a different transition.
 		now := utils.Now()
-		if err := tx.Model(&model.User{}).Where("id = ?", id).
-			Updates(map[string]any{
-				"status":            to,
-				"updated_at":        now,
-				"status_changed_by": by,
-				"status_changed_at": now,
-			}).Error; err != nil {
+		fields := map[string]any{
+			"status":            to,
+			"updated_at":        now,
+			"status_changed_by": by,
+			"status_changed_at": now,
+		}
+		if role != nil && *role != u.Role {
+			if err := roleDataCheck(tx, id, planRoleChange(u.Role, u.Status, *role)); err != nil {
+				return err
+			}
+			fields["role"] = *role
+		}
+		if err := tx.Model(&model.User{}).Where("id = ?", id).Updates(fields).Error; err != nil {
 			return err
 		}
 		out, err = findOne[model.User](tx.Where("id = ?", id))
@@ -328,6 +349,30 @@ func planRoleChange(cur model.UserRole, status model.UserStatus, to model.UserRo
 		classes:     to == model.RoleStudent,
 		enrollments: cur == model.RoleStudent,
 	}
+}
+
+// roleDataCheck refuses a role change that would leave classes or
+// enrollments with a user whose new role cannot hold them.
+func roleDataCheck(tx *gorm.DB, id uuid.UUID, plan rolePlan) error {
+	if plan.classes {
+		var n int64
+		if err := tx.Model(&model.Class{}).Where("owner_id = ?", id).Count(&n).Error; err != nil {
+			return err
+		}
+		if n > 0 {
+			return &RoleDataError{Kind: RoleDataClasses, N: n}
+		}
+	}
+	if plan.enrollments {
+		var n int64
+		if err := tx.Model(&model.Enrollment{}).Where("student_id = ?", id).Count(&n).Error; err != nil {
+			return err
+		}
+		if n > 0 {
+			return &RoleDataError{Kind: RoleDataEnrollments, N: n}
+		}
+	}
+	return nil
 }
 
 // ChangeRole is a role change done the way ChangeStatus does a status
@@ -381,23 +426,8 @@ func (r *userRepository) ChangeRole(ctx context.Context, id uuid.UUID, to model.
 		// such lock) is still possible; the window is one statement
 		// wide, and closing it fully would need a database constraint,
 		// which belongs to Alembic in src/backend.
-		if plan.classes {
-			var n int64
-			if err := tx.Model(&model.Class{}).Where("owner_id = ?", id).Count(&n).Error; err != nil {
-				return err
-			}
-			if n > 0 {
-				return &RoleDataError{Kind: RoleDataClasses, N: n}
-			}
-		}
-		if plan.enrollments {
-			var n int64
-			if err := tx.Model(&model.Enrollment{}).Where("student_id = ?", id).Count(&n).Error; err != nil {
-				return err
-			}
-			if n > 0 {
-				return &RoleDataError{Kind: RoleDataEnrollments, N: n}
-			}
+		if err := roleDataCheck(tx, id, plan); err != nil {
+			return err
 		}
 		// Only the role: status_changed_by/at describe a status change,
 		// which this is not.

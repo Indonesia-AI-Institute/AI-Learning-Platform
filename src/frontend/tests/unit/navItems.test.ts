@@ -10,8 +10,13 @@ describe("navItemsFor", () => {
   // literacy test sees only the test (PRD p.21–22). The student menu shows
   // until the user is known.
   const cases: { name: string; role: Role; gate?: boolean; labels: string[]; hrefs?: string[] }[] = [
-    { name: "admin", role: "admin", labels: ["Dashboard", "Users", "Tutor agents", "Classes", "Tasks", "Analytics"] },
-    { name: "admin is never gated", role: "admin", gate: true, labels: ["Dashboard", "Users", "Tutor agents", "Classes", "Tasks", "Analytics"] },
+    {
+      name: "admin (PRD p.16, D-021)",
+      role: "admin",
+      labels: ["Dashboard", "Users", "Tutor agents", "Literacy test", "Classes", "Settings"],
+      hrefs: ["/dashboard", "/admin/users", "/admin/agents", "/literacy/results", "/admin/classes", "/admin/settings"],
+    },
+    { name: "admin is never gated", role: "admin", gate: true, labels: ["Dashboard", "Users", "Tutor agents", "Literacy test", "Classes", "Settings"] },
     {
       name: "teacher",
       role: "teacher",

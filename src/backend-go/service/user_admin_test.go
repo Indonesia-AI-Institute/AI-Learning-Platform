@@ -62,7 +62,7 @@ func TestStatusTransitions(t *testing.T) {
 			if c.ownsClass {
 				repo = ownsClassesUsers{}
 			}
-			u, err := c.call(NewUserAdminService(repo, nil, nil), context.Background(), admin, target)
+			u, err := c.call(NewUserAdminService(repo, nil, nil, nil), context.Background(), admin, target)
 			if c.wantErr != nil {
 				if err == nil {
 					t.Fatal("expected the change to be refused")
@@ -152,7 +152,7 @@ func TestAdminUserRowsColumns(t *testing.T) {
 			if c.data != nil {
 				repo.data[u.ID] = *c.data
 			}
-			rows, err := NewUserAdminService(repo, nil, nil).ListRows(context.Background(), repository.UserFilter{}, 0, 50)
+			rows, err := NewUserAdminService(repo, nil, nil, nil).ListRows(context.Background(), repository.UserFilter{}, 0, 50)
 			if err != nil || len(rows) != 1 {
 				t.Fatalf("rows %v err %v", rows, err)
 			}
@@ -193,7 +193,7 @@ func TestAdminUserRowsFetchAggregatesInOneBatch(t *testing.T) {
 			for range c.users {
 				repo.users = append(repo.users, model.User{ID: uuid.New(), Role: model.RoleStudent, Status: model.StatusActive})
 			}
-			rows, err := NewUserAdminService(repo, nil, nil).ListRows(context.Background(), repository.UserFilter{}, 0, 50)
+			rows, err := NewUserAdminService(repo, nil, nil, nil).ListRows(context.Background(), repository.UserFilter{}, 0, 50)
 			if err != nil || len(rows) != c.users {
 				t.Fatalf("%d rows, err %v", len(rows), err)
 			}
@@ -253,7 +253,28 @@ func detailService(users []*model.User, data map[uuid.UUID]repository.AdminRowDa
 	for _, u := range users {
 		repo.byID[u.ID] = u
 	}
-	return NewUserAdminService(repo, nil, roll)
+	return NewUserAdminService(repo, nil, roll, &fakeInsights{})
+}
+
+// fakeInsights is the admin insights repository for the user detail: a
+// student's attempt, chats and role data. Anything else panics.
+type fakeInsights struct {
+	repository.AdminInsightsRepository
+	attempt *model.LiteracyAttempt
+	chats   []repository.UserChatRow
+	data    repository.RoleData
+}
+
+func (f *fakeInsights) UserAttempt(context.Context, uuid.UUID) (*model.LiteracyAttempt, error) {
+	return f.attempt, nil
+}
+
+func (f *fakeInsights) UserChats(_ context.Context, _ uuid.UUID, limit int) ([]repository.UserChatRow, error) {
+	return f.chats[:min(limit, len(f.chats))], nil
+}
+
+func (f *fakeInsights) RoleData(context.Context, uuid.UUID) (repository.RoleData, error) {
+	return f.data, nil
 }
 
 func student(id uuid.UUID) *model.User {
@@ -266,7 +287,7 @@ func student(id uuid.UUID) *model.User {
 // it. An unknown or soft-deleted account is not found (a ValueError, 404).
 // The audit is null when never changed; a missing acting admin leaves the
 // name null without failing; a soft-deleted one keeps their name.
-// Literacy scores serialise as null, never 0.
+// A student with no attempt reads "not_taken", with no recent chats.
 func TestAdminUserDetail(t *testing.T) {
 	changed := time.Date(2026, 11, 28, 10, 30, 0, 0, time.UTC)
 	type world struct {
@@ -315,16 +336,16 @@ func TestAdminUserDetail(t *testing.T) {
 			u := changedBy(a.ID)
 			return world{users: []*model.User{u, a}, target: u.ID}
 		}, wantByName: strp("Pak Budi"), wantChanged: true, wantNames: []string{}},
-		{name: "literacy scores are null", setup: func() world {
+		{name: "literacy not taken, no chats", setup: func() world {
 			u := student(uuid.New())
 			return world{users: []*model.User{u}, target: u.ID}
-		}, wantNames: []string{}, wantJSON: []string{`"ai_literacy_score":null`, `"general_literacy_score":null`}},
+		}, wantNames: []string{}, wantJSON: []string{`"literacy":{"status":"not_taken","score":null`, `"recent_chats":[]`}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			w := c.setup()
 			roll := &fakeRollup{sessions: 7, prompts: 42}
-			d, err := detailService(w.users, w.data, roll).Detail(context.Background(), w.target)
+			d, err := detailService(w.users, w.data, roll).Detail(context.Background(), activeAdmin(), w.target)
 			if c.wantNotFound {
 				if _, ok := IsValueError(err); !ok || d != nil {
 					t.Fatalf("got %+v, %T %v; want a ValueError and no record", d, err, err)
@@ -345,9 +366,6 @@ func TestAdminUserDetail(t *testing.T) {
 			}
 			if d.TotalSessions != 7 || d.TotalPrompts != 42 || len(roll.asked) != 1 || roll.asked[0] != w.target {
 				t.Errorf("rollup %d/%d asked %v", d.TotalSessions, d.TotalPrompts, roll.asked)
-			}
-			if d.AILiteracyScore != nil || d.GeneralLiteracyScore != nil {
-				t.Errorf("literacy scores %v %v", d.AILiteracyScore, d.GeneralLiteracyScore)
 			}
 			body, _ := json.Marshal(d)
 			for _, want := range c.wantJSON {
@@ -450,7 +468,7 @@ func TestChangeRole(t *testing.T) {
 				target = admin.ID
 			}
 			repo := &roleUsers{t: t, err: c.repoErr}
-			u, err := NewUserAdminService(repo, nil, nil).ChangeRole(context.Background(), admin, target, c.to)
+			u, err := NewUserAdminService(repo, nil, nil, nil).ChangeRole(context.Background(), admin, target, c.to)
 			if c.wantCalls >= 0 && len(repo.calls) != c.wantCalls {
 				t.Fatalf("repository calls %v, want %d", repo.calls, c.wantCalls)
 			}

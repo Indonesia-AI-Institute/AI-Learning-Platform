@@ -226,6 +226,7 @@ func newServer(bg context.Context, cfg *utils.Config, db *gorm.DB, rdb redis.Uni
 	taskImageRepo := repository.NewTaskImageRepository(db)
 	literacyRepo := repository.NewLiteracyRepository(db)
 	teacherDashboardRepo := repository.NewTeacherDashboardRepository(db)
+	adminInsightsRepo := repository.NewAdminInsightsRepository(db)
 	literacyTestRepo := repository.NewLiteracyTestRepository(db)
 	studentDashboardRepo := repository.NewStudentDashboardRepository(db)
 	// [REPOS-INIT]
@@ -254,7 +255,8 @@ func newServer(bg context.Context, cfg *utils.Config, db *gorm.DB, rdb redis.Uni
 	if err != nil {
 		return nil, err
 	}
-	userAdminService := service.NewUserAdminService(userRepo, classRepo, analyticsService)
+	userAdminService := service.NewUserAdminService(userRepo, classRepo, analyticsService, adminInsightsRepo)
+	adminDashboardService := service.NewAdminDashboardService(userRepo, adminInsightsRepo)
 	catalogService := service.NewAdminCatalogService(catalogRepo, classService, taskService)
 	materialService := service.NewMaterialService(materialRepo, classRepo, store)
 	classService.AddFiles(materialService)
@@ -280,7 +282,7 @@ func newServer(bg context.Context, cfg *utils.Config, db *gorm.DB, rdb redis.Uni
 	chatHandler := handler.NewChatHandler(sessionService, conversationService)
 	analyticsHandler := handler.NewAnalyticsHandler(analyticsService, sessionService)
 	setupHandler := handler.NewSetupHandler(setupService)
-	adminHandler := handler.NewAdminHandler(userAdminService)
+	adminHandler := handler.NewAdminHandler(userAdminService, adminDashboardService)
 	agentHandler := handler.NewAgentHandler(tutorAgentService)
 	catalogHandler := handler.NewCatalogHandler(catalogService, materialService, classCopyService)
 	taskImageHandler := handler.NewTaskImageHandler(taskImageService)

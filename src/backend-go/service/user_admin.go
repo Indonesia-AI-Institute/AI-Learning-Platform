@@ -16,9 +16,10 @@ import (
 // registrations, suspend and reactivate, create accounts and reset
 // passwords. Every method is for an admin caller (the route checks it).
 type UserAdminService struct {
-	users   repository.UserRepository
-	classes repository.ClassRepository
-	rollup  userRollup
+	users    repository.UserRepository
+	classes  repository.ClassRepository
+	rollup   userRollup
+	insights repository.AdminInsightsRepository
 }
 
 // userRollup is the one thing the user-detail screen needs from
@@ -31,9 +32,12 @@ type userRollup interface {
 }
 
 func NewUserAdminService(users repository.UserRepository,
-	classes repository.ClassRepository, rollup userRollup) *UserAdminService {
-	return &UserAdminService{users: users, classes: classes, rollup: rollup}
+	classes repository.ClassRepository, rollup userRollup, insights repository.AdminInsightsRepository) *UserAdminService {
+	return &UserAdminService{users: users, classes: classes, rollup: rollup, insights: insights}
 }
+
+// recentChatsSize is how many chats the admin user detail lists.
+const recentChatsSize = 3
 
 func (s *UserAdminService) List(ctx context.Context, f repository.UserFilter, skip, limit int) ([]model.User, error) {
 	return s.users.List(ctx, f, skip, limit)
@@ -82,7 +86,7 @@ func (s *UserAdminService) ListRows(ctx context.Context, f repository.UserFilter
 //
 // The screen's session list and category breakdown are separate routes an
 // admin may already call, so they are deliberately not part of this body.
-func (s *UserAdminService) Detail(ctx context.Context, id uuid.UUID) (*model.AdminUserDetail, error) {
+func (s *UserAdminService) Detail(ctx context.Context, admin *model.User, id uuid.UUID) (*model.AdminUserDetail, error) {
 	u, err := s.users.Get(ctx, id)
 	if err != nil {
 		return nil, err
@@ -92,7 +96,8 @@ func (s *UserAdminService) Detail(ctx context.Context, id uuid.UUID) (*model.Adm
 	if u == nil || u.IsDeleted {
 		return nil, valueErr("User not found.")
 	}
-	out := model.AdminUserDetail{UserResponse: model.NewUserResponse(u), ClassNames: []string{}}
+	out := model.AdminUserDetail{UserResponse: model.NewUserResponse(u), ClassNames: []string{},
+		RecentChats: []model.AdminUserChat{}}
 
 	data, err := s.users.AdminRows(ctx, []uuid.UUID{u.ID})
 	if err != nil {
@@ -127,7 +132,92 @@ func (s *UserAdminService) Detail(ctx context.Context, id uuid.UUID) (*model.Adm
 		return nil, err
 	}
 	out.TotalSessions, out.TotalPrompts = activity.TotalSessions, activity.TotalPrompts
+
+	if u.Role == model.RoleStudent {
+		if out.Literacy, err = s.literacy(ctx, u.ID); err != nil {
+			return nil, err
+		}
+		chats, err := s.insights.UserChats(ctx, u.ID, recentChatsSize)
+		if err != nil {
+			return nil, err
+		}
+		for _, c := range chats {
+			out.RecentChats = append(out.RecentChats, model.AdminUserChat{SessionID: c.SessionID,
+				TaskTitle: c.TaskTitle, ClassName: c.ClassName, At: utils.IsoTime{Time: c.At}, Messages: c.Messages})
+		}
+	}
+	if out.RoleOptions, err = s.roleOptions(ctx, admin, u); err != nil {
+		return nil, err
+	}
 	return &out, nil
+}
+
+// literacy is a student's one literacy result (PRD A-4, D-021): not
+// taken, in progress, grading (an essay Pending or Failed), or final with
+// its score.
+func (s *UserAdminService) literacy(ctx context.Context, studentID uuid.UUID) (*model.AdminUserLiteracy, error) {
+	a, err := s.insights.UserAttempt(ctx, studentID)
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case a == nil:
+		return &model.AdminUserLiteracy{Status: model.LiteracyNotTaken}, nil
+	case a.Status != model.AttemptSubmitted:
+		return &model.AdminUserLiteracy{Status: model.LiteracyInProgress}, nil
+	}
+	out := &model.AdminUserLiteracy{Status: model.LiteracyGrading, SubmittedAt: utils.IsoTimePtr(a.SubmittedAt)}
+	if a.IsFinal {
+		score, max := a.MCScore+a.EssayScore, a.MCMax+a.EssayMax
+		out.Status, out.Score, out.MaxScore, out.Percent = model.LiteracyFinal, &score, &max, literacyPercent(score, max)
+	}
+	return out, nil
+}
+
+// roleOptions says which roles the account may move to now, with the
+// reason a role is not open, in the words ChangeRole would refuse with.
+// The server checks again when the role is changed.
+func (s *UserAdminService) roleOptions(ctx context.Context, admin, u *model.User) ([]model.RoleOption, error) {
+	data, err := s.insights.RoleData(ctx, u.ID)
+	if err != nil {
+		return nil, err
+	}
+	lastAdmin := false
+	if u.Role == model.RoleAdmin && u.Status == model.StatusActive {
+		counts, err := s.users.CountByRoleAndStatus(ctx)
+		if err != nil {
+			return nil, err
+		}
+		lastAdmin = people(counts).Admins <= 1
+	}
+	out := make([]model.RoleOption, 0, 3)
+	for _, r := range []model.UserRole{model.RoleStudent, model.RoleTeacher, model.RoleAdmin} {
+		reason := roleBlock(u, admin, r, data, lastAdmin)
+		opt := model.RoleOption{Role: r.APIValue(), Allowed: reason == ""}
+		if reason != "" {
+			opt.Reason = &reason
+		}
+		out = append(out, opt)
+	}
+	return out, nil
+}
+
+// roleBlock is why u cannot move to role r now, or "" when it can (or
+// already has it).
+func roleBlock(u, admin *model.User, r model.UserRole, data repository.RoleData, lastAdmin bool) string {
+	switch {
+	case r == u.Role:
+		return ""
+	case u.ID == admin.ID:
+		return "You cannot change the role of your own account."
+	case lastAdmin:
+		return "You cannot change the role of the last active admin."
+	case r == model.RoleStudent && data.OwnedClasses > 0:
+		return roleDataMessage(&repository.RoleDataError{Kind: repository.RoleDataClasses, N: data.OwnedClasses})
+	case u.Role == model.RoleStudent && data.Enrollments > 0:
+		return roleDataMessage(&repository.RoleDataError{Kind: repository.RoleDataEnrollments, N: data.Enrollments})
+	}
+	return ""
 }
 
 func (s *UserAdminService) Summary(ctx context.Context) (model.UserSummary, error) {
@@ -160,13 +250,19 @@ func (s *UserAdminService) Summary(ctx context.Context) (model.UserSummary, erro
 	return out, err
 }
 
-// Create makes an active account of any role with a generated temporary
-// password, which its owner must replace at first sign-in. The password is
-// returned to the admin this once.
+// Create makes an active account of any role with the password the admin
+// typed, or a generated one when they typed none (AS-1, D-021). Either way
+// its owner must replace it at first sign-in (PRD p.3: always set), and it
+// is returned to the admin this once.
 func (s *UserAdminService) Create(ctx context.Context, in RegisterInput) (*model.User, string, error) {
-	password, err := utils.NewTemporaryPassword()
-	if err != nil {
-		return nil, "", err
+	password := in.Password
+	if password == "" {
+		var err error
+		if password, err = utils.NewTemporaryPassword(); err != nil {
+			return nil, "", err
+		}
+	} else if !utils.PasswordFits(password) {
+		return nil, "", valueErr(utils.PasswordRuleMessage)
 	}
 	in.Password = password
 	u, err := newUser(in)
@@ -197,6 +293,33 @@ var (
 
 func (s *UserAdminService) Approve(ctx context.Context, admin *model.User, id uuid.UUID) (*model.User, error) {
 	return s.change(ctx, admin, id, approve)
+}
+
+// ApproveAs approves a registration with the role the admin confirmed or
+// chose (PRD R-7, AS-2): Teacher or Student, never Admin. The role and the
+// status change in one transaction. A nil role is a plain Approve.
+func (s *UserAdminService) ApproveAs(ctx context.Context, admin *model.User, id uuid.UUID, role *model.UserRole) (*model.User, error) {
+	if role == nil {
+		return s.Approve(ctx, admin, id)
+	}
+	if *role == model.RoleAdmin {
+		return nil, valueErr("Admin accounts can only be created by an Admin.")
+	}
+	if id == admin.ID {
+		return nil, conflictErr("You cannot approve your own account.")
+	}
+	u, err := s.users.ChangeStatusAndRole(ctx, id, approve.from, approve.to, role, admin.ID)
+	var bad *repository.StatusConflictError
+	var data *repository.RoleDataError
+	switch {
+	case errors.Is(err, repository.ErrUserNotFound):
+		return nil, valueErr("User not found.")
+	case errors.As(err, &bad):
+		return nil, conflictErr("Cannot approve a user who is " + bad.Current.APIValue() + ".")
+	case errors.As(err, &data):
+		return nil, conflictErr(roleDataMessage(data))
+	}
+	return u, err
 }
 
 func (s *UserAdminService) Reject(ctx context.Context, admin *model.User, id uuid.UUID) (*model.User, error) {

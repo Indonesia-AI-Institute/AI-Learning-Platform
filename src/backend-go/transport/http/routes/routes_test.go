@@ -1,8 +1,13 @@
 package routes
 
 import (
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
+	"reflect"
 	"sort"
 	"strings"
 	"testing"
@@ -221,7 +226,7 @@ func testRouter() *Router {
 		Chat:       handler.NewChatHandler(nil, nil),
 		Analytics:  handler.NewAnalyticsHandler(nil, nil),
 		Setup:      handler.NewSetupHandler(nil),
-		Admin:      handler.NewAdminHandler(nil),
+		Admin:      handler.NewAdminHandler(nil, nil),
 		Agent:      handler.NewAgentHandler(nil),
 		Catalog:    handler.NewCatalogHandler(nil, nil, nil),
 		TaskImage:  handler.NewTaskImageHandler(nil),
@@ -339,6 +344,77 @@ func TestJoiningNeedsAnInvitationCode(t *testing.T) {
 		t.Run(k, func(t *testing.T) {
 			if path != "/enrollments/join" {
 				t.Fatalf("POST %s enrolls without a code", path)
+			}
+		})
+	}
+}
+
+// A handler that reads middleware.Body gets utils.Missing unless its route
+// is in withBody: the approve route's optional role (PRD R-7) was silently
+// dropped that way, and only the E2E run caught it. Every route whose
+// handler method reads the body directly must be flagged.
+func TestBodyReadersAreFlagged(t *testing.T) {
+	// Handler type name -> Router field, e.g. "AdminHandler" -> "Admin".
+	field := map[string]string{}
+	rt := reflect.TypeOf(Router{})
+	for i := 0; i < rt.NumField(); i++ {
+		field[rt.Field(i).Type.Elem().Name()] = rt.Field(i).Name
+	}
+	files, err := filepath.Glob("../handler/*.go")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("handler sources: %v", err)
+	}
+	readers := map[string]bool{} // "Admin.Approve"
+	fset := token.NewFileSet()
+	for _, f := range files {
+		if strings.HasSuffix(f, "_test.go") {
+			continue
+		}
+		file, err := parser.ParseFile(fset, f, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, d := range file.Decls {
+			fn, ok := d.(*ast.FuncDecl)
+			if !ok || fn.Recv == nil || fn.Body == nil {
+				continue
+			}
+			star, ok := fn.Recv.List[0].Type.(*ast.StarExpr)
+			if !ok {
+				continue
+			}
+			recv, ok := star.X.(*ast.Ident)
+			if !ok || field[recv.Name] == "" {
+				continue
+			}
+			ast.Inspect(fn.Body, func(n ast.Node) bool {
+				if sel, ok := n.(*ast.SelectorExpr); ok && sel.Sel.Name == "Body" {
+					if x, ok := sel.X.(*ast.Ident); ok && x.Name == "middleware" {
+						readers[field[recv.Name]+"."+fn.Name.Name] = true
+					}
+				}
+				return true
+			})
+		}
+	}
+	rf, err := loadRoutes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []routeDef
+	for _, r := range rf.Routes {
+		if readers[r.Handler] {
+			cases = append(cases, r)
+		}
+	}
+	if len(cases) < 20 {
+		t.Fatalf("found only %d body-reading routes; the scan is broken", len(cases))
+	}
+	for _, r := range cases {
+		key := r.Method + " " + r.Path
+		t.Run(key, func(t *testing.T) {
+			if !withBody[key] {
+				t.Errorf("%s (%s) reads the body but is not in withBody", key, r.Handler)
 			}
 		})
 	}

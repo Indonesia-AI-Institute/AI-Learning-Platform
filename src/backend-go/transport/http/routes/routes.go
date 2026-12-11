@@ -58,6 +58,7 @@ var access = map[string]mw.Access{
 
 	"GET /admin/users":                          mw.Admin,
 	"GET /admin/users/summary":                  mw.Admin,
+	"GET /admin/dashboard":                      mw.Admin,
 	"GET /admin/users/:user_id":                 mw.Admin,
 	"POST /admin/users":                         mw.Admin,
 	"POST /admin/users/:user_id/approve":        mw.Admin,
@@ -185,6 +186,7 @@ var withBody = map[string]bool{
 	"POST /setup/verify":                                             true,
 	"POST /setup/admin":                                              true,
 	"POST /admin/users":                                              true,
+	"POST /admin/users/:user_id/approve":                             true,
 	"PATCH /admin/users/:user_id/role":                               true,
 	"POST /admin/users/import/validate":                              true,
 	"POST /admin/users/import":                                       true,

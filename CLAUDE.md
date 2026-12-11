@@ -215,7 +215,10 @@ don't "fix" them without a product decision:
 - **Placeholders until their features exist.** Class files (materials)
   are download only: the tutor does not read them and nothing indexes
   them (PRD T-11). The ICAP fields on the admin class
-  screens are always `null`; students take the literacy test (D-019), but
+  screens are always `null`, and so are the admin Dashboard's ICAP mix,
+  chats completed, unreachable providers and failing classification jobs
+  (shown "Not available yet", D-021); Admin Settings has only its General
+  tab until WP-5a/5b (D-022). Students take the literacy test (D-019), but
   the bank is seeded until the question editor (A-7) and essays stay
   Pending until AI grading (WP-7). The admin class detail's Chats tab is built
   but hidden until WP-6. The tutor sees a task's images only when

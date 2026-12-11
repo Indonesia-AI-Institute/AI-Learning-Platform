@@ -45,9 +45,83 @@ export interface AdminUserDetail extends User {
   status_changed_by_name: string | null;
   total_sessions: number;
   total_prompts: number;
-  /** Always null today: there is no literacy backend yet, and null is not 0. */
-  ai_literacy_score: number | null;
-  general_literacy_score: number | null;
+  /** A student's one literacy result (PRD A-4, D-021); null for teachers and admins. */
+  literacy: AdminUserLiteracy | null;
+  /** A student's newest chats, at most three; empty for everyone else. */
+  recent_chats: AdminUserChat[];
+  /** Student, Teacher and Admin, each open or blocked with the reason. */
+  role_options: RoleOption[];
+}
+
+export type LiteracyResultStatus = "not_taken" | "in_progress" | "grading" | "final";
+
+/** Score, max_score and percent are set only once the result is final. */
+export interface AdminUserLiteracy {
+  status: LiteracyResultStatus;
+  score: number | null;
+  max_score: number | null;
+  percent: number | null;
+  submitted_at: string | null;
+}
+
+export interface AdminUserChat {
+  session_id: string;
+  task_title: string;
+  class_name: string;
+  at: string;
+  messages: number;
+}
+
+/**
+ * Whether the admin may move this account to `role`. The reason is the
+ * API's own wording of the refusal (own account, last admin, class data).
+ */
+export interface RoleOption {
+  role: UserRole;
+  allowed: boolean;
+  reason: string | null;
+}
+
+/**
+ * GET /admin/dashboard: the PRD's cards (A-1, DASH) and the design's two
+ * panels (D-021). A null figure has no data behind it yet and reads "Not
+ * available yet", never 0.
+ */
+export interface AdminDashboardData {
+  people: { admins: number; teachers: number; students: number; pending: number };
+  classes: { active: number; upcoming: number; ended: number };
+  activity: { chats_started_7d: number; chats_completed_7d: number | null };
+  icap_mix: Record<string, number> | null;
+  needs_attention: {
+    pending_registrations: number;
+    attempts_waiting_grading: number;
+    unreachable_providers: number | null;
+    failing_classification_jobs: number | null;
+  };
+  pending_registrations: User[];
+  recent_attempts: AdminRecentAttempt[];
+}
+
+/** A submitted literacy attempt; score and percent stay null until final. */
+export interface AdminRecentAttempt {
+  attempt_id: string;
+  student_id: string;
+  student_name: string;
+  class_names: string[];
+  score: number | null;
+  max_score: number;
+  percent: number | null;
+  is_final: boolean;
+  submitted_at: string;
+}
+
+/** GET/PUT /admin/settings/literacy (P-0). */
+export interface LiteracySettings {
+  require_literacy_test: boolean;
+  /** Whether the gate holds anyone now: the switch is on and the bank has a live question. */
+  gate_active: boolean;
+  /** Why the gate is not active: "off" or "no_questions"; null while it is. */
+  reason: "off" | "no_questions" | null;
 }
 
 export interface ChangeRoleRequest {
@@ -58,7 +132,10 @@ export interface CreateUserRequest {
   full_name: string;
   email: string;
   role: UserRole;
-  id_number?: string | null;
+  /** Required for new accounts (PRD FIELDS, D-022 Q-3). */
+  id_number: string;
+  /** Typed by the admin; left out, the API generates one (AS-1, D-021). */
+  password?: string;
 }
 
 /** Shown to the admin once, after creating a user or resetting a password. */
@@ -80,6 +157,8 @@ export interface ImportRow {
   email: string;
   id_number: string;
   role: string;
+  /** The row brought its own password (the optional column); the password itself is never sent back. */
+  password_from_file: boolean;
   /** "" means the row is importable. */
   problem: string;
 }

@@ -258,6 +258,11 @@
     },
     {
       "method": "GET",
+      "path": "/admin/dashboard",
+      "handler": "Admin.Dashboard"
+    },
+    {
+      "method": "GET",
       "path": "/admin/users/:user_id",
       "handler": "Admin.GetUser"
     },

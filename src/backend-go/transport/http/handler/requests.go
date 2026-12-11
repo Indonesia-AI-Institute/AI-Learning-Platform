@@ -109,14 +109,49 @@ func parseAdminCreateUser(errs *utils.Errors, raw any) service.RegisterInput {
 		After: notEmpty("Full name is required.")})
 	email, _ := errs.Email(obj, body, "email", required)
 	role, _ := errs.Enum(obj, body, "role", required, "student", "teacher", "admin")
-	idNumber, _ := errs.Str(obj, body, "id_number", utils.StrRule{Field: optionalNil, MaxLen: 64, After: pyStripped})
+	// PRD FIELDS: the User ID is required for new accounts (D-022 Q-3;
+	// older accounts without one are left as they are).
+	idNumber, _ := errs.Str(obj, body, "id_number", idNumberRule)
+	// AS-1, D-021: Generate is the default; a typed password must meet the
+	// PRD's rule. Either way the user must change it at first sign-in.
+	password, _ := errs.Str(obj, body, "password", utils.StrRule{Field: optionalNil, MaxLen: passwordMaxLen,
+		After: passwordShape})
 	if errs.Len() > 0 {
 		return service.RegisterInput{}
 	}
-	if idNumber != nil && *idNumber == "" {
-		idNumber = nil
+	in := service.RegisterInput{FullName: *name, Email: *email, Role: model.RoleFromAPI(*role), IDNumber: idNumber}
+	if password != nil {
+		in.Password = *password
 	}
-	return service.RegisterInput{FullName: *name, Email: *email, Role: model.RoleFromAPI(*role), IDNumber: idNumber}
+	return in
+}
+
+// passwordShape checks a password an admin chose against the PRD's rule.
+func passwordShape(v string) (string, error) {
+	if !utils.PasswordFits(v) {
+		return "", valueMsg(utils.PasswordRuleMessage)
+	}
+	return v, nil
+}
+
+// parseAdminApprove reads an approval's optional role (PRD R-7, AS-2): the
+// admin may confirm or change the requested role, to Teacher or Student
+// only; Admin accounts are created by an admin, never approved into.
+func parseAdminApprove(errs *utils.Errors, raw any) *model.UserRole {
+	// No body is a plain approval, as before this route took one.
+	if raw == nil || raw == utils.Missing {
+		return nil
+	}
+	obj, ok := errs.BodyObject(raw)
+	if !ok {
+		return nil
+	}
+	role, _ := errs.Enum(obj, body, "role", optional, "student", "teacher")
+	if errs.Len() > 0 || role == nil {
+		return nil
+	}
+	r := model.RoleFromAPI(*role)
+	return &r
 }
 
 // csvMaxLen bounds the CSV text one import may carry. The row cap in

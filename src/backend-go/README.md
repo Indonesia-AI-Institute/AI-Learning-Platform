@@ -222,15 +222,16 @@ Alembic revision `0b4656e6c1bd`, which backfilled every existing account as
 | `POST /auth/change-password` | signed in | `current_password`, `new_password`; clears `must_change_password` |
 | `GET /admin/users` | admin | filters `status`, `role`, `q` (name, email, ID), `skip`, `limit` |
 | `GET /admin/users/summary` | admin | counts by status, active counts by role, classes |
-| `GET /admin/users/{id}` | admin | one account with its classes, last status change (and who made it), session and prompt totals, and the literacy scores (still always null here) |
-| `POST /admin/users` | admin | creates an active account of any role; returns a one-time `temporary_password` |
-| `POST /admin/users/{id}/approve` | admin | pending or rejected → active |
+| `GET /admin/dashboard` | admin | PRD A-1/DASH (D-021): `people` (active by role, pending), `classes` (active, upcoming, ended from dates), `activity.chats_started_7d` (last 7 school days), `needs_attention` (pending registrations, attempts waiting for grading), the 4 newest `pending_registrations` and `recent_attempts` (score only when final); `chats_completed_7d`, `icap_mix`, `unreachable_providers` and `failing_classification_jobs` are `null` until their WPs |
+| `GET /admin/users/{id}` | admin | one account with its classes, last status change (and who made it), session and prompt totals; for students `literacy` (`status` not_taken, in_progress, grading or final; `score`, `max_score`, `percent` only when final) and the 3 newest `recent_chats`; for everyone `role_options` (each role `allowed` or blocked with the `reason` ChangeRole would give) |
+| `POST /admin/users` | admin | creates an active account of any role; `id_number` required, optional `password` (8+ characters, letters and digits) or a generated one; returns it once as `temporary_password` |
+| `POST /admin/users/{id}/approve` | admin | pending or rejected → active; optional body `role` (`teacher` or `student`) changes the requested role in the same transaction (PRD R-7) |
 | `POST /admin/users/{id}/reject` | admin | pending → rejected |
 | `POST /admin/users/{id}/suspend` | admin | active → suspended |
 | `POST /admin/users/{id}/reactivate` | admin | suspended → active |
 | `POST /admin/users/{id}/reset-password` | admin | new one-time `temporary_password`; the user must change it |
 | `PATCH /admin/users/{id}/role` | admin | `role`; guarded (see below), no status change and no audit columns |
-| `POST /admin/users/import/validate` | admin | dry run of a CSV import (`csv`): the verdict on every row, nothing created |
+| `POST /admin/users/import/validate` | admin | dry run of a CSV import (`csv`, columns `full_name,email,id,role` and an optional `password`): the verdict on every row (`password_from_file`, never the password), nothing created |
 | `POST /admin/users/import` | admin | creates the rows that pass; `created`, `skipped`, one-time `passwords`, and the same per-row verdicts |
 
 An admin cannot reject, suspend or reset themselves, and the last active

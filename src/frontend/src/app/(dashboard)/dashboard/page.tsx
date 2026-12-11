@@ -22,7 +22,7 @@ export default function DashboardPage() {
   return (
     <DashboardLayout title="Dashboard">
       {user.role === "admin" ? (
-        <AdminDashboard fullName={user.full_name} userId={user.id} />
+        <AdminDashboard />
       ) : user.role === "teacher" ? (
         <TeacherDashboard />
       ) : (

@@ -40,6 +40,7 @@ function makeRow(overrides: Record<string, unknown> = {}) {
     email: "budi@example.com",
     id_number: "2024-1",
     role: "student",
+    password_from_file: false,
     problem: "",
     ...overrides,
   };
@@ -473,5 +474,45 @@ describe("AdminUsersScreen header", () => {
     await user.click(importButton);
 
     expect(await screen.findByLabelText(/csv file/i)).toBeInTheDocument();
+  });
+});
+
+// D-021: the password column is optional. The preview says which rows
+// bring their own and which get a generated one, never the password itself.
+describe("CsvImportDialog password column", () => {
+  it("names the optional column in the requirements", async () => {
+    const { user } = renderHarness();
+    await openDialog(user);
+    expect(screen.getByText(/optionally a/i)).toHaveTextContent(/password column/i);
+  });
+
+  const cases = [
+    { name: "a row with its own password", fromFile: true, label: "From file" },
+    { name: "a row without one", fromFile: false, label: "Generated" },
+  ];
+  for (const c of cases) {
+    it(`marks ${c.name}`, async () => {
+      server.use(
+        http.post(VALIDATE_URL, () => HttpResponse.json({ rows: [makeRow({ password_from_file: c.fromFile })] }))
+      );
+      const { user } = renderHarness();
+      await openDialog(user);
+      await uploadAndCheck(user, "full_name,email,id,role,password\nBudi Santoso,budi@example.com,2024-1,student,kelas7a2026\n");
+      expect(await screen.findByRole("table")).toHaveTextContent(c.label);
+      expect(screen.queryByText("kelas7a2026")).toBeNull();
+    });
+  }
+
+  it("shows the API's password rule as the row's problem", async () => {
+    const rule = "Password needs at least 8 characters, with letters and digits.";
+    server.use(
+      http.post(VALIDATE_URL, () =>
+        HttpResponse.json({ rows: [makeRow({ password_from_file: true, problem: rule })] })
+      )
+    );
+    const { user } = renderHarness();
+    await openDialog(user);
+    await uploadAndCheck(user);
+    expect(await screen.findByText(rule)).toBeInTheDocument();
   });
 });

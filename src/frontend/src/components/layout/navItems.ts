@@ -1,5 +1,5 @@
 import {
-  BarChart2, BookOpenCheck, Bot, ClipboardList, LayoutDashboard, UserCog, Users, type LucideIcon,
+  BarChart2, BookOpenCheck, Bot, ClipboardList, LayoutDashboard, Settings, UserCog, Users, type LucideIcon,
 } from "lucide-react";
 
 export interface NavItem {
@@ -21,13 +21,15 @@ const LITERACY_GATE_NAV: NavItem[] = [
   { label: "Literacy test", href: "/literacy-test", icon: BookOpenCheck },
 ];
 
+// PRD p.16 and D-021: the admin sidebar of the designs. Tasks live in each
+// class (D-008); Analytics stays reachable by URL until WP-6/WP-8.
 const ADMIN_NAV: NavItem[] = [
   { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
   { label: "Users", href: "/admin/users", icon: UserCog },
   { label: "Tutor agents", href: "/admin/agents", icon: Bot },
+  { label: "Literacy test", href: "/literacy/results", icon: BookOpenCheck },
   { label: "Classes", href: "/admin/classes", icon: Users },
-  { label: "Tasks", href: "/tasks", icon: ClipboardList },
-  { label: "Analytics", href: "/analytics", icon: BarChart2 },
+  { label: "Settings", href: "/admin/settings", icon: Settings },
 ];
 
 // D-014 Q-1: the design's order; Tasks and Analytics stay until WP-8

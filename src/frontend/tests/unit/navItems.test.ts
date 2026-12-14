@@ -4,8 +4,9 @@ import { navItemsFor } from "@/components/layout/navItems";
 type Role = "student" | "teacher" | "admin" | undefined;
 
 describe("navItemsFor", () => {
-  // D-001: there are no courses. D-014 Q-1: the teacher menu follows the
-  // design's order, with Tasks and Analytics kept until WP-8. D-020 Q-3:
+  // D-001: there are no courses. D-025 Q-1: the teacher menu is the
+  // designs' (tasks live in each class; /tasks and /analytics stay
+  // reachable by URL only). D-020 Q-3:
   // the student menu is Dashboard and My classes; a student held at the
   // literacy test sees only the test (PRD p.21–22). The student menu shows
   // until the user is known.
@@ -20,10 +21,10 @@ describe("navItemsFor", () => {
     {
       name: "teacher",
       role: "teacher",
-      labels: ["Dashboard", "Literacy test", "Classes", "Tasks", "Analytics"],
-      hrefs: ["/dashboard", "/literacy/results", "/classes", "/tasks", "/analytics"],
+      labels: ["Dashboard", "Tutor agents", "Literacy test", "Classes"],
+      hrefs: ["/dashboard", "/agents", "/literacy/results", "/classes"],
     },
-    { name: "teacher is never gated", role: "teacher", gate: true, labels: ["Dashboard", "Literacy test", "Classes", "Tasks", "Analytics"] },
+    { name: "teacher is never gated", role: "teacher", gate: true, labels: ["Dashboard", "Tutor agents", "Literacy test", "Classes"] },
     { name: "student", role: "student", labels: ["Dashboard", "My classes"], hrefs: ["/dashboard", "/classes"] },
     { name: "student at the literacy gate", role: "student", gate: true, labels: ["Literacy test"], hrefs: ["/literacy-test"] },
     { name: "unknown user", role: undefined, labels: ["Dashboard", "My classes"] },

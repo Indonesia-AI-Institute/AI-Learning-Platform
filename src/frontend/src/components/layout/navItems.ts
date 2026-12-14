@@ -1,5 +1,5 @@
 import {
-  BarChart2, BookOpenCheck, Bot, ClipboardList, LayoutDashboard, Settings, UserCog, Users, type LucideIcon,
+  BookOpenCheck, Bot, LayoutDashboard, Settings, UserCog, Users, type LucideIcon,
 } from "lucide-react";
 
 export interface NavItem {
@@ -32,14 +32,14 @@ const ADMIN_NAV: NavItem[] = [
   { label: "Settings", href: "/admin/settings", icon: Settings },
 ];
 
-// D-014 Q-1: the design's order; Tasks and Analytics stay until WP-8
-// replaces them, and Tutor agents comes with T-15.
+// D-025 Q-1: the designs' teacher menu. Tasks live in each class (Classes →
+// Manage class); /tasks and /analytics stay reachable by URL until WP-8 and
+// WP-6 replace them.
 const TEACHER_NAV: NavItem[] = [
   { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
+  { label: "Tutor agents", href: "/agents", icon: Bot },
   { label: "Literacy test", href: "/literacy/results", icon: BookOpenCheck },
   { label: "Classes", href: "/classes", icon: Users },
-  { label: "Tasks", href: "/tasks", icon: ClipboardList },
-  { label: "Analytics", href: "/analytics", icon: BarChart2 },
 ];
 
 /** The sidebar's menu for a role; the student menu until the user loads.

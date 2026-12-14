@@ -1,5 +1,18 @@
-import { AdminAgentsScreen } from "@/components/admin/AdminAgentsScreen";
+"use client";
+
+import { useEffect } from "react";
+import { useRouter } from "next/navigation";
+import { AgentsScreen } from "@/components/agents/AgentsScreen";
+import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { isAdmin } from "@/lib/roles";
 
 export default function AdminAgentsPage() {
-  return <AdminAgentsScreen />;
+  const router = useRouter();
+  const { user, isLoading } = useCurrentUser();
+  useEffect(() => {
+    // A teacher's agents page is /agents; anyone else goes home.
+    if (isLoading || !user || isAdmin(user)) return;
+    router.replace(user.role === "teacher" ? "/agents" : "/dashboard");
+  }, [isLoading, user, router]);
+  return <AgentsScreen scope="admin" />;
 }

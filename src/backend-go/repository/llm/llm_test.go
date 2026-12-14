@@ -69,21 +69,121 @@ func TestBanlistToggle(t *testing.T) {
 	}
 }
 
-func TestFactoryMessages(t *testing.T) {
+// A target needs a model and a known type; an OpenAI-compatible one needs
+// a base URL. The label stays the protocol's.
+func TestTargetProvider(t *testing.T) {
 	cases := []struct {
-		provider, want string
+		name      string
+		target    Target
+		wantErr   string
+		wantLabel string
+		wantBase  string
 	}{
-		{"openai", "OPENAI_API_KEY is not set."},
-		{"openrouter", "OPENROUTER_API_KEY is not set."},
-		{"gemini", "GEMINI_API_KEY is not set."},
-		{"anthropic", "ANTHROPIC_API_KEY is not set."},
-		{"custom", "CUSTOM_LLM_BASE_URL is not set."},
-		{"bogus", "Unknown provider: 'bogus'. Valid: openai | openrouter | gemini | anthropic | custom"},
+		{"no model", Target{Type: TypeOpenAI, APIKey: "k"}, "No model is set for this job.", "", ""},
+		{"unknown type", Target{Type: "azure", Model: "m"}, "Unknown connection type: 'azure'.", "", ""},
+		{"compatible without base URL", Target{Type: TypeCompatible, Model: "m"}, "An OpenAI-compatible connection needs a base URL.", "", ""},
+		{"openai default base", Target{Type: TypeOpenAI, APIKey: "k", Model: "m"}, "", "openai", "https://api.openai.com/v1"},
+		{"gemini default base", Target{Type: TypeGemini, APIKey: "k", Model: "m"}, "", "gemini", "https://generativelanguage.googleapis.com/v1beta/openai"},
+		{"claude", Target{Type: TypeClaude, APIKey: "k", Model: "m"}, "", "anthropic", "https://api.anthropic.com"},
+		{"openrouter", Target{Type: TypeOpenRouter, APIKey: "k", Model: "m"}, "", "openrouter", "https://openrouter.ai/api/v1"},
+		{"compatible keeps its base URL", Target{Type: TypeCompatible, BaseURL: "http://vllm.internal/v1", Model: "m"}, "", "custom", "http://vllm.internal/v1"},
 	}
 	for _, c := range cases {
-		t.Run(c.provider, func(t *testing.T) {
-			if _, err := NewProvider(&utils.Config{LLMProvider: c.provider}); err == nil || err.Error() != c.want {
-				t.Fatalf("got %v, want %q", err, c.want)
+		t.Run(c.name, func(t *testing.T) {
+			p, err := newTargetProvider(c.target, Options{})
+			if c.wantErr != "" {
+				if err == nil || err.Error() != c.wantErr {
+					t.Fatalf("err = %v, want %q", err, c.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if p.s.label != c.wantLabel || p.s.baseURL != c.wantBase {
+				t.Fatalf("label %q base %q, want %q %q", p.s.label, p.s.baseURL, c.wantLabel, c.wantBase)
+			}
+		})
+	}
+}
+
+// Test lists the models: the key goes in each protocol's header, and the
+// answer becomes Connected or the reason it failed (PRD p.31, D-027 Q-5).
+func TestListModels(t *testing.T) {
+	cases := []struct {
+		name     string
+		typ      string
+		status   int
+		wantPath string
+		wantAuth func(r *http.Request) bool
+		wantMsg  string // "" when the test passes
+	}{
+		{"openai ok", TypeOpenAI, 200, "/models", func(r *http.Request) bool { return r.Header.Get("Authorization") == "Bearer k" }, ""},
+		{"openrouter ok, its key-checked list", TypeOpenRouter, 200, "/models/user", func(r *http.Request) bool { return r.Header.Get("Authorization") == "Bearer k" }, ""},
+		{"claude ok", TypeClaude, 200, "/v1/models", func(r *http.Request) bool { return r.Header.Get("x-api-key") == "k" }, ""},
+		{"key refused", TypeOpenAI, 401, "/models", nil, "The provider refused the key."},
+		{"forbidden", TypeCompatible, 403, "/models", nil, "The provider refused the key."},
+		{"server error", TypeOpenAI, 404, "/models", nil, "The provider answered HTTP 404."},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			var got *http.Request
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				got = r
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(c.status)
+				if c.status == 200 {
+					fmt.Fprint(w, `{"data":[{"id":"m1"}],"has_more":false}`)
+					return
+				}
+				fmt.Fprint(w, `{"error":{"message":"no"}}`)
+			}))
+			defer srv.Close()
+			_, err := ListModels(context.Background(), Target{Type: c.typ, APIKey: "k", BaseURL: srv.URL}, Options{Timeout: 5 * time.Second})
+			if c.wantMsg == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got == nil || !strings.HasSuffix(got.URL.Path, c.wantPath) || !c.wantAuth(got) {
+					t.Fatalf("request %v", got)
+				}
+				return
+			}
+			if msg := TestFailure(err, srv.URL); msg != c.wantMsg {
+				t.Fatalf("TestFailure = %q (err %v), want %q", msg, err, c.wantMsg)
+			}
+		})
+	}
+	t.Run("unreachable host named", func(t *testing.T) {
+		_, err := ListModels(context.Background(), Target{Type: TypeCompatible, BaseURL: "http://127.0.0.1:1/v1"}, Options{Timeout: 2 * time.Second})
+		if msg := TestFailure(err, "http://127.0.0.1:1/v1"); msg != "Could not reach 127.0.0.1:1." {
+			t.Fatalf("TestFailure = %q (err %v)", msg, err)
+		}
+	})
+}
+
+// The .env.be provider becomes a target for the one-time import only when
+// it has a key (or, for a custom server, a base URL) and a model.
+func TestEnvTarget(t *testing.T) {
+	cases := []struct {
+		name     string
+		cfg      utils.Config
+		wantOK   bool
+		wantType string
+	}{
+		{"openrouter with key", utils.Config{LLMProvider: "openrouter", OpenRouterAPIKey: "k", LLMModel: "m"}, true, TypeOpenRouter},
+		{"openrouter without key", utils.Config{LLMProvider: "openrouter", LLMModel: "m"}, false, TypeOpenRouter},
+		{"anthropic", utils.Config{LLMProvider: "anthropic", AnthropicAPIKey: "k", LLMModel: "m"}, true, TypeClaude},
+		{"gemini", utils.Config{LLMProvider: "gemini", GeminiAPIKey: "k", LLMModel: "m"}, true, TypeGemini},
+		{"openai without model", utils.Config{LLMProvider: "openai", OpenAIAPIKey: "k"}, false, TypeOpenAI},
+		{"custom with base URL, no key", utils.Config{LLMProvider: "custom", CustomLLMBaseURL: "http://x/v1", LLMModel: "m"}, true, TypeCompatible},
+		{"unknown", utils.Config{LLMProvider: "bogus", LLMModel: "m"}, false, ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got, ok := EnvTarget(&c.cfg)
+			if ok != c.wantOK || got.Type != c.wantType {
+				t.Fatalf("EnvTarget = %+v, %v; want type %q ok %v", got, ok, c.wantType, c.wantOK)
 			}
 		})
 	}

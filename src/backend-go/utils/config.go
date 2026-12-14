@@ -1,6 +1,7 @@
 package utils
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -32,6 +33,14 @@ type Config struct {
 	// SetupCode unlocks first-run setup (creating the first admin). Empty
 	// means one is generated at startup and logged. Go backend only.
 	SetupCode string
+	// EncryptionKey (ENCRYPTION_KEY, 32 bytes as base64) encrypts the AI
+	// provider keys saved in Admin Settings (D-027 Q-1). It is separate
+	// from SECRET_KEY so rotating the JWT key never loses stored keys.
+	EncryptionKey []byte
+	// LLMInternalHosts are the hosts a provider base URL may reach over
+	// plain http:// (LLM_INTERNAL_HOSTS, D-027 Q-4); every other base URL
+	// must be https://.
+	LLMInternalHosts []string
 
 	LLMProvider       string
 	LLMModel          string
@@ -91,7 +100,7 @@ func (c *Config) IsProduction() bool { return c.Environment == "production" }
 
 var envKeys = []string{
 	"ENVIRONMENT", "HOST", "PORT", "DATABASE_URL", "SECRET_KEY", "CORS_ORIGINS",
-	"COOKIE_DOMAIN", "LOG_LEVEL", "SETUP_CODE",
+	"COOKIE_DOMAIN", "LOG_LEVEL", "SETUP_CODE", "ENCRYPTION_KEY", "LLM_INTERNAL_HOSTS",
 	"DEFAULT_LLM_PROVIDER", "DEFAULT_LLM_MODEL", "DEFAULT_TEMPERATURE", "DEFAULT_MAX_TOKENS",
 	"DEFAULT_TIMEOUT", "DEFAULT_LLM_MULTIMODAL",
 	"OPENAI_API_KEY", "OPENAI_API_BASE",
@@ -155,6 +164,7 @@ func LoadConfig() (*Config, error) {
 		CookieDomain:           str("COOKIE_DOMAIN"),
 		LogLevel:               str("LOG_LEVEL"),
 		SetupCode:              str("SETUP_CODE"),
+		LLMInternalHosts:       splitCSV(strings.ToLower(str("LLM_INTERNAL_HOSTS"))),
 		LLMProvider:            strings.ToLower(str("DEFAULT_LLM_PROVIDER")),
 		LLMModel:               str("DEFAULT_LLM_MODEL"),
 		OpenAIAPIKey:           str("OPENAI_API_KEY"),
@@ -202,6 +212,8 @@ func LoadConfig() (*Config, error) {
 	cfg.OpenRouterProviderOrder = splitCSV(str("OPENROUTER_PROVIDER_ORDER"))
 	cfg.LLMMultimodal, err = parseBool(str("DEFAULT_LLM_MULTIMODAL"))
 	collect(wrapField("DEFAULT_LLM_MULTIMODAL", err))
+	cfg.EncryptionKey, err = parseEncryptionKey(str("ENCRYPTION_KEY"))
+	collect(err)
 	cfg.S3UseSSL, err = parseBool(str("S3_USE_SSL"))
 	collect(wrapField("S3_USE_SSL", err))
 	cfg.WorkerConcurrency, err = strconv.Atoi(str("WORKER_CONCURRENCY"))
@@ -244,6 +256,20 @@ func (c *Config) validate() error {
 		errs = append(errs, errors.New("REDIS_URL is required (job queue, e.g. redis://:password@redis:6379/0) — see .env.be.example"))
 	}
 	return errors.Join(errs...)
+}
+
+// parseEncryptionKey reads ENCRYPTION_KEY: required, 32 bytes as base64.
+func parseEncryptionKey(raw string) ([]byte, error) {
+	const help = "ENCRYPTION_KEY must be 32 random bytes as base64 (it encrypts the AI provider keys), " +
+		"e.g. `openssl rand -base64 32` — set it in .env.be, see .env.be.example"
+	if raw == "" {
+		return nil, errors.New(help)
+	}
+	key, err := base64.StdEncoding.DecodeString(raw)
+	if err != nil || len(key) != 32 {
+		return nil, errors.New(help)
+	}
+	return key, nil
 }
 
 // loadEnvFile looks for the same files, in the same order, as the Python

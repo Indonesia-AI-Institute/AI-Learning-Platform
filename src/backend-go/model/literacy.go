@@ -215,10 +215,21 @@ type LiteracyImage struct {
 
 func (LiteracyImage) TableName() string { return "literacy_images" }
 
-// SchoolSettings is the school's one settings row (P-0, D-020 Q-1).
+// SchoolSettings is the school's one settings row: the literacy gate
+// (P-0, D-020 Q-1) and which connection and model each AI job uses (P-4,
+// P-5, D-027).
 type SchoolSettings struct {
 	ID                  int16 `gorm:"primaryKey"`
 	RequireLiteracyTest bool
+	ChatConnectionID    *uuid.UUID `gorm:"type:uuid"`
+	ChatModel           *string
+	ChatTemperature     float64
+	ChatMaxTokens       int
+	ChatMultimodal      bool
+	ICAPConnectionID    *uuid.UUID `gorm:"column:icap_connection_id;type:uuid"`
+	ICAPModel           *string    `gorm:"column:icap_model"`
+	EssayConnectionID   *uuid.UUID `gorm:"type:uuid"`
+	EssayModel          *string
 	UpdatedBy           *uuid.UUID `gorm:"type:uuid"`
 	CreatedAt           time.Time
 	UpdatedAt           time.Time

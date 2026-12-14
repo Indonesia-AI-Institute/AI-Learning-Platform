@@ -73,12 +73,11 @@ func (r *literacyTestRepository) Settings(ctx context.Context) (*model.SchoolSet
 }
 
 func (r *literacyTestRepository) SetRequireLiteracy(ctx context.Context, on bool, by uuid.UUID) error {
-	now := time.Now().UTC()
-	row := model.SchoolSettings{ID: 1, RequireLiteracyTest: on, UpdatedBy: &by, CreatedAt: now, UpdatedAt: now}
-	return r.db.WithContext(ctx).Clauses(clause.OnConflict{
-		Columns:   []clause.Column{{Name: "id"}},
-		DoUpdates: clause.AssignmentColumns([]string{"require_literacy_test", "updated_by", "updated_at"}),
-	}).Create(&row).Error
+	// The revision inserts the one row; an upsert would have to fill the
+	// AI columns' limits too.
+	return r.db.WithContext(ctx).Model(&model.SchoolSettings{}).Where("id = 1").Updates(map[string]any{
+		"require_literacy_test": on, "updated_by": by, "updated_at": time.Now().UTC(),
+	}).Error
 }
 
 func (r *literacyTestRepository) LiveQuestions(ctx context.Context) ([]model.LiteracyQuestion, error) {

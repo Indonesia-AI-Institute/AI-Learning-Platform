@@ -56,6 +56,9 @@ type AdminInsightsRepository interface {
 	// AttemptsWaitingGrading counts submitted attempts that are not final
 	// (an essay is Pending or Failed), of undeleted students.
 	AttemptsWaitingGrading(ctx context.Context) (int64, error)
+	// UnreachableProviders counts AI provider connections whose last test
+	// failed (DASH, P-1).
+	UnreachableProviders(ctx context.Context) (int64, error)
 	// RecentAttempts is the newest submitted attempts, newest first.
 	RecentAttempts(ctx context.Context, limit int) ([]AdminAttemptRow, error)
 	// ClassNames is each student's class names, by name.
@@ -91,6 +94,12 @@ func (r *adminInsightsRepository) AttemptsWaitingGrading(ctx context.Context) (i
 	err := r.db.WithContext(ctx).Table("literacy_attempts AS a").
 		Joins("JOIN users u ON u.id = a.student_id AND NOT u.is_deleted").
 		Where("a.status = 'SUBMITTED' AND NOT a.is_final").Count(&n).Error
+	return n, err
+}
+
+func (r *adminInsightsRepository) UnreachableProviders(ctx context.Context) (int64, error) {
+	var n int64
+	err := r.db.WithContext(ctx).Table("ai_connections").Where("status = 'unreachable'").Count(&n).Error
 	return n, err
 }
 

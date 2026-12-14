@@ -27,8 +27,9 @@ type dialect int
 
 const (
 	// chatCompletions is OpenAI's Chat Completions, which OpenAI, Gemini
-	// (through its OpenAI-compatible endpoint, the GEMINI_API_BASE default)
-	// and any CUSTOM_LLM_BASE_URL speak, through litellm's compat provider.
+	// (through its OpenAI-compatible endpoint, the default Gemini base URL)
+	// and any OpenAI-compatible server speak, through litellm's compat
+	// provider.
 	chatCompletions dialect = iota
 	openRouter
 	anthropicMessages
@@ -37,14 +38,14 @@ const (
 // spec is one configured provider.
 type spec struct {
 	dialect   dialect
-	label     string // DEFAULT_LLM_PROVIDER, reported in events and errors
+	label     string // the connection's protocol, reported in events and errors
 	model     string
 	apiKey    string
 	baseURL   string
 	maxTokens int
 	timeout   time.Duration
 	// temperature is the default sent when a call sets none; nil sends
-	// none (Anthropic, as before).
+	// none.
 	temperature *float64
 	// options are copied into the request body as they are (OpenRouter's
 	// provider routing).
@@ -57,6 +58,7 @@ type spec struct {
 // the service relies on, so a later swap touches this file only.
 type provider struct {
 	s       spec
+	vendor  litellm.Provider
 	client  *litellm.Client
 	options litellm.ProviderOptions
 }
@@ -88,7 +90,7 @@ func newProvider(s spec) (*provider, error) {
 	if err != nil {
 		return nil, &ConfigError{Msg: s.label + " provider: " + err.Error()}
 	}
-	p := &provider{s: s, client: client}
+	p := &provider{s: s, vendor: vendor, client: client}
 	if len(s.options) > 0 {
 		if p.options, err = litellm.NewProviderOptions(s.options); err != nil {
 			return nil, &ConfigError{Msg: s.label + " provider options: " + err.Error()}
@@ -118,7 +120,7 @@ func (p *provider) request(msgs []Message, params Params) litellm.Request {
 		maxTokens := p.s.maxTokens
 		req.MaxTokens = &maxTokens
 	}
-	if params.Temperature != nil && p.s.temperature != nil {
+	if params.Temperature != nil {
 		req.Temperature = params.Temperature
 	}
 	if params.MaxTokens != nil {

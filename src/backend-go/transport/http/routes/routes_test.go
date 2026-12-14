@@ -185,6 +185,7 @@ func TestLiteracyTestRoutes(t *testing.T) {
 		{"POST /literacy/test/start", true},
 		{"PUT /literacy/test/answers/:position", true},
 		{"POST /literacy/test/submit", true},
+		{"GET /literacy-images/:image_id", true},
 		{"GET /student/dashboard", false},
 		{"GET /enrollments/me", false},
 		{"POST /enrollments/join", false},
@@ -200,7 +201,7 @@ func TestLiteracyTestRoutes(t *testing.T) {
 		})
 	}
 	t.Run("no other route", func(t *testing.T) {
-		if got := len(literacyTest); got != 6 {
+		if got := len(literacyTest); got != 7 {
 			t.Fatalf("literacy-test routes: %v", sortedKeys(literacyTest))
 		}
 	})
@@ -232,6 +233,8 @@ func testRouter() *Router {
 		TaskImage:  handler.NewTaskImageHandler(nil),
 		Literacy:   handler.NewLiteracyHandler(nil, nil),
 		Student:    handler.NewStudentHandler(nil, nil),
+		Bank:       handler.NewLiteracyBankHandler(nil),
+		AISettings: handler.NewAISettingsHandler(nil),
 	}
 }
 
@@ -448,6 +451,109 @@ func TestOneChatPerTaskRoutes(t *testing.T) {
 			}
 			if _, guarded := access[c.route]; guarded != c.want {
 				t.Fatalf("access entry present = %v, want %v", guarded, c.want)
+			}
+		})
+	}
+}
+
+// PRD T-15, D-025: a teacher's own Private agents live under /agents, for
+// teachers (and admins, whom the service sends to /admin/agents); the
+// writes that read a body are flagged.
+func TestTeacherAgentRoutes(t *testing.T) {
+	keys := map[string]bool{}
+	for _, k := range routeKeys(t) {
+		keys[k] = true
+	}
+	cases := []struct {
+		route string
+		body  bool
+	}{
+		{"GET /agents", false},
+		{"POST /agents", true},
+		{"PUT /agents/:agent_id", true},
+		{"DELETE /agents/:agent_id", false},
+		{"POST /agents/:agent_id/duplicate", false},
+	}
+	for _, c := range cases {
+		t.Run(c.route, func(t *testing.T) {
+			if !keys[c.route] {
+				t.Fatal("route missing")
+			}
+			if access[c.route] != mw.Teacher {
+				t.Fatalf("access = %v, want Teacher", access[c.route])
+			}
+			if withBody[c.route] != c.body {
+				t.Fatalf("withBody = %v, want %v", withBody[c.route], c.body)
+			}
+		})
+	}
+}
+
+// The question bank is the admin's alone (PRD p.6: Admin authors the
+// literacy test; A-7, A-8, D-026); its images load for any signed-in user.
+func TestLiteracyBankRoutes(t *testing.T) {
+	keys := map[string]bool{}
+	for _, k := range routeKeys(t) {
+		keys[k] = true
+	}
+	cases := []struct {
+		route  string
+		access mw.Access
+		body   bool
+	}{
+		{"GET /admin/literacy/questions", mw.Admin, false},
+		{"POST /admin/literacy/questions", mw.Admin, true},
+		{"GET /admin/literacy/questions/:question_id", mw.Admin, false},
+		{"PUT /admin/literacy/questions/:question_id", mw.Admin, true},
+		{"DELETE /admin/literacy/questions/:question_id", mw.Admin, false},
+		{"POST /admin/literacy/images", mw.Admin, false},
+		{"GET /admin/literacy/teachers", mw.Admin, false},
+		{"GET /literacy-images/:image_id", mw.Authenticated, false},
+	}
+	for _, c := range cases {
+		t.Run(c.route, func(t *testing.T) {
+			if !keys[c.route] {
+				t.Fatal("route missing")
+			}
+			if access[c.route] != c.access {
+				t.Fatalf("access = %v, want %v", access[c.route], c.access)
+			}
+			if withBody[c.route] != c.body {
+				t.Fatalf("withBody = %v, want %v", withBody[c.route], c.body)
+			}
+		})
+	}
+}
+
+// Admin Settings and the provider connections are the admin's alone
+// (PRD p.3: platform settings, AI providers; D-027).
+func TestAISettingsRoutes(t *testing.T) {
+	keys := map[string]bool{}
+	for _, k := range routeKeys(t) {
+		keys[k] = true
+	}
+	cases := []struct {
+		route string
+		body  bool
+	}{
+		{"GET /admin/settings", false},
+		{"PUT /admin/settings", true},
+		{"GET /admin/ai-connections", false},
+		{"POST /admin/ai-connections", true},
+		{"PUT /admin/ai-connections/:connection_id", true},
+		{"DELETE /admin/ai-connections/:connection_id", false},
+		{"POST /admin/ai-connections/:connection_id/test", false},
+	}
+	for _, c := range cases {
+		t.Run(c.route, func(t *testing.T) {
+			if !keys[c.route] {
+				t.Fatal("route missing")
+			}
+			if access[c.route] != mw.Admin {
+				t.Fatalf("access = %v, want admin", access[c.route])
+			}
+			if withBody[c.route] != c.body {
+				t.Fatalf("withBody = %v, want %v", withBody[c.route], c.body)
 			}
 		})
 	}

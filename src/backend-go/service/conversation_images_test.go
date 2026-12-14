@@ -37,7 +37,8 @@ func TestTutorImagesFollowTheMultimodalSetting(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			loader := &stubLoader{}
 			conv := &ConversationService{}
-			conv.SetTaskImages(loader, c.multimodal)
+			multimodal := c.multimodal
+			conv.SetTaskImages(loader, func(context.Context) bool { return multimodal })
 			got := conv.tutorImages(context.Background(), ids)
 			if len(got) != c.wantImages || loader.calls != c.wantLoads {
 				t.Fatalf("%d images, %d loads", len(got), loader.calls)

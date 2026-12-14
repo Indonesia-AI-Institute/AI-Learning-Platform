@@ -286,12 +286,13 @@ func TestCreateUserPassword(t *testing.T) {
 // dashInsights is the insights repository behind the admin Dashboard.
 type dashInsights struct {
 	repository.AdminInsightsRepository
-	dates    []repository.ClassDates
-	since    time.Time
-	chats    int64
-	waiting  int64
-	attempts []repository.AdminAttemptRow
-	names    map[uuid.UUID][]string
+	dates       []repository.ClassDates
+	since       time.Time
+	chats       int64
+	waiting     int64
+	unreachable int64
+	attempts    []repository.AdminAttemptRow
+	names       map[uuid.UUID][]string
 }
 
 func (f *dashInsights) ClassDates(context.Context) ([]repository.ClassDates, error) {
@@ -304,6 +305,10 @@ func (f *dashInsights) ChatsSince(_ context.Context, since time.Time) (int64, er
 }
 
 func (f *dashInsights) AttemptsWaitingGrading(context.Context) (int64, error) { return f.waiting, nil }
+
+func (f *dashInsights) UnreachableProviders(context.Context) (int64, error) {
+	return f.unreachable, nil
+}
 
 func (f *dashInsights) RecentAttempts(_ context.Context, limit int) ([]repository.AdminAttemptRow, error) {
 	return f.attempts[:min(limit, len(f.attempts))], nil
@@ -344,7 +349,7 @@ func TestAdminDashboard(t *testing.T) {
 			{StartDate: day("2026-12-12"), EndDate: day("2027-01-31")}, // upcoming
 			{StartDate: day("2026-11-01"), EndDate: day("2026-12-10")}, // ended
 		},
-		chats: 37, waiting: 2,
+		chats: 37, waiting: 2, unreachable: 1,
 		attempts: []repository.AdminAttemptRow{
 			{AttemptID: uuid.New(), StudentID: studentA, StudentName: "Rani", MCScore: 7, MCMax: 10, EssayScore: 8, EssayMax: 10, IsFinal: true},
 			{AttemptID: uuid.New(), StudentID: studentB, StudentName: "Andi", MCScore: 6, MCMax: 10, EssayMax: 10},
@@ -370,9 +375,9 @@ func TestAdminDashboard(t *testing.T) {
 			ins.since.Equal(time.Date(2026, 12, 5, 0, 0, 0, 0, model.SchoolZone))},
 		{"pending registrations in needs attention", d.NeedsAttention.PendingRegistrations == 6},
 		{"attempts waiting for grading", d.NeedsAttention.AttemptsWaitingGrading == 2},
+		{"unreachable provider connections", d.NeedsAttention.UnreachableProviders != nil && *d.NeedsAttention.UnreachableProviders == 1},
 		{"not available yet is null", strings.Contains(string(body), `"chats_completed_7d":null`) &&
 			strings.Contains(string(body), `"icap_mix":null`) &&
-			strings.Contains(string(body), `"unreachable_providers":null`) &&
 			strings.Contains(string(body), `"failing_classification_jobs":null`)},
 		{"4 newest pending, pending only", len(d.PendingRegistrations) == 4 && users.asked != nil &&
 			users.asked.Status != nil && *users.asked.Status == model.StatusPending},

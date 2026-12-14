@@ -21,11 +21,10 @@ type Agent interface {
 	OpenStream(ctx context.Context, msgs []llm.Message) (llm.Stream, error)
 }
 
+// config is an agent's YAML file. Temperature and max tokens are not in
+// it: every tutor reply uses the Chat model's from Admin Settings (PRD P-4,
+// D-027 Q-3).
 type config struct {
-	ModelConfig struct {
-		Temperature *float64 `yaml:"temperature"`
-		MaxTokens   *int     `yaml:"max_tokens"`
-	} `yaml:"model_config"`
 	Behavior struct {
 		MaxIterations *int `yaml:"max_iterations"`
 	} `yaml:"behavior"`
@@ -43,12 +42,6 @@ func loadConfig(name string) (config, error) {
 		return c, fmt.Errorf("agent config %s: %w", name, err)
 	}
 	return c, nil
-}
-
-// params are the agent's model settings. top_p is in the YAML too, but no
-// provider sends it, here or in the Python backend.
-func (c config) params() llm.Params {
-	return llm.Params{Temperature: c.ModelConfig.Temperature, MaxTokens: c.ModelConfig.MaxTokens}
 }
 
 // injectSystemPrompt always puts the agent's own prompt first, whatever

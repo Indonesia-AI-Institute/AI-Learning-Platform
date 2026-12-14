@@ -165,7 +165,8 @@ troubleshooting). Short version:
 
 ```bash
 cp .env.be.example .env.be && cp .env.fe.example .env.fe
-# fill in .env.be / .env.fe — SECRET_KEY, POSTGRES_*, an LLM provider key
+# fill in .env.be / .env.fe — SECRET_KEY, ENCRYPTION_KEY, POSTGRES_*, an LLM provider key
+# (imported once into Admin Settings > AI providers, D-027)
 docker compose up -d --build
 ```
 
@@ -216,14 +217,17 @@ don't "fix" them without a product decision:
   are download only: the tutor does not read them and nothing indexes
   them (PRD T-11). The ICAP fields on the admin class
   screens are always `null`, and so are the admin Dashboard's ICAP mix,
-  chats completed, unreachable providers and failing classification jobs
-  (shown "Not available yet", D-021); Admin Settings has only its General
-  tab until WP-5a/5b (D-022). Students take the literacy test (D-019), but
-  the bank is seeded until the question editor (A-7) and essays stay
-  Pending until AI grading (WP-7). The admin class detail's Chats tab is built
-  but hidden until WP-6. The tutor sees a task's images only when
-  `DEFAULT_LLM_MULTIMODAL=true` (D-012; Admin Settings replaces the flag
-  later); otherwise it gets their captions.
+  chats completed and failing classification jobs (shown "Not available
+  yet", D-021); Admin Settings has General and AI providers, Web search
+  and fetch comes with WP-5b (D-022). The ICAP classifier and Essay
+  grader models and prompts are saved (D-027), but their jobs come with
+  WP-6 and WP-7: today's per-prompt classifier still runs on the Chat
+  model. Students take the literacy test (D-019) from
+  the bank an admin writes (A-7, D-026), but essays stay Pending until AI
+  grading (WP-7). The admin class detail's Chats tab is built
+  but hidden until WP-6. The tutor sees a task's images only when the
+  Chat model's "Accepts images" is on in Admin Settings (D-012, D-027);
+  otherwise it gets their captions.
 - **No rate limiting anywhere** (login, register, chat streaming). Needs a
   library choice and real limit values, not a quick patch.
 

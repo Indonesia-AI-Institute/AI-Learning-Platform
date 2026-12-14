@@ -1,22 +1,29 @@
 "use client";
 
-import { useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMemo, useState } from "react";
 
+import { AIProvidersTab } from "@/components/admin/AIProvidersTab";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Switch } from "@/components/ui/switch";
+import { useAdminSettings, useAIConnections, useSaveSettings } from "@/hooks/useAISettings";
+import { useLeaveGuard } from "@/hooks/useLeaveGuard";
 import { useRequireAdmin } from "@/hooks/useRequireAdmin";
+import { draftErrors, draftFrom, isDirty, saveBody, type SettingsDraft } from "@/lib/aiSettings";
 import { getErrorMessage } from "@/lib/errors";
-import { adminService } from "@/services/admin.service";
+import { cn } from "@/lib/utils";
 import type { LiteracySettings } from "@/types/admin.types";
 
-// PRD p.30 has three tabs. D-022 Q-1 = A: this page is the shell (tab bar,
-// save bar) with General only; WP-5a adds AI providers, 5b Web search and
-// fetch.
-const TABS = [{ id: "general", name: "General" }] as const;
+// PRD p.30: the tabs share one save bar. Web search and fetch comes with
+// WP-5b (D-022).
+const TABS = [
+  { id: "general", name: "General" },
+  { id: "ai", name: "AI providers" },
+] as const;
+type TabId = (typeof TABS)[number]["id"];
 
 /** What the gate does right now, in the admin's words (D-019). */
 export function gateNote(s: LiteracySettings): string {
@@ -29,36 +36,50 @@ export function gateNote(s: LiteracySettings): string {
 
 export function AdminSettingsScreen() {
   const { allowed } = useRequireAdmin();
-  const queryClient = useQueryClient();
-  const [tab, setTab] = useState<(typeof TABS)[number]["id"]>("general");
-  // The switch's unsaved value; null while it matches what is saved.
-  const [draft, setDraft] = useState<boolean | null>(null);
+  const [tab, setTab] = useState<TabId>("general");
+  // The unsaved draft of both tabs; null while it matches what is saved.
+  const [draft, setDraft] = useState<SettingsDraft | null>(null);
+  const [tried, setTried] = useState(false);
   const [justSaved, setJustSaved] = useState(false);
 
-  const { data, isLoading, isError } = useQuery({
-    queryKey: ["literacySettings"],
-    queryFn: adminService.getLiteracySettings,
-    enabled: allowed,
-  });
+  const settings = useAdminSettings(allowed);
+  const connections = useAIConnections(allowed);
+  const save = useSaveSettings();
 
-  const save = useMutation({
-    mutationFn: (on: boolean) => adminService.setLiteracySettings(on),
-    onSuccess: (saved) => {
-      queryClient.setQueryData(["literacySettings"], saved);
-      setDraft(null);
-      setJustSaved(true);
-    },
-  });
+  const saved = useMemo(() => (settings.data ? draftFrom(settings.data) : null), [settings.data]);
+  const current = draft ?? saved;
+  const dirty = !!(draft && saved && isDirty(draft, saved));
+  const errors = current ? draftErrors(current) : {};
+  const leave = useLeaveGuard(dirty);
 
-  const saved = data?.require_literacy_test ?? false;
-  const value = draft ?? saved;
-  const dirty = data !== undefined && value !== saved;
-
-  const change = (on: boolean) => {
+  const change = (next: SettingsDraft) => {
     setJustSaved(false);
     save.reset();
-    setDraft(on === saved ? null : on);
+    setDraft(next);
   };
+  const discard = () => {
+    setDraft(null);
+    setTried(false);
+    save.reset();
+  };
+  const submit = () => {
+    if (!draft || !saved) return;
+    setTried(true);
+    if (Object.keys(errors).length > 0) {
+      setTab("ai");
+      return;
+    }
+    save.mutate(saveBody(draft, saved), {
+      onSuccess: () => {
+        setDraft(null);
+        setTried(false);
+        setJustSaved(true);
+      },
+    });
+  };
+
+  const loading = !allowed || settings.isLoading || connections.isLoading;
+  const failed = settings.isError || connections.isError;
 
   return (
     <DashboardLayout title="Settings">
@@ -66,7 +87,8 @@ export function AdminSettingsScreen() {
         <header className="flex flex-col gap-1">
           <h2 className="type-page-title text-[26px]">Settings</h2>
           <p className="max-w-[820px] text-muted-foreground">
-            Decide how the school uses the platform. AI providers and web search come next.
+            Connect the AI services the platform uses, choose which model does each job, and decide what tutors can
+            reach on the web.
           </p>
         </header>
 
@@ -80,19 +102,22 @@ export function AdminSettingsScreen() {
               aria-selected={tab === t.id}
               aria-controls={`panel-${t.id}`}
               onClick={() => setTab(t.id)}
-              className="-mb-px border-b-[3px] border-primary px-0.5 py-2 text-sm font-semibold text-accent-foreground"
+              className={cn(
+                "-mb-px border-b-[3px] px-0.5 py-2 text-sm font-semibold",
+                tab === t.id ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground"
+              )}
             >
               {t.name}
             </button>
           ))}
         </div>
 
-        <div role="tabpanel" id="panel-general" aria-labelledby="tab-general" className="flex flex-1 flex-col gap-3 py-3">
-          {isLoading || !allowed ? (
+        <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`} className="flex flex-1 flex-col gap-3 py-3">
+          {loading ? (
             <EmptyState>Loading settings...</EmptyState>
-          ) : isError || !data ? (
+          ) : failed || !settings.data || !current ? (
             <Alert variant="error">Settings could not be loaded. Please try again.</Alert>
-          ) : (
+          ) : tab === "general" ? (
             <section aria-labelledby="literacy-h" className="flex flex-col gap-3.5 rounded-lg border border-border bg-card p-4">
               <div className="flex flex-col gap-0.5">
                 <h2 id="literacy-h" className="font-display text-[15px] font-semibold">Literacy test</h2>
@@ -110,10 +135,23 @@ export function AdminSettingsScreen() {
                     test page.
                   </span>
                 </div>
-                <Switch id="require-literacy" checked={value} onCheckedChange={change} disabled={save.isPending} />
+                <Switch
+                  id="require-literacy"
+                  checked={current.requireLiteracyTest}
+                  onCheckedChange={(on) => change({ ...current, requireLiteracyTest: on })}
+                  disabled={save.isPending}
+                />
               </div>
-              <p className="text-xs font-medium text-ink-body">{gateNote(data)}</p>
+              <p className="text-xs font-medium text-ink-body">{gateNote(settings.data.general)}</p>
             </section>
+          ) : (
+            <AIProvidersTab
+              draft={current}
+              saved={settings.data}
+              connections={connections.data ?? []}
+              errors={tried ? errors : {}}
+              onChange={change}
+            />
           )}
         </div>
 
@@ -131,15 +169,26 @@ export function AdminSettingsScreen() {
             {dirty ? "You have unsaved changes." : justSaved ? "All changes saved." : "No unsaved changes."}
           </span>
           <div className="flex gap-2">
-            <Button variant="secondary" disabled={!dirty || save.isPending} onClick={() => change(saved)}>
+            <Button variant="secondary" disabled={!dirty || save.isPending} onClick={discard}>
               Discard changes
             </Button>
-            <Button disabled={!dirty || save.isPending} onClick={() => save.mutate(value)}>
+            <Button disabled={!dirty || save.isPending} onClick={submit}>
               {save.isPending ? "Saving..." : "Save changes"}
             </Button>
           </div>
         </div>
       </div>
+
+      <ConfirmDialog
+        open={leave.pendingHref !== null}
+        onOpenChange={(open) => !open && leave.stay()}
+        title="Leave without saving?"
+        description="Your changes to the settings will be lost."
+        confirmLabel="Leave"
+        cancelLabel="Stay"
+        destructive
+        onConfirm={leave.leave}
+      />
     </DashboardLayout>
   );
 }

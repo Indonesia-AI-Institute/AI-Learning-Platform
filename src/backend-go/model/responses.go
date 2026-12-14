@@ -161,8 +161,7 @@ type RoleOption struct {
 // AdminDashboard is GET /admin/dashboard: the PRD's cards (A-1, DASH)
 // and the design's two panels (D-021). A null figure is one whose data
 // does not exist yet ("Not available yet"): chats completed (WP-3), the
-// ICAP mix and failing classification jobs (WP-6), unreachable provider
-// connections (WP-5).
+// ICAP mix and failing classification jobs (WP-6).
 type AdminDashboard struct {
 	People               AdminPeople          `json:"people"`
 	Classes              AdminClassCounts     `json:"classes"`

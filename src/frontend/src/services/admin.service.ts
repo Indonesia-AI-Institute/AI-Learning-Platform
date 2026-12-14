@@ -7,7 +7,6 @@ import type {
   CreateUserRequest,
   ImportPreview,
   ImportResult,
-  LiteracySettings,
   UserFilter,
   UserSummary,
   UserWithPassword,
@@ -51,18 +50,6 @@ export const adminService = {
   // Approve, confirming or changing the requested role (PRD R-7, AS-2).
   approve: async (userId: string, role?: UserRole): Promise<User> => {
     const response = await api.post<User>(`/admin/users/${userId}/approve`, role ? { role } : undefined);
-    return response.data;
-  },
-
-  getLiteracySettings: async (): Promise<LiteracySettings> => {
-    const response = await api.get<LiteracySettings>("/admin/settings/literacy");
-    return response.data;
-  },
-
-  setLiteracySettings: async (requireLiteracyTest: boolean): Promise<LiteracySettings> => {
-    const response = await api.put<LiteracySettings>("/admin/settings/literacy", {
-      require_literacy_test: requireLiteracyTest,
-    });
     return response.data;
   },
 

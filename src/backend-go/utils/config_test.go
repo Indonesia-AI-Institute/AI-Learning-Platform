@@ -29,6 +29,8 @@ POSTGRES_PORT=5432
 POSTGRES_HOST=db # service name of the database container
 DATABASE_URL=postgresql+asyncpg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${POSTGRES_HOST}:${POSTGRES_PORT}/${POSTGRES_DB}
 SECRET_KEY=0123456789abcdef0123456789abcdef
+ENCRYPTION_KEY=MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
+LLM_INTERNAL_HOSTS=vLLM.internal, localhost
 CORS_ORIGINS=["http://localhost:3000"]
 DEFAULT_LLM_PROVIDER=OpenRouter
 ENABLE_BANLIST_FILTER=false
@@ -68,6 +70,8 @@ REDIS_URL=redis://:pw@redis:6379/0
 		{"default worker concurrency", cfg.WorkerConcurrency, 10},
 		{"default school time zone", cfg.SchoolLocation.String(), "Asia/Jakarta"},
 		{"no paused jobs", cfg.SchedulerPausedJobs, []string(nil)},
+		{"encryption key decoded", string(cfg.EncryptionKey), "0123456789abcdef0123456789abcdef"},
+		{"internal hosts lower-cased", cfg.LLMInternalHosts, []string{"vllm.internal", "localhost"}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -88,7 +92,8 @@ func baseEnv(t *testing.T, env map[string]string) {
 	t.Chdir(t.TempDir())
 	for k, v := range map[string]string{
 		"DATABASE_URL": "postgresql://x", "SECRET_KEY": "0123456789abcdef0123456789abcdef",
-		"CORS_ORIGINS": `["http://localhost:3000"]`, "S3_ENDPOINT": "minio:9000",
+		"ENCRYPTION_KEY": "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
+		"CORS_ORIGINS":   `["http://localhost:3000"]`, "S3_ENDPOINT": "minio:9000",
 		"MINIO_ROOT_USER": "u", "MINIO_ROOT_PASSWORD": "p", "REDIS_URL": "redis://redis:6379/0",
 	} {
 		t.Setenv(k, v)
@@ -112,6 +117,9 @@ func TestLoadConfigRequired(t *testing.T) {
 	}{
 		{"short secret and no CORS", map[string]string{"SECRET_KEY": "short", "CORS_ORIGINS": "-"}, ""},
 		{"no storage settings", map[string]string{"S3_ENDPOINT": "-", "MINIO_ROOT_USER": "-", "MINIO_ROOT_PASSWORD": "-"}, "S3_ENDPOINT"},
+		{"no encryption key", map[string]string{"ENCRYPTION_KEY": "-"}, "ENCRYPTION_KEY"},
+		{"encryption key not base64", map[string]string{"ENCRYPTION_KEY": "not base64!"}, "ENCRYPTION_KEY"},
+		{"encryption key too short", map[string]string{"ENCRYPTION_KEY": "c2hvcnQ="}, "ENCRYPTION_KEY"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

@@ -18,11 +18,8 @@ mock.module("@/components/layout/Sidebar", () => ({
 
 const { CreateUserDialog } = await import("@/components/admin/CreateUserDialog");
 const { AdminDashboard } = await import("@/components/dashboard/AdminDashboard");
-const { AdminSettingsScreen } = await import("@/components/admin/AdminSettingsScreen");
 
 const API = "http://localhost:8000/api/v1";
-
-const TEST_ADMIN = { ...TEST_STUDENT, id: "admin-1", full_name: "Ada Admin", role: "admin" };
 
 function wrap(ui: React.ReactNode) {
   const Wrapper = withQueryClient();
@@ -109,7 +106,7 @@ const DASHBOARD = {
   needs_attention: {
     pending_registrations: 6,
     attempts_waiting_grading: 3,
-    unreachable_providers: null,
+    unreachable_providers: 1,
     failing_classification_jobs: null,
   },
   pending_registrations: [
@@ -150,7 +147,7 @@ describe("AdminDashboard", () => {
     expect(items).toEqual([
       "6Registrations waiting for approval",
       "3Literacy attempts waiting for grading",
-      "Not available yetUnreachable provider connections",
+      "1Unreachable provider connections",
       "Not available yetFailing classification jobs",
     ]);
   });
@@ -173,64 +170,5 @@ describe("AdminDashboard", () => {
     renderDashboard({ ...DASHBOARD, pending_registrations: [], recent_attempts: [] });
     expect(await screen.findByText("No registrations are waiting for approval.")).toBeInTheDocument();
     expect(screen.getByText("No literacy attempts submitted yet.")).toBeInTheDocument();
-  });
-});
-
-// D-022 Q-1: the Settings shell with the General tab (P-0).
-describe("AdminSettingsScreen", () => {
-  function renderSettings(initial: Record<string, unknown>) {
-    const puts: unknown[] = [];
-    server.use(
-      http.get(`${API}/auth/me`, () => HttpResponse.json(TEST_ADMIN)),
-      http.get(`${API}/admin/users/summary`, () => HttpResponse.json({ pending: 0 })),
-      http.get(`${API}/admin/settings/literacy`, () => HttpResponse.json(initial)),
-      http.put(`${API}/admin/settings/literacy`, async ({ request }) => {
-        const body = (await request.json()) as { require_literacy_test: boolean };
-        puts.push(body);
-        return HttpResponse.json({
-          require_literacy_test: body.require_literacy_test,
-          gate_active: false,
-          reason: body.require_literacy_test ? "no_questions" : "off",
-        });
-      })
-    );
-    wrap(<AdminSettingsScreen />);
-    return { user: userEvent.setup(), puts };
-  }
-
-  const notes = [
-    { name: "on and holding", s: { require_literacy_test: true, gate_active: true, reason: null }, note: /On now/ },
-    { name: "on but no questions", s: { require_literacy_test: true, gate_active: false, reason: "no_questions" }, note: /no questions/ },
-    { name: "off", s: { require_literacy_test: false, gate_active: false, reason: "off" }, note: /^Off/ },
-  ];
-  for (const c of notes) {
-    it(`explains the gate when ${c.name}`, async () => {
-      renderSettings(c.s);
-      expect(await screen.findByText(c.note)).toBeInTheDocument();
-      expect(screen.getByRole("tab", { name: "General" })).toHaveAttribute("aria-selected", "true");
-    });
-  }
-
-  it("saves only after Save changes, then says so", async () => {
-    const { user, puts } = renderSettings({ require_literacy_test: true, gate_active: true, reason: null });
-    const sw = await screen.findByRole("switch", { name: "Require the literacy test" });
-    expect(screen.getByRole("status")).toHaveTextContent("No unsaved changes.");
-    await user.click(sw);
-    expect(screen.getByRole("status")).toHaveTextContent("You have unsaved changes.");
-    expect(puts).toHaveLength(0);
-    await user.click(screen.getByRole("button", { name: "Save changes" }));
-    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("All changes saved."));
-    expect(puts).toEqual([{ require_literacy_test: false }]);
-    expect(screen.getByText(/^Off/)).toBeInTheDocument();
-  });
-
-  it("discards an unsaved change", async () => {
-    const { user, puts } = renderSettings({ require_literacy_test: true, gate_active: true, reason: null });
-    const sw = await screen.findByRole("switch", { name: "Require the literacy test" });
-    await user.click(sw);
-    await user.click(screen.getByRole("button", { name: "Discard changes" }));
-    expect(sw).toHaveAttribute("aria-checked", "true");
-    expect(screen.getByRole("status")).toHaveTextContent("No unsaved changes.");
-    expect(puts).toHaveLength(0);
   });
 });

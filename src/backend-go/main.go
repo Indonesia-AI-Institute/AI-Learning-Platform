@@ -145,8 +145,8 @@ func runAPI(cfg *utils.Config) error {
 		return err
 	}
 
-	log.Info().Str("environment", cfg.Environment).Str("llm_provider", cfg.LLMProvider).
-		Str("model", cfg.LLMModel).Bool("multimodal", cfg.LLMMultimodal).Msg("Starting AI Learning Platform Backend (Go)")
+	// The AI providers and models are in Admin Settings (D-027), not here.
+	log.Info().Str("environment", cfg.Environment).Msg("Starting AI Learning Platform Backend (Go)")
 	errc := make(chan error, 1)
 	go func() {
 		errc <- e.Start(net.JoinHostPort(cfg.Host, cfg.Port))
@@ -236,7 +236,19 @@ func newServer(bg context.Context, cfg *utils.Config, db *gorm.DB, rdb redis.Uni
 		return nil, err
 	}
 
-	llmService := llm.NewService(cfg)
+	box, err := utils.NewSecretBox(cfg.EncryptionKey)
+	if err != nil {
+		return nil, err
+	}
+	literacyTestService := service.NewLiteracyTestService(literacyTestRepo)
+	llmOpts := llm.OptionsFromConfig(cfg)
+	aiSettingsService := service.NewAISettingsService(repository.NewAISettingsRepository(db), box, cfg.LLMInternalHosts,
+		func(ctx context.Context, t llm.Target) (time.Duration, error) { return llm.ListModels(ctx, t, llmOpts) },
+		literacyTestService)
+	// The .env.be provider becomes the first connection, once (D-027 Q-2).
+	envTarget, envOK := llm.EnvTarget(cfg)
+	aiSettingsService.Start(bg, envTarget, envOK, cfg.LLMMultimodal)
+	llmService := llm.NewService(cfg, aiSettingsService.ChatTarget)
 	agents, err := agent.NewRegistry(llmService)
 	if err != nil {
 		return nil, err
@@ -268,10 +280,10 @@ func newServer(bg context.Context, cfg *utils.Config, db *gorm.DB, rdb redis.Uni
 	classService.AddFiles(taskImageService)
 	classCopyService := service.NewClassCopyService(classService, repository.NewClassCopyRepository(db), store)
 	taskService.SetInstructions(taskImageService)
-	conversationService.SetTaskImages(taskImageService, cfg.LLMMultimodal)
+	conversationService.SetTaskImages(taskImageService, aiSettingsService.ChatMultimodal)
 	literacyService := service.NewLiteracyService(literacyRepo)
 	teacherDashboardService := service.NewTeacherDashboardService(teacherDashboardRepo)
-	literacyTestService := service.NewLiteracyTestService(literacyTestRepo)
+	literacyBankService := service.NewLiteracyBankService(repository.NewLiteracyBankRepository(db), store)
 	studentDashboardService := service.NewStudentDashboardService(studentDashboardRepo, literacyTestService)
 	// [SERVICES-INIT]
 
@@ -292,6 +304,8 @@ func newServer(bg context.Context, cfg *utils.Config, db *gorm.DB, rdb redis.Uni
 	taskImageHandler := handler.NewTaskImageHandler(taskImageService)
 	literacyHandler := handler.NewLiteracyHandler(literacyService, teacherDashboardService)
 	studentHandler := handler.NewStudentHandler(literacyTestService, studentDashboardService)
+	bankHandler := handler.NewLiteracyBankHandler(literacyBankService)
+	aiSettingsHandler := handler.NewAISettingsHandler(aiSettingsService)
 	// [HANDLERS-INIT]
 
 	router := routes.Router{
@@ -308,7 +322,9 @@ func newServer(bg context.Context, cfg *utils.Config, db *gorm.DB, rdb redis.Uni
 		Catalog:    catalogHandler,
 		TaskImage:  taskImageHandler,
 		Literacy:   literacyHandler,
+		Bank:       bankHandler,
 		Student:    studentHandler,
+		AISettings: aiSettingsHandler,
 	}
 	// [ROUTER-HANDLERS-INIT]
 
@@ -409,7 +425,9 @@ func runWorker(cfg *utils.Config) error {
 	chats := service.NewSessionService(sessionRepo, taskRepo, classRepo, repository.NewEnrollmentRepository(db),
 		service.NewAnalyticsService(db))
 	ends := service.NewTaskEndService(taskRepo, classRepo, sessionRepo, chats)
-	return worker.Run(ctx, srv, worker.NewMux(images, ends))
+	// One sweep job removes both kinds of editor images nobody saved.
+	sweep := service.ImageSweepers{images, service.NewLiteracyBankService(repository.NewLiteracyBankRepository(db), store)}
+	return worker.Run(ctx, srv, worker.NewMux(sweep, ends))
 }
 
 func runScheduler(cfg *utils.Config) error {

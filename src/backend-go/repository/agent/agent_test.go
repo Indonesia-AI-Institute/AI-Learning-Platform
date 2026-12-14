@@ -59,8 +59,10 @@ func TestDirectTutorPromptAlwaysFirst(t *testing.T) {
 				got[1].Role != in[0].Role || got[1].Content != in[0].Content {
 				t.Fatalf("messages: %+v", got)
 			}
-			if p := rec.params[0]; p.Temperature == nil || *p.Temperature != 0.3 || p.MaxTokens == nil || *p.MaxTokens != 1024 {
-				t.Fatalf("params from direct_tutor.yaml not applied: %+v", p)
+			// The Chat model's temperature and max tokens come from Admin
+			// Settings (PRD P-4, D-027 Q-3): a tutor reply sets none.
+			if p := rec.params[0]; p.Temperature != nil || p.MaxTokens != nil {
+				t.Fatalf("tutor reply overrides the Chat model's settings: %+v", p)
 			}
 			if c.prompt != "" && a.cfg.SystemPrompt == c.prompt {
 				t.Fatal("WithPrompt changed the original agent")

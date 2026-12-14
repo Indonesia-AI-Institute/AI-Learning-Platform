@@ -43,8 +43,11 @@ changes it. At start it checks the `alembic_version` revision and logs a
 warning if it is not the one it was written for (`utils.SchemaRevision`).
 
 Configuration is the repo-root `.env.be` (`DATABASE_URL`, `SECRET_KEY`,
-`CORS_ORIGINS`, `DEFAULT_LLM_PROVIDER`, the provider keys,
-`ENABLE_BANLIST_FILTER`, ...). Variables set in the environment win over
+`ENCRYPTION_KEY`, `LLM_INTERNAL_HOSTS`, `CORS_ORIGINS`,
+`ENABLE_BANLIST_FILTER`, ...). The LLM provider variables
+(`DEFAULT_LLM_PROVIDER`, the provider keys, ...) are read only for the
+one-time import into Admin Settings (D-027); `DEFAULT_TIMEOUT` and the
+OpenRouter routing still apply to every call. Variables set in the environment win over
 the file.
 
 ```bash
@@ -292,6 +295,9 @@ prompt word for word.
   another agent first).
 - A task may name a shared agent, its teacher's own private one, or any
   agent for an admin; otherwise `404 "Tutor agent not found."`.
+- **Teachers** write only their own **Private** agents under `/agents`
+  (PRD T-15, D-025); an admin calling those routes gets `403` and uses
+  `/admin/agents`. Admin agents are always Shared.
 
 | Route | Access | Does |
 |---|---|---|
@@ -302,6 +308,10 @@ prompt word for word.
 | `POST /admin/agents/{id}/default` | admin | makes it the default (and shared); returns the list |
 | `POST /admin/agents/{id}/duplicate` | admin | `"<name> (copy)"`, shared, owned by the admin |
 | `GET /agents` | teacher, admin | what the user may attach to a task: shared and own (every agent for an admin) |
+| `POST /agents` | teacher | same body as the admin form; a **Private** agent owned by the teacher (PRD T-15, D-025) |
+| `PUT /agents/{id}` | teacher | edits the teacher's own Private agent; another teacher's is `404`, a Shared one `403` "Only an admin can change a Shared agent." |
+| `DELETE /agents/{id}` | teacher | `204`; same `404` / `403`, `409` while a task uses it |
+| `POST /agents/{id}/duplicate` | teacher | any agent the teacher can see (Shared or own) into a new Private agent of theirs, `"<name> (copy)"` |
 
 ## Classes
 
@@ -357,8 +367,8 @@ the copy in the student's class.
   no save used is swept after 24 hours. Readers: the class's admin and
   owner and its enrolled students; anyone else gets `404`.
 - **The tutor** gets the title and the instructions as text, images named
-  `[Image n: caption]`. With `DEFAULT_LLM_MULTIMODAL=true` (default
-  `false`) the images go too, on the first student turn of every request
+  `[Image n: caption]`. When the Chat model accepts images (Admin
+  Settings, D-027) the images go too, on the first student turn of every request
   (OpenAI-style `image_url` parts or Anthropic `image` blocks, base64:
   the providers cannot reach the private bucket).
 - **Files** (PRD T-10, T-11): PDF, DOCX, PPTX, XLSX, TXT, PNG, JPG; up to
@@ -406,6 +416,23 @@ the copy in the student's class.
 | `POST /classes/{class_id}/task-images` | teacher (own), admin | one multipart `file`; `201 {id, url}`. Under `/classes`, not `/admin`, so the owning teacher's editor can use it too |
 | `GET /task-images/{id}` | class admin, owner, enrolled student | the image, `Cache-Control: private, immutable`, `nosniff` |
 
+## Admin Settings: AI providers (PRD P-1..P-5, D-027)
+
+| Route | Who | Body and answer |
+|---|---|---|
+| `GET /admin/settings` | admin | `general` (the literacy gate), `chat` (`connection_id`, `model`, `temperature`, `max_tokens`, `multimodal`), `icap` and `essay` (`connection_id`, `model`, `prompt`, `version`, `default_prompt`) |
+| `PUT /admin/settings` | admin | any of `general`, `chat`, `icap`, `essay`; a section left out stays. Temperature 0–1, max tokens 256–8,192, a connection needs a model ID (≤ 200) and the other way round, a prompt 1–20,000 characters; `422` with the PRD's message. A changed prompt becomes its next version; one `settings_audit` row lists the changed fields |
+| `GET /admin/ai-connections` | admin | `connections`: `id`, `name`, `type` (`openai`, `gemini`, `claude`, `openrouter`, `compatible`), `base_url`, `key_mask`, `status` (`connected`, `unreachable`, `not_tested`), `status_message`, `tested_at`, `used_by` |
+| `POST /admin/ai-connections`, `PUT /admin/ai-connections/{id}` | admin | `type`, `name` (unique ignoring case, ≤ 60), `api_key` (required on create except `compatible`; blank on edit keeps it), `base_url` (blank = the type's default; `https://` unless the host is in `LLM_INTERNAL_HOSTS`). A new type, key or address is Not tested again |
+| `DELETE /admin/ai-connections/{id}` | admin | `204`; `409 {"detail": {"message", "used_by"}}` while a job uses it |
+| `POST /admin/ai-connections/{id}/test` | admin | lists the provider's models (OpenRouter: `/models/user`, which checks the key) and stores `Responded in N ms` or why it failed |
+
+The tutor reads the Chat model on every reply (`AISettingsService.ChatTarget`);
+with none set the reply fails with `502` (the chat shows its send-failed
+note) and the log says `No chat model is set in Admin Settings.` The Admin
+Dashboard's `unreachable_providers` counts connections whose last test
+failed.
+
 ## Adding a route
 
 1. Add the entry to `transport/http/routes/routes.json` and the handler method.
@@ -433,12 +460,17 @@ essays stay Pending until a grader revises them.
 | `PUT /literacy/attempts/{id}/answers/{answer_id}/revision` | grader, admin | `score` (whole number, 0..max), `reason` (10–500 characters); essays only |
 | `DELETE /literacy/attempts/{id}/answers/{answer_id}/revision` | grader, admin | back to the AI grade (`409` if none, or not revised) |
 | `GET/PUT /admin/literacy/graders` | admin | the graders; body `user_ids`, active teachers only (`422`) |
+| `GET /admin/literacy/teachers` | admin | every active teacher for the Graders tab: `classes` (names), `revisions` (essay grades they revised), `is_grader` |
+| `GET /admin/literacy/questions?q=&type=&skip=&limit=` | admin | the live bank, newest first: `items` (`code` Q-1001, `title`, `type`, `max_score`, `image_count`, `updated_at`), `total`, `mcq_count`, `essay_count`; `q` searches title, text and code (A-7, D-026) |
+| `POST /admin/literacy/questions`, `GET/PUT/DELETE /admin/literacy/questions/{id}` | admin | `title` (3–120), `type` (`MCQ`, `ESSAY`; fixed after creation, `422`), `prompt` (rich text, `service.CleanQuestion`: text or an image, alt text on every image), `max_score` (1–100); MCQ: `options` (exactly 4, 1–300 characters) and `correct_index` (0–3); essay: `rubric` (1–2,000). `422` with the design's message. Delete is soft (`204`): attempts keep their snapshot, and an empty bank stops the gate |
+| `POST /admin/literacy/images` | admin | multipart `file` (PNG, JPG or WebP, at most 5 MB): `201 {id, url}`; the image attaches to the question whose save uses it, unattached ones are swept after a day |
+| `GET /literacy-images/{id}` | signed in (also a student held at the test) | the image's bytes, `Cache-Control: private, max-age=86400, immutable` |
 | `GET /literacy/test` | student | `state` (`not_started`, `in_progress`, `submitted`), `ready` (the bank has a question), the questions with the saved answers while in progress, and after submit the result: the choice score, and the essay score and total only once final |
 | `POST /literacy/test/start` | student | starts the one attempt, or returns the one in progress; `409` if submitted or the bank is empty |
 | `PUT /literacy/test/answers/{position}` | student | exactly one of `chosen_index` (0..options−1) or `essay_text` (at most 5000 characters, `null` or blank clears); `422` for the wrong kind |
 | `POST /literacy/test/submit` | student | scores the choices, essays go Pending; `409` if not started or already submitted |
 | `GET /student/dashboard` | student | active classes, ongoing tasks, upcoming tasks (top 5 by due date), recent chats (5) and the literacy view |
-| `GET/PUT /admin/settings/literacy` | admin | `require_literacy_test` (body, boolean), `gate_active`, `reason` (`off`, `no_questions` or `null`) |
+| `GET/PUT /admin/settings/literacy` | admin | `require_literacy_test` (body, boolean), `gate_active`, `reason` (`off`, `no_questions` or `null`); the Settings page now uses `/admin/settings` |
 
 A student who has not submitted is refused every other route with
 `403 {"detail": {"code": "literacy_test_required", ...}}`, and

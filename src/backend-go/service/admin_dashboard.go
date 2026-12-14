@@ -70,6 +70,12 @@ func (s *AdminDashboardService) Dashboard(ctx context.Context) (*model.AdminDash
 		return nil, err
 	}
 
+	unreachable, err := s.repo.UnreachableProviders(ctx)
+	if err != nil {
+		return nil, err
+	}
+	d.NeedsAttention.UnreachableProviders = &unreachable
+
 	pendingStatus := model.StatusPending
 	pending, err := s.users.List(ctx, repository.UserFilter{Status: &pendingStatus}, 0, adminPanelSize)
 	if err != nil {

@@ -72,7 +72,7 @@ export function SearchBar({
  * whole classes, "confirm" for the things inside them.
  */
 export function TypeToConfirmDialog({
-  open, onOpenChange, title, description, word, confirmLabel, onConfirm, pending, error, blockedReason, boxed = false,
+  open, onOpenChange, title, description, word, confirmLabel, onConfirm, pending, error, blockedReason, boxed = false, width = "max-w-[480px]",
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -87,6 +87,8 @@ export function TypeToConfirmDialog({
   blockedReason?: string | null;
   /** The description as the designs' red warning box (whole classes, students). */
   boxed?: boolean;
+  /** The design's width, as a Tailwind max-w class. */
+  width?: string;
 }) {
   const [typed, setTyped] = useState("");
   const matches = typed.trim().toLowerCase() === word.toLowerCase();
@@ -96,7 +98,7 @@ export function TypeToConfirmDialog({
   };
   return (
     <Dialog open={open} onOpenChange={close}>
-      <DialogContent className="max-w-[480px] p-5">
+      <DialogContent className={cn(width, "p-5")}>
         <form
           className="flex flex-col gap-3.5"
           onSubmit={(e) => {

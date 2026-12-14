@@ -1,3 +1,4 @@
+from .ai_settings import AIConnection, AIPrompt, SettingsAudit
 from .chat_history import ChatHistory
 from .chat_session import ChatSession
 from .class_material import ClassMaterial

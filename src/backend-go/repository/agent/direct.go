@@ -21,11 +21,11 @@ func NewDirectTutor(svc *llm.Service) (*DirectTutor, error) {
 }
 
 func (a *DirectTutor) Generate(ctx context.Context, msgs []llm.Message) (*llm.Response, error) {
-	return a.llm.Generate(ctx, injectSystemPrompt(msgs, a.cfg.SystemPrompt), a.cfg.params())
+	return a.llm.Generate(ctx, injectSystemPrompt(msgs, a.cfg.SystemPrompt), llm.Params{})
 }
 
 func (a *DirectTutor) OpenStream(ctx context.Context, msgs []llm.Message) (llm.Stream, error) {
-	return a.llm.OpenStream(ctx, injectSystemPrompt(msgs, a.cfg.SystemPrompt), a.cfg.params())
+	return a.llm.OpenStream(ctx, injectSystemPrompt(msgs, a.cfg.SystemPrompt), llm.Params{})
 }
 
 // WithPrompt is this agent with a task's tutor-agent prompt in place of the

@@ -1,6 +1,6 @@
-// Package llm talks to the configured model provider. Like the Python
-// backend's LLMService, the provider is chosen by DEFAULT_LLM_PROVIDER and
-// every call is checked against the banlist first.
+// Package llm talks to the model providers. The connection and model of
+// each job come from Admin Settings (PRD P-1..P-5, D-027), and every call
+// is checked against the banlist first.
 package llm
 
 import (
@@ -27,8 +27,7 @@ type Image struct {
 	Data        []byte
 }
 
-// Params override the provider defaults (DEFAULT_TEMPERATURE,
-// DEFAULT_MAX_TOKENS) when set.
+// Params override the target's temperature and max tokens when set.
 type Params struct {
 	Temperature *float64
 	MaxTokens   *int

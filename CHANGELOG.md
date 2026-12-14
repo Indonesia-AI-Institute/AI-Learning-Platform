@@ -1,6 +1,195 @@
 # CHANGELOG
 
 
+## v3.2.0 (2026-12-14)
+
+### Bug Fixes
+
+- **backend-go**: Send a student's task status and chat in task responses (WP-3)
+  ([`85a9878`](https://github.com/Indonesia-AI-Institute/AI-Learning-Platform/commit/85a987897712ddb2f7c66705c94bc362086b1304))
+
+The task service filled each task's own status and chat for a student, but the task handler never
+  copied them into the JSON, so my_status and my_chat_id were always missing and the class page
+  showed no status chip. The list and the detail now go through taskViewResponse, pinned by a
+  table-driven handler test. Found by the WP-3 E2E run.
+
+Docs: one chat per task, the task end and the ended_task_check job in the Go CLAUDE.md and README;
+  the frontend map without ChatHeader and with the task status pieces; the frontend README without
+  auto-end. Plan marked built and verified.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+### Features
+
+- Admin redesign: sidebar, dashboard, users, user detail, settings (WP-14, D-021, D-022)
+  ([`30073fe`](https://github.com/Indonesia-AI-Institute/AI-Learning-Platform/commit/30073fe7e2b186beaeb71651a0f48b1005059788))
+
+Follows the PRD on behaviour and the Admin-Dashboard, Admin-Users, Admin-UserDetail and
+  Admin-Settings designs on look (D-021 = A).
+
+- API: GET /admin/dashboard (PRD cards; null for data that does not exist yet), approve with an
+  optional role (R-7, one transaction), admin create with a required ID and an optional typed
+  password (PasswordFits), CSV optional password column, user detail literacy, recent chats and role
+  options. - The approve route is now in withBody (its role was dropped); TestBodyReadersAreFlagged
+  keeps every body-reading handler flagged. - Web: admin sidebar per PRD p.16, Dashboard, Users tabs
+  and filters with the approve role dialog, Add user Generate or typed password, CSV password
+  column, User detail redesign, /admin/settings General tab.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+- Admin Settings AI providers, Chat model and versioned ICAP and essay prompts (WP-5a, PRD P-1..P-5,
+  SAVE, D-027)
+  ([`e8b72cd`](https://github.com/Indonesia-AI-Institute/AI-Learning-Platform/commit/e8b72cd61b13d2dbda5e8dc32e4b94eddab7c32f))
+
+Schema d4a7e1b9c2f6: ai_connections (key encrypted, mask, last test), school_settings gains the Chat
+  model (connection, model, temperature 0-1, max tokens 256-8192, multimodal) and the ICAP and essay
+  connection and model, ai_prompts (version per kind) and settings_audit (field names only).
+
+API: GET/POST /admin/ai-connections, PUT/DELETE
+
+/admin/ai-connections/:id (in use: 409 with the jobs), POST /admin/ai-connections/:id/test (lists
+  the provider's models: "Responded in N ms" or the host that could not be reached), GET/PUT
+  /admin/settings (any of general, chat, icap, essay; a changed prompt is the next version; one
+  audit row per save). Keys are sealed with ENCRYPTION_KEY (utils.SecretBox, AES-256-GCM) and never
+  returned or logged; http:// only for LLM_INTERNAL_HOSTS. The tutor reads the Chat model on every
+  reply (llm.NewService(cfg, ChatTarget)); the agent YAMLs lose model_config; JobTarget is ready for
+  WP-6 and WP-7. The .env.be provider is imported once at the first start. The admin Dashboard
+  counts unreachable connections.
+
+Web app: Settings tabs General and AI providers on one draft and save bar, "Leave without saving?",
+  the connections table with Test, Add/Edit (520 px) and Remove (460 px, typed confirm, blocked with
+  the jobs named), Chat model, ICAP and Essay grader prompts with a character count, version and
+  Reset to default.
+
+Also the shared files of the three commits before it: main.go wiring, routes.go, routes.json and
+  routes_test.go (teacher agent, literacy bank and settings routes), the CLAUDE.md files and
+  READMEs, .env.be.example (ENCRYPTION_KEY is now required).
+
+E2E: evidence/2026-12-15-settings-ai-providers (26/26, a real tutor reply through the Settings
+  connection).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+- Literacy question bank, question editor and Graders tab (WP-7, PRD A-7, A-8, D-026)
+  ([`6bd25ad`](https://github.com/Indonesia-AI-Institute/AI-Learning-Platform/commit/6bd25adde775deaad44d0af39d4b0a22301a3d08))
+
+Schema c8f2a6d4b1e9: literacy_questions.title (backfilled, then NOT NULL) and literacy_images. The
+  admin writes the bank: list with search, type filter and counts, create and edit in an 880 px
+  dialog (CKEditor with block quotes, tables and images that need alt text; the type is fixed once
+  saved), soft delete with "confirm" (GET/POST /admin/literacy/questions, GET/PUT/DELETE
+  /admin/literacy/questions/:id, POST /admin/literacy/images, GET /literacy-images/:id). Question
+  text goes through service.CleanQuestion; unattached images join the hourly sweep
+  (service.ImageSweepers). The admin's Literacy page gets tabs Results, Question bank and Graders
+  (GET /admin/literacy/teachers).
+
+Fixed: alt text with a colon was dropped by the sanitiser, and a CKEditor table wrapped in <figure>
+  was removed as an empty image.
+
+The routes and main.go wiring land with the other shared files in the WP-5a commit.
+
+E2E: evidence/2026-12-14-literacy-editor (33/33).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+- One chat per task, task status, Complete task and task end (WP-3, D-024)
+  ([`35fc223`](https://github.com/Indonesia-AI-Institute/AI-Learning-Platform/commit/35fc22322ea87ed52cf8a9e900050b9c6e0bc3fa))
+
+PRD p.6-7, S-4..S-6, SS-2..SS-4, flow 5, E-1..E-5.
+
+- Schema (b6d4e9f0a1c3): a student's extra sessions on a task merge into the most recently active
+  one (messages kept, renumbered); unique (student_id, task_id);
+  chat_sessions.completed_at/completed_by (STUDENT final, TASK_END undone by an extension);
+  tasks.ended_processed_at. - Status is derived: Not started until the first message, Completed once
+  completed or the task ended, In progress otherwise. - A task ends at its due date, or 23:59 WIB on
+  the class end date (E-1 as written). Every send re-checks the writer, enrolment, class state, task
+  end and completion; teachers and admins read, never write. - Start chat opens the one chat (201
+  new, 200 existing); Complete task (POST /chat/sessions/:id/complete) only In progress, once; the
+  classify hook is a no-op until WP-6. - The ended-task check enqueues one task:end job per ended
+  task; the worker locks chats with messages and marks the task processed. Moving a due date, or a
+  class end date for tasks without one, into the future reopens chats locked by the end. - Removed:
+  list per task, End, Resume, auto-end, Delete, session titles. - Web: status chips and actions on
+  the student class and task pages, the Complete task dialog, read-only chat with its note, a
+  refused send locks the composer.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+- Student literacy test, gate and student dashboard (WP-7, D-019, D-020)
+  ([`ba20a1c`](https://github.com/Indonesia-AI-Institute/AI-Learning-Platform/commit/ba20a1c1aafbf6c05194540c0216eeb9bfe876e7))
+
+Students take the one-attempt literacy test in the app, and a student who has not submitted is held
+  at it by the API itself (PRD S-1, G-1..G-4).
+
+- Schema: single-row school_settings with require_literacy_test, default on (P-0, D-020 Q-1),
+  revision a3f6c1d8e2b4. - Go: the gate runs in Auth.Require after the password check and is read on
+  every request; it is inactive while the bank has no live question (D-020 Q-2). Other routes answer
+  403 literacy_test_required and /auth/me carries literacy_test_required. New student routes for the
+  test (view, start, save an answer, submit) and GET /student/dashboard; admin GET/PUT
+  /admin/settings/literacy with gate_active and reason. Submit scores the choices and leaves every
+  essay Pending; the student sees the essay score and total only once final (D-019). - Frontend:
+  /literacy-test with the PRD gate message, a full-screen runner with no timer (D-015), saving as
+  the student goes, Save and exit back to the card, a submit dialog naming the blanks, and the done
+  screen with "Grading" until final. A held student is redirected there and sees only Literacy test
+  in the sidebar; afterwards Dashboard and My classes (D-020 Q-3). New student Dashboard (tiles,
+  Upcoming tasks, Recent chats) sharing DashboardPanel with the teacher's. The admin Students tab
+  says "Literacy test not taken" (G-4).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+- Teacher sidebar and teacher Tutor agents (WP-8, PRD T-15, AS-4, D-025)
+  ([`fa49a16`](https://github.com/Indonesia-AI-Institute/AI-Learning-Platform/commit/fa49a16ed45840f6b7e099ba9329ab6f7503c9f3))
+
+Teachers get the designs' menu (Dashboard, Tutor agents, Literacy test, Classes) and a Tutor agents
+  page: Shared agents to view and duplicate, their own Private agents to create, edit and delete
+  (POST /agents, PUT/DELETE /agents/:id, POST /agents/:id/duplicate; a Shared agent 403, another
+  teacher's 404, one a task uses 409). AdminAgentsScreen becomes AgentsScreen with an admin or
+  teacher scope; the task editor's agent picker tags Shared and Private and links to the agents
+  page. The delete dialog no longer claims tasks switch to the default agent: the API refuses, so
+  Delete stays off (PRD p.8).
+
+The routes are registered with the other shared files in the WP-5a commit (routes.go, routes.json).
+  Also the draft WP-8 plan for the rest of the teacher screens.
+
+E2E: evidence/2026-12-14-teacher-agents (31/31).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+- **frontend**: Align student, admin and teacher screens with the redesign canvas (WP-9)
+  ([`20112a1`](https://github.com/Indonesia-AI-Institute/AI-Learning-Platform/commit/20112a16d70baa97a42c42eb4675a1fe4d3fb06b))
+
+Student My classes (StudentClassesScreen, JoinClassDialog), the class page
+  (StudentClassDetailScreen: Tasks and My chats) and the chat page's task panel (ChatTaskPanel) and
+  disclaimer, built from the "AI Learning Platform Redesign" designs with the PRD's behaviour;
+  student Dashboard tiles; layout fixes on admin Users, User detail and teacher Classes (the
+  Literacy results screen changes in the literacy editor commit, which reworks it). Shared chips and
+  segmented control; lib/studentClasses and lib/studentChats with table-driven tests.
+
+E2E: evidence/2026-12-14-design-alignment (16/16).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+### Refactoring
+
+- **backend-go**: Run every AI call through voocel/litellm (WP-4, D-023)
+  ([`c93de90`](https://github.com/Indonesia-AI-Institute/AI-Learning-Platform/commit/c93de90fbaa5738f75278852cedd5a589d866125))
+
+PRD p.9: every AI call goes through Go LiteLLM, one client for every provider protocol. The
+  hand-written clients (openai.go, anthropic.go and the HTTP/SSE/retry code in http.go) are replaced
+  by an adapter over github.com/voocel/litellm v1.9.6 (Apache-2.0, no other dependencies). The
+  package keeps its own Message/Params/Response/Event/Stream types and error wording, so nothing
+  outside repository/llm changes.
+
+- OpenAI, Gemini and custom go through litellm's compat provider, OpenRouter through its own (the
+  "provider" routing object kept), Anthropic through its own (system turns joined, no default
+  temperature). - Task images (D-012) become litellm image blocks: image_url data URLs for Chat
+  Completions, base64 sources (images first) for Anthropic. - Retries: 429 and 5xx twice, 0.5 s
+  doubling to 8 s, Retry-After up to 60 s. A dropped connection or a 409 is not retried, so a
+  request the provider may have is never billed twice (D-023 Q-2). - Streams ask for usage and
+  report the provider's counts; content chunks are counted only when a provider reports none. -
+  DEFAULT_MAX_TOKENS=0 leaves max_tokens out (the vendor default).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+
 ## v3.1.0 (2026-12-10)
 
 ### Features

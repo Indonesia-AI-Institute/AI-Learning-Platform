@@ -1,8 +1,10 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { literacyService } from "@/services/literacy.service";
-import type { LiteracyAttempt, LiteracyTestAnswer, LiteracyTestView } from "@/types/literacy.types";
+import type {
+  LiteracyAttempt, LiteracyBankFilter, LiteracyQuestionInput, LiteracyTestAnswer, LiteracyTestView,
+} from "@/types/literacy.types";
 
 export const literacyKeys = {
   results: ["literacyResults"] as const,
@@ -65,4 +67,62 @@ export function useLiteracyTestMutations() {
 
 export function useStudentDashboard() {
   return useQuery({ queryKey: literacyKeys.studentDashboard, queryFn: literacyService.studentDashboard });
+}
+
+export const bankKeys = {
+  all: ["literacyBank"] as const,
+  list: (filter: LiteracyBankFilter) => ["literacyBank", "list", filter] as const,
+  question: (id: string) => ["literacyBank", "question", id] as const,
+  teachers: ["literacyTeachers"] as const,
+};
+
+/** One page of the question bank (A-7, D-026), admins only. */
+export function useQuestionBank(filter: LiteracyBankFilter) {
+  return useQuery({
+    queryKey: bankKeys.list(filter),
+    queryFn: () => literacyService.questions(filter),
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useBankQuestion(id: string | null) {
+  return useQuery({
+    queryKey: bankKeys.question(id ?? ""),
+    queryFn: () => literacyService.question(id as string),
+    enabled: id !== null,
+    staleTime: 0,
+  });
+}
+
+// A change to the bank moves the list and its counts, and whether the
+// gate holds (an empty bank opens it), which Admin Settings shows.
+export function useQuestionMutations() {
+  const queryClient = useQueryClient();
+  const done = () => {
+    for (const key of [bankKeys.all, ["adminSettings"]]) queryClient.invalidateQueries({ queryKey: key });
+  };
+  return {
+    create: useMutation({ mutationFn: literacyService.createQuestion, onSuccess: done }),
+    update: useMutation({
+      mutationFn: ({ id, data }: { id: string; data: LiteracyQuestionInput }) => literacyService.updateQuestion(id, data),
+      onSuccess: done,
+    }),
+    remove: useMutation({ mutationFn: literacyService.deleteQuestion, onSuccess: done }),
+  };
+}
+
+/** The Graders tab: every active teacher with whether they grade (A-8). */
+export function useLiteracyTeachers() {
+  return useQuery({ queryKey: bankKeys.teachers, queryFn: literacyService.teachers });
+}
+
+// Who grades decides what each teacher's results page offers.
+export function useSetGraders() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: literacyService.setGraders,
+    onSuccess: () => {
+      for (const key of [bankKeys.teachers, literacyKeys.results]) queryClient.invalidateQueries({ queryKey: key });
+    },
+  });
 }

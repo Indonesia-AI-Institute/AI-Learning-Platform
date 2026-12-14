@@ -5,8 +5,9 @@
 import { useMemo } from "react";
 import { CKEditor } from "@ckeditor/ckeditor5-react";
 import {
-  Autoformat, Bold, ClassicEditor, Essentials, Heading, ImageBlock, ImageCaption,
+  Autoformat, BlockQuote, Bold, ClassicEditor, Essentials, Heading, ImageBlock, ImageCaption,
   ImageTextAlternative, ImageToolbar, ImageUpload, Italic, Link, List, Paragraph, PasteFromOffice,
+  Table, TableToolbar,
   type Editor, type EditorConfig,
 } from "ckeditor5";
 import "ckeditor5/ckeditor5.css";
@@ -23,9 +24,15 @@ export interface InstructionsEditorProps {
    *  keeps focus and pointer events to itself. */
   overlay?: HTMLElement;
   label: string;
+  /** "literacy": a question's text, which may also hold block quotes and
+   *  tables (D-019 point 6, service/literacy_question_html.go). */
+  variant?: "task" | "literacy";
 }
 
-export default function InstructionsEditor({ initialHtml, onChange, uploadImage, onError, overlay, label }: InstructionsEditorProps) {
+export default function InstructionsEditor({
+  initialHtml, onChange, uploadImage, onError, overlay, label, variant = "task",
+}: InstructionsEditorProps) {
+  const question = variant === "literacy";
   // The config is read once, when the editor is created.
   const config = useMemo<EditorConfig>(() => {
     function UploadAdapter(editor: Editor) {
@@ -61,10 +68,15 @@ export default function InstructionsEditor({ initialHtml, onChange, uploadImage,
       plugins: [
         Essentials, Paragraph, Heading, Bold, Italic, List, Link, Autoformat, PasteFromOffice,
         ImageBlock, ImageCaption, ImageTextAlternative, ImageToolbar, ImageUpload,
+        ...(question ? [BlockQuote, Table, TableToolbar] : []),
       ],
       extraPlugins: [UploadAdapter],
       // Only what the API's allowlist keeps (service/instructions.go).
-      toolbar: ["heading", "|", "bold", "italic", "|", "bulletedList", "numberedList", "|", "link", "uploadImage", "|", "undo", "redo"],
+      toolbar: question
+        ? ["heading", "|", "bold", "italic", "|", "bulletedList", "numberedList", "|", "link", "blockQuote", "insertTable", "uploadImage", "|", "undo", "redo"]
+        : ["heading", "|", "bold", "italic", "|", "bulletedList", "numberedList", "|", "link", "uploadImage", "|", "undo", "redo"],
+      // No merge: the web app renders cells without colspan/rowspan.
+      table: question ? { contentToolbar: ["tableColumn", "tableRow"] } : undefined,
       heading: {
         options: [
           { model: "paragraph", title: "Paragraph", class: "ck-heading_paragraph" },

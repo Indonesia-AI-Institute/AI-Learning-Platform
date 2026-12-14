@@ -262,7 +262,7 @@ function TestRunner({ view, save, submit, onExit }: {
                 <span className="text-xs text-muted-foreground">{pointsLabel(q.max_score)}</span>
               </div>
               <h1 id="q-title" className="sr-only">Question {q.position}</h1>
-              <RichText html={q.prompt} className="text-[15px] leading-7 text-foreground" />
+              <RichText variant="literacy" html={q.prompt} className="text-[15px] leading-7 text-foreground" />
             </section>
 
             <section aria-label="Your answer" className="flex min-w-0 flex-[1_1_380px] flex-col gap-3.5 rounded-xl border border-border bg-card p-6">

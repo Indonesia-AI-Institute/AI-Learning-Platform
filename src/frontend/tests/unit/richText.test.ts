@@ -1,6 +1,6 @@
 import { describe, it, expect } from "bun:test";
 import {
-  checkTaskImage, hasInstructions, imageIds, instructionsText, mapImageSources, MSG_TASK_IMAGE, MSG_TOO_MANY_IMAGES,
+  checkTaskImage, hasInstructions, imageIds, imagesWithoutAlt, instructionsText, mapImageSources, MSG_TASK_IMAGE, MSG_TOO_MANY_IMAGES,
   parseInstructions, toEditorHtml, type RichNode,
 } from "@/lib/richText";
 import { dayFromDue, dueFromDay } from "@/lib/catalog";
@@ -158,4 +158,38 @@ describe("dayFromDue", () => {
   for (const c of cases) {
     it(c.name, () => expect(dayFromDue(c.due)).toBe(c.want));
   }
+});
+
+// A literacy question (D-026): quotes and tables, and its own image path.
+// A task keeps neither, and the two image paths never cross.
+describe("parseInstructions, literacy variant", () => {
+  const html =
+    `<blockquote><p>River</p></blockquote><figure class="table"><table><thead><tr><th>Year</th></tr></thead>` +
+    `<tbody><tr><td>40</td></tr></tbody></table></figure>` +
+    `<figure><img src="/literacy-images/${A}" alt="map"></figure><img src="/task-images/${B}" alt="task">`;
+  const cases: { name: string; variant: "task" | "literacy"; tags: string[]; images: string[] }[] = [
+    {
+      name: "literacy keeps quotes, tables and its images",
+      variant: "literacy",
+      tags: ["blockquote", "p", "figure", "table", "thead", "tr", "th", "tbody", "tr", "td", "figure", "img"],
+      images: [A],
+    },
+    { name: "a task keeps none of them", variant: "task", tags: ["p", "figure", "figure", "img"], images: [B] },
+  ];
+  for (const c of cases) {
+    it(c.name, () => {
+      expect(tags(parseInstructions(html, c.variant))).toEqual(c.tags);
+      expect(imageIds(html, c.variant)).toEqual(c.images);
+    });
+  }
+});
+
+describe("imagesWithoutAlt", () => {
+  const cases: { name: string; html: string; want: number }[] = [
+    { name: "all have alt", html: `<p><img src="/literacy-images/${A}" alt="map"></p>`, want: 0 },
+    { name: "missing and blank alt", html: `<img src="x"><img src="y" alt="  "><img src="z" alt="ok">`, want: 2 },
+    { name: "plain text", html: "no images", want: 0 },
+    { name: "empty", html: "", want: 0 },
+  ];
+  for (const c of cases) it(c.name, () => expect(imagesWithoutAlt(c.html)).toBe(c.want));
 });

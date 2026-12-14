@@ -184,6 +184,7 @@ func ReviewStatus(statuses []string) string {
 type LiteracyQuestion struct {
 	ID           uuid.UUID `gorm:"type:uuid;primaryKey"`
 	Number       int       `gorm:"->"`
+	Title        string
 	Type         string
 	Prompt       string
 	Options      *string `gorm:"type:jsonb"`
@@ -197,6 +198,22 @@ type LiteracyQuestion struct {
 }
 
 func (LiteracyQuestion) TableName() string { return "literacy_questions" }
+
+// LiteracyImage is an image in a question's text (D-026 Q-4). It has no
+// question until a save uses it; answer snapshots may still show it after
+// its question changed, so it is never detached again.
+type LiteracyImage struct {
+	ID          uuid.UUID  `gorm:"type:uuid;primaryKey"`
+	QuestionID  *uuid.UUID `gorm:"type:uuid"`
+	ObjectKey   string
+	ContentType string
+	SizeBytes   int64
+	UploadedBy  *uuid.UUID `gorm:"type:uuid"`
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+}
+
+func (LiteracyImage) TableName() string { return "literacy_images" }
 
 // SchoolSettings is the school's one settings row (P-0, D-020 Q-1).
 type SchoolSettings struct {

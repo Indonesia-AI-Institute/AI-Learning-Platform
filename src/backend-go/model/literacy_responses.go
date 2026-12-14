@@ -234,3 +234,51 @@ type StudentDashboardResponse struct {
 	UpcomingTasks []StudentTaskResponse `json:"upcoming_tasks"`
 	RecentChats   []StudentChatResponse `json:"recent_chats"`
 }
+
+// The question bank an admin authors (A-7, D-026).
+
+// LiteracyQuestionSummary is a row of the bank list.
+type LiteracyQuestionSummary struct {
+	ID         uuid.UUID    `json:"id"`
+	Code       string       `json:"code"`
+	Title      string       `json:"title"`
+	Type       string       `json:"type"`
+	MaxScore   int          `json:"max_score"`
+	ImageCount int          `json:"image_count"`
+	UpdatedAt  utils.PyTime `json:"updated_at"`
+}
+
+type LiteracyBankResponse struct {
+	Items      []LiteracyQuestionSummary `json:"items"`
+	Total      int64                     `json:"total"`
+	Skip       int                       `json:"skip"`
+	Limit      int                       `json:"limit"`
+	MCQCount   int64                     `json:"mcq_count"`
+	EssayCount int64                     `json:"essay_count"`
+}
+
+// LiteracyQuestionResponse is one question, for the editor.
+type LiteracyQuestionResponse struct {
+	LiteracyQuestionSummary
+	Prompt       string   `json:"prompt"`
+	Options      []string `json:"options"`
+	CorrectIndex *int     `json:"correct_index"`
+	Rubric       *string  `json:"rubric"`
+}
+
+// LiteracyImageResponse is an uploaded image; url is what the question's
+// <img src> holds.
+type LiteracyImageResponse struct {
+	ID  string `json:"id"`
+	URL string `json:"url"`
+}
+
+// LiteracyTeacherResponse is a teacher in the Graders tab (A-8).
+type LiteracyTeacherResponse struct {
+	UserID    uuid.UUID `json:"user_id"`
+	FullName  string    `json:"full_name"`
+	Email     string    `json:"email"`
+	Classes   []string  `json:"classes"`
+	Revisions int       `json:"revisions"`
+	IsGrader  bool      `json:"is_grader"`
+}

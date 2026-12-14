@@ -211,7 +211,7 @@ export function LiteracyAttemptScreen({ attemptId }: { attemptId: string }) {
                     <Badge variant={verdict.variant}>{verdict.label}</Badge>
                   </div>
                 </div>
-                <div className="text-[14px] font-semibold leading-snug"><RichText html={a.prompt} /></div>
+                <div className="text-[14px] font-semibold leading-snug"><RichText variant="literacy" html={a.prompt} /></div>
                 {isEssay
                   ? <EssayCard a={a} onRevise={() => { revise.reset(); setRevising(a); }} onRestore={() => { restore.reset(); setRestoring(a); }} />
                   : <ChoiceCard a={a} />}

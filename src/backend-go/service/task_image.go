@@ -227,3 +227,20 @@ func (s *TaskImageService) Load(ctx context.Context, ids []uuid.UUID) []TutorIma
 	}
 	return out
 }
+
+// ImageSweepers runs every editor-image sweep (task and literacy images)
+// as one scheduled job, summing what they deleted.
+type ImageSweepers []interface {
+	Sweep(ctx context.Context) (int, error)
+}
+
+func (s ImageSweepers) Sweep(ctx context.Context) (int, error) {
+	total := 0
+	var errs []error
+	for _, sw := range s {
+		n, err := sw.Sweep(ctx)
+		total += n
+		errs = append(errs, err)
+	}
+	return total, errors.Join(errs...)
+}

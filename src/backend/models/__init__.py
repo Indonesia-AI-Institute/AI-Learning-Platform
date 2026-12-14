@@ -3,7 +3,13 @@ from .chat_session import ChatSession
 from .class_material import ClassMaterial
 from .class_model import Class
 from .enrollment import Enrollment
-from .literacy import LiteracyAnswer, LiteracyAttempt, LiteracyGrader, LiteracyQuestion
+from .literacy import (
+    LiteracyAnswer,
+    LiteracyAttempt,
+    LiteracyGrader,
+    LiteracyImage,
+    LiteracyQuestion,
+)
 from .prompt_classification import PromptClassification
 from .scheduler_run import SchedulerRun
 from .school_settings import SchoolSettings

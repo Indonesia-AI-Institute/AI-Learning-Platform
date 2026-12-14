@@ -10,6 +10,7 @@ the background and a grader can revise the grade with a reason.
 from backend.db.base import Base
 from backend.models.base import BaseModel
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     CheckConstraint,
     Column,
@@ -40,6 +41,8 @@ class LiteracyQuestion(BaseModel):
 
     # Shown as Q-1001.
     number = Column(Integer, Identity(start=1001), unique=True, nullable=False)
+    # How the admin finds it in the bank (D-026 Q-3); students never see it.
+    title = Column(String(120), nullable=False)
     type = Column(String(8), nullable=False)
     # Sanitised HTML, the same allowlist as task instructions.
     prompt = Column(Text, nullable=False)
@@ -153,3 +156,36 @@ class LiteracyAnswer(BaseModel):
         PGUUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
     revised_at = Column(DateTime(timezone=True), nullable=True)
+
+
+class LiteracyImage(BaseModel):
+    """An image in a literacy question's text (D-026 Q-4; PNG, JPG or WebP,
+    up to 5 MB, as task images). The bytes live in object storage under
+    `object_key` (D-010). It uploads while the editor is open, so it has no
+    question until a save uses it (question_id NULL); unattached images
+    older than a day are swept. Answer snapshots can show an image after its
+    question changed or was deleted, so it is never detached again."""
+
+    __tablename__ = "literacy_images"
+    __table_args__ = (
+        Index(
+            "ix_literacy_images_unattached_created_at",
+            "created_at",
+            postgresql_where=text("question_id IS NULL"),
+        ),
+    )
+
+    question_id = Column(
+        PGUUID(as_uuid=True),
+        ForeignKey("literacy_questions.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    object_key = Column(String(255), nullable=False)
+    content_type = Column(String(32), nullable=False)
+    size_bytes = Column(BigInteger, nullable=False)
+    uploaded_by = Column(
+        PGUUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )

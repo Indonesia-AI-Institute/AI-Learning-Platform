@@ -176,3 +176,60 @@ export interface StudentDashboardData {
   upcoming_tasks: StudentDashboardTask[];
   recent_chats: StudentDashboardChat[];
 }
+
+// The question bank an admin authors (A-7, D-026).
+
+export interface LiteracyQuestionSummary {
+  id: string;
+  /** Q-1001: the question's number, for search and support. */
+  code: string;
+  title: string;
+  type: LiteracyQuestionType;
+  max_score: number;
+  image_count: number;
+  updated_at: string;
+}
+
+export interface LiteracyBank {
+  items: LiteracyQuestionSummary[];
+  total: number;
+  skip: number;
+  limit: number;
+  mcq_count: number;
+  essay_count: number;
+}
+
+export interface LiteracyBankFilter {
+  q?: string;
+  type?: LiteracyQuestionType;
+  skip: number;
+  limit: number;
+}
+
+export interface LiteracyQuestion extends LiteracyQuestionSummary {
+  /** Sanitised HTML; images as /literacy-images/<id>. */
+  prompt: string;
+  options: string[];
+  correct_index: number | null;
+  rubric: string | null;
+}
+
+export interface LiteracyQuestionInput {
+  title: string;
+  type: LiteracyQuestionType;
+  prompt: string;
+  max_score: number;
+  options?: string[];
+  correct_index?: number | null;
+  rubric?: string | null;
+}
+
+/** A teacher in the Graders tab (A-8). */
+export interface LiteracyTeacher {
+  user_id: string;
+  full_name: string;
+  email: string;
+  classes: string[];
+  revisions: number;
+  is_grader: boolean;
+}

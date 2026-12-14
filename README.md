@@ -199,8 +199,9 @@ curl -o .env.fe https://raw.githubusercontent.com/Indonesia-AI-Institute/AI-Lear
 ```
 
 Fill in `.env.be` (Postgres credentials, `SECRET_KEY`, `MINIO_ROOT_PASSWORD`
-for the bundled file storage, `REDIS_PASSWORD` for the bundled Redis, an
-LLM provider key) and `.env.fe` (the API
+for the bundled file storage, `REDIS_PASSWORD` for the bundled Redis,
+`ENCRYPTION_KEY` from `openssl rand -base64 32`, an LLM provider key) and
+`.env.fe` (the API
 URL), then:
 
 ```bash
@@ -252,6 +253,10 @@ frontend never sees it, and every login bounces back to `/login`:
 Leave `COOKIE_DOMAIN` empty for local or same-host setups. After changing
 it, users need to log in again.
 
+> The LLM provider in `.env.be` is imported once, at the first start, as a
+> connection in **Settings > AI providers**; from then on providers, models
+> and prompts are managed there, not in `.env.be`.
+>
 > Need a different LLM provider, a non-Docker setup, or a full environment
 > variable reference? See [Documentation](#-documentation) below.
 

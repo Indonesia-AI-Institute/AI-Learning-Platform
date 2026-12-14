@@ -1,24 +1,32 @@
 "use client";
 
-import { useEffect, useRef } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { chatService } from "@/services/chat.service";
+import { classService } from "@/services/class.service";
+import { taskService } from "@/services/task.service";
+import { ChatTaskPanel } from "@/components/chat/ChatTaskPanel";
+import { formatDue } from "@/lib/catalog";
 import { useChat } from "@/hooks/useChat";
 import { ChatMessage } from "@/components/chat/ChatMessage";
 import { StreamingMessage } from "@/components/chat/StreamingMessage";
 import { ChatInput } from "@/components/chat/ChatInput";
 import { Button } from "@/components/ui/button";
 import { Alert } from "@/components/ui/alert";
-import { ArrowLeft } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { STATUS_LABEL, STATUS_VARIANT } from "@/lib/taskStatus";
+import { ArrowLeft, Lock } from "lucide-react";
 
 export default function ChatRoomPage() {
   const { sessionId } = useParams<{ sessionId: string }>();
   const router = useRouter();
-  const queryClient = useQueryClient();
   const bottomRef = useRef<HTMLDivElement>(null);
-
-  const resumeCalledRef = useRef(false);
+  // A send the server refused (PRD flow 5) locks the composer at once,
+  // before the chat's own read-only state is fetched again.
+  const [lockedNote, setLockedNote] = useState<string | null>(null);
+  const [infoOpen, setInfoOpen] = useState(true);
 
   const {
     data: session,
@@ -32,25 +40,6 @@ export default function ChatRoomPage() {
     retryDelay: 500,
   });
 
-  const resumeMutation = useMutation({
-    mutationFn: () => chatService.resumeSession(sessionId),
-    onSuccess: (resumed) => {
-      queryClient.setQueryData(["session", sessionId], resumed);
-    },
-  });
-
-  // Depends on the full `session` object rather than session?.is_active —
-  // the object reference changes on load, guaranteeing the effect fires.
-  useEffect(() => {
-    if (!session) return;
-    if (session.is_active) return;
-    if (resumeCalledRef.current) return;
-
-    resumeCalledRef.current = true;
-    resumeMutation.mutate();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session]);
-
   const { data: history, isLoading: loadingHistory } = useQuery({
     queryKey: ["chatHistory", sessionId],
     queryFn: () => chatService.getHistory(sessionId),
@@ -58,14 +47,19 @@ export default function ChatRoomPage() {
     staleTime: 0,
   });
 
-  // No intermediate state: true while resuming (not just after) so new
-  // sessions can chat immediately and resumed ones don't wait for resume
-  // to fully settle before the input re-enables.
-  const canChat = Boolean(
-    session?.is_active ||
-    resumeMutation.isPending ||
-    resumeMutation.isSuccess
-  );
+  // The header and Task info panel (PRD S-9, S-10).
+  const { data: task } = useQuery({
+    queryKey: ["task", session?.task_id],
+    queryFn: () => taskService.getTaskDetail(session!.task_id),
+    enabled: !!session?.task_id,
+  });
+  const { data: klass } = useQuery({
+    queryKey: ["class", task?.class_id],
+    queryFn: () => classService.getClassDetail(task!.class_id),
+    enabled: !!task?.class_id,
+  });
+
+  const readOnlyNote = lockedNote ?? session?.read_only_note ?? null;
 
   const {
     messages,
@@ -78,7 +72,7 @@ export default function ChatRoomPage() {
   } = useChat({
     sessionId,
     initialMessages: history?.messages ?? [],
-    isSessionActive: canChat,
+    onLocked: setLockedNote,
   });
 
   useEffect(() => {
@@ -92,25 +86,12 @@ export default function ChatRoomPage() {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, streamingContent]);
 
-  // Invalidate on unmount so the task page's session list stays in sync
-  useEffect(() => {
-    return () => {
-      if (session?.task_id) {
-        queryClient.invalidateQueries({
-          queryKey: ["sessionsByTask", session.task_id],
-        });
-      }
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session?.task_id]);
-
-  // Only the initial session fetch blocks the page — resume just disables input
   if (loadingSession) {
     return (
       <div className="flex h-screen items-center justify-center">
         <div className="text-center space-y-2">
           <div className="w-6 h-6 border-2 border-primary border-t-transparent rounded-full animate-spin mx-auto" />
-          <p className="text-muted-foreground text-sm">Loading session...</p>
+          <p className="text-muted-foreground text-sm">Loading chat...</p>
         </div>
       </div>
     );
@@ -120,9 +101,9 @@ export default function ChatRoomPage() {
     return (
       <div className="flex h-screen items-center justify-center">
         <div className="text-center space-y-4 max-w-xs px-4">
-          <p className="font-medium">Session not found</p>
+          <p className="font-medium">Chat not found</p>
           <p className="text-sm text-muted-foreground">
-            This session may have been deleted.
+            You may not have access to this chat.
           </p>
           <Button onClick={() => router.back()}>Go back</Button>
         </div>
@@ -130,61 +111,81 @@ export default function ChatRoomPage() {
     );
   }
 
+  const backHref = task ? `/classes/${task.class_id}` : "/classes";
+  const subtitle = [klass?.name ?? task?.class_info?.name, task?.due_date ? `Due ${formatDue(task.due_date)}` : null]
+    .filter(Boolean)
+    .join(" · ");
+
   return (
-    <div className="flex flex-col h-screen bg-background">
-      <div className="flex items-center gap-3 px-4 py-3 border-b bg-card shrink-0">
-        <Button variant="secondary" size="icon" onClick={() => router.back()} aria-label="Back">
-          <ArrowLeft />
-        </Button>
-        <div className="flex-1 min-w-0">
-          <p className="type-section-title truncate">
-            {session.title ?? "Untitled session"}
-          </p>
-          {resumeMutation.isPending && (
-            <p className="text-xs text-muted-foreground animate-pulse">
-              Resuming...
+    <div className="flex h-screen gap-4 bg-background p-[18px]">
+      <section aria-label="Chat" className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-card">
+        <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border px-[18px] py-3">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <Button asChild variant="secondary" className="h-8 w-10 shrink-0 px-0">
+              <Link href={backHref} aria-label="Back to class"><ArrowLeft /></Link>
+            </Button>
+            <div className="flex min-w-0 flex-col gap-0.5">
+              <div className="flex min-w-0 items-center gap-2">
+                <h1 className="truncate font-display text-base font-semibold tracking-[-0.01em] text-primary">{task?.title ?? session.task_title ?? "Chat"}</h1>
+                <Badge variant={STATUS_VARIANT[session.status]}>{STATUS_LABEL[session.status]}</Badge>
+              </div>
+              {subtitle && <span className="text-xs text-muted-foreground">{subtitle}</span>}
+            </div>
+          </div>
+        </header>
+
+        <div className="min-h-0 flex-1 overflow-y-auto bg-background">
+          <div className="mx-auto flex w-full max-w-[820px] flex-col gap-3.5 px-[18px] py-5">
+
+            {!loadingHistory && messages.length === 0 && !isStreaming && (
+              <div className="flex flex-col items-center justify-center py-16 text-center">
+                <p className="font-medium">Start your conversation</p>
+                <p className="text-sm text-muted-foreground mt-1">
+                  Ask the AI anything about this task.
+                </p>
+              </div>
+            )}
+
+            {loadingHistory && (
+              <div className="flex justify-center py-8">
+                <div className="w-5 h-5 border-2 border-primary border-t-transparent rounded-full animate-spin" />
+              </div>
+            )}
+
+            {messages.map((msg, idx) => (
+              <ChatMessage key={idx} message={msg} />
+            ))}
+
+            {isStreaming && streamingContent && (
+              <StreamingMessage content={streamingContent} />
+            )}
+
+            {error && error !== readOnlyNote && <Alert variant="error">{error}</Alert>}
+
+            <div ref={bottomRef} />
+          </div>
+        </div>
+
+        {/* PRD p.26 Read-only: the history without a composer, and why. */}
+        {readOnlyNote ? (
+          <div className="shrink-0 border-t border-border px-[18px] py-4">
+            <p role="status" className="mx-auto flex max-w-[820px] items-start gap-2 text-sm text-muted-foreground">
+              <Lock className="w-4 h-4 shrink-0 mt-0.5" />
+              {readOnlyNote}
             </p>
-          )}
-        </div>
-      </div>
-
-      <div className="flex-1 overflow-y-auto px-4 py-6">
-        <div className="max-w-3xl mx-auto space-y-4">
-
-          {!loadingHistory && messages.length === 0 && !isStreaming && (
-            <div className="flex flex-col items-center justify-center py-16 text-center">
-              <p className="font-medium">Start your conversation</p>
-              <p className="text-sm text-muted-foreground mt-1">
-                Ask the AI anything about this task.
-              </p>
-            </div>
-          )}
-
-          {loadingHistory && (
-            <div className="flex justify-center py-8">
-              <div className="w-5 h-5 border-2 border-primary border-t-transparent rounded-full animate-spin" />
-            </div>
-          )}
-
-          {messages.map((msg, idx) => (
-            <ChatMessage key={idx} message={msg} />
-          ))}
-
-          {isStreaming && streamingContent && (
-            <StreamingMessage content={streamingContent} />
-          )}
-
-          {error && <Alert variant="error">{error}</Alert>}
-
-          <div ref={bottomRef} />
-        </div>
-      </div>
-
-      <ChatInput
-        onSend={sendMessage}
-        onStop={stopStream}
-        isStreaming={isStreaming}
-        disabled={!canChat}
+          </div>
+        ) : (
+          <ChatInput onSend={sendMessage} onStop={stopStream} isStreaming={isStreaming} />
+        )}
+      </section>
+      <ChatTaskPanel
+        open={infoOpen}
+        onToggle={() => setInfoOpen((v) => !v)}
+        task={task}
+        className={klass?.name ?? task?.class_info?.name}
+        teacher={klass?.owner?.full_name}
+        messages={messages.length}
+        startedAt={session.created_at}
       />
     </div>
   );

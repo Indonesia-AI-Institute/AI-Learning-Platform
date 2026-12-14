@@ -2,6 +2,7 @@ package model
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -42,6 +43,13 @@ func NewUserResponse(u *User) UserResponse {
 		IDNumber: u.IDNumber, MustChangePassword: u.MustChangePassword,
 		CreatedAt: utils.PyTime{Time: u.CreatedAt}, UpdatedAt: utils.PyTime{Time: u.UpdatedAt},
 	}
+}
+
+// MeResponse is GET /auth/me: the user, and whether they are held at the
+// literacy test (G-2), so the web app shows only the test.
+type MeResponse struct {
+	UserResponse
+	LiteracyTestRequired bool `json:"literacy_test_required"`
 }
 
 func NewUserResponses(us []User) []UserResponse {
@@ -106,12 +114,104 @@ type AdminUserDetail struct {
 	// themselves.
 	TotalSessions int64 `json:"total_sessions"`
 	TotalPrompts  int64 `json:"total_prompts"`
-	// The literacy figures the screen has a place for. There is no
-	// literacy backend yet, so both are always null; they are in the body
-	// now so the web app needs no change when they start carrying a
-	// score, and null is not 0, which would read as a real result.
-	AILiteracyScore      *float64 `json:"ai_literacy_score"`
-	GeneralLiteracyScore *float64 `json:"general_literacy_score"`
+	// Literacy is a student's one literacy result (PRD A-4, D-021: one
+	// score, not the design's two); null for teachers and admins.
+	Literacy *AdminUserLiteracy `json:"literacy"`
+	// RecentChats is a student's newest chats; empty for other roles.
+	// The transcript link waits for WP-6's chat review (D-021).
+	RecentChats []AdminUserChat `json:"recent_chats"`
+	// RoleOptions says, for each role, whether the account may move to it
+	// now and why not (PRD p.4: the role is fixed once the user has class
+	// data; R-1; your own role). The server checks again on change.
+	RoleOptions []RoleOption `json:"role_options"`
+}
+
+// Literacy result states for the admin user detail.
+const (
+	LiteracyNotTaken   = "not_taken"
+	LiteracyInProgress = "in_progress"
+	LiteracyGrading    = "grading"
+	LiteracyFinal      = "final"
+)
+
+// AdminUserLiteracy is a student's literacy test as the admin sees it.
+// Score and Percent are set only when the result is final.
+type AdminUserLiteracy struct {
+	Status      string         `json:"status"`
+	Score       *int           `json:"score"`
+	MaxScore    *int           `json:"max_score"`
+	Percent     *int           `json:"percent"`
+	SubmittedAt *utils.IsoTime `json:"submitted_at"`
+}
+
+type AdminUserChat struct {
+	SessionID uuid.UUID     `json:"session_id"`
+	TaskTitle string        `json:"task_title"`
+	ClassName string        `json:"class_name"`
+	At        utils.IsoTime `json:"at"`
+	Messages  int64         `json:"messages"`
+}
+
+type RoleOption struct {
+	Role    string  `json:"role"`
+	Allowed bool    `json:"allowed"`
+	Reason  *string `json:"reason"`
+}
+
+// AdminDashboard is GET /admin/dashboard: the PRD's cards (A-1, DASH)
+// and the design's two panels (D-021). A null figure is one whose data
+// does not exist yet ("Not available yet"): chats completed (WP-3), the
+// ICAP mix and failing classification jobs (WP-6).
+type AdminDashboard struct {
+	People               AdminPeople          `json:"people"`
+	Classes              AdminClassCounts     `json:"classes"`
+	Activity             AdminActivity        `json:"activity"`
+	ICAPMix              *map[string]int64    `json:"icap_mix"`
+	NeedsAttention       AdminNeedsAttention  `json:"needs_attention"`
+	PendingRegistrations []UserResponse       `json:"pending_registrations"`
+	RecentAttempts       []AdminRecentAttempt `json:"recent_attempts"`
+}
+
+// AdminPeople counts active accounts by role, and registrations waiting
+// for approval.
+type AdminPeople struct {
+	Admins   int64 `json:"admins"`
+	Teachers int64 `json:"teachers"`
+	Students int64 `json:"students"`
+	Pending  int64 `json:"pending"`
+}
+
+type AdminClassCounts struct {
+	Active   int `json:"active"`
+	Upcoming int `json:"upcoming"`
+	Ended    int `json:"ended"`
+}
+
+// AdminActivity is the last 7 school days, today included.
+type AdminActivity struct {
+	ChatsStarted   int64  `json:"chats_started_7d"`
+	ChatsCompleted *int64 `json:"chats_completed_7d"`
+}
+
+type AdminNeedsAttention struct {
+	PendingRegistrations      int64  `json:"pending_registrations"`
+	AttemptsWaitingGrading    int64  `json:"attempts_waiting_grading"`
+	UnreachableProviders      *int64 `json:"unreachable_providers"`
+	FailingClassificationJobs *int64 `json:"failing_classification_jobs"`
+}
+
+// AdminRecentAttempt is a submitted literacy attempt; Score and Percent
+// are null until the result is final ("Grading").
+type AdminRecentAttempt struct {
+	AttemptID   uuid.UUID     `json:"attempt_id"`
+	StudentID   uuid.UUID     `json:"student_id"`
+	StudentName string        `json:"student_name"`
+	ClassNames  []string      `json:"class_names"`
+	Score       *int          `json:"score"`
+	MaxScore    int           `json:"max_score"`
+	Percent     *int          `json:"percent"`
+	IsFinal     bool          `json:"is_final"`
+	SubmittedAt utils.IsoTime `json:"submitted_at"`
 }
 
 // AccountDetail is the "detail" of a 403 that the web app acts on by its
@@ -139,7 +239,10 @@ type ImportRow struct {
 	Email    string `json:"email"`
 	IDNumber string `json:"id_number"`
 	Role     string `json:"role"`
-	Problem  string `json:"problem"`
+	// PasswordFromFile says the row brought its own password (the
+	// optional column); the password itself is never sent back.
+	PasswordFromFile bool   `json:"password_from_file"`
+	Problem          string `json:"problem"`
 }
 
 // ImportPreview answers the import wizard's dry run: the verdict on
@@ -238,9 +341,17 @@ type TaskResponse struct {
 	ClassInfo   *ClassInfo    `json:"class_info"`
 	AgentID     uuid.UUID     `json:"agent_id"`
 	CreatedAt   utils.PyTime  `json:"created_at"`
+	// EndsAt and Ended follow E-1 (TaskEnd); set when the class is known.
+	EndsAt *utils.PyTime `json:"ends_at"`
+	Ended  bool          `json:"ended"`
+	// MyStatus and MyChatID are the student's own (S-4); absent for
+	// teachers and admins.
+	MyStatus *ChatStatus `json:"my_status,omitempty"`
+	MyChatID *uuid.UUID  `json:"my_chat_id,omitempty"`
 }
 
-// NewTaskResponse renders a task; class, when given, fills class_info.
+// NewTaskResponse renders a task; class, when given, fills class_info and
+// the task's end.
 func NewTaskResponse(t *Task, class *Class) TaskResponse {
 	r := TaskResponse{
 		ID: t.ID, Title: t.Title, Description: t.Description, DueDate: utils.PyTimePtr(t.DueDate),
@@ -248,24 +359,50 @@ func NewTaskResponse(t *Task, class *Class) TaskResponse {
 	}
 	if class != nil {
 		r.ClassInfo = &ClassInfo{ID: class.ID, Name: class.Name}
+		end := TaskEnd(t, class)
+		r.EndsAt = &utils.PyTime{Time: end}
+		r.Ended = TaskEnded(t, class, utils.Now())
 	}
 	return r
 }
 
+// ChatSessionResponse is a student's chat on a task (one per task, D-024)
+// with its derived status (PRD p.7) and, when it takes no messages, why
+// (PRD p.26).
 type ChatSessionResponse struct {
-	ID        uuid.UUID     `json:"id"`
-	StudentID uuid.UUID     `json:"student_id"`
-	TaskID    uuid.UUID     `json:"task_id"`
-	Title     *string       `json:"title"`
-	IsActive  bool          `json:"is_active"`
-	EndedAt   *utils.PyTime `json:"ended_at"`
+	ID             uuid.UUID     `json:"id"`
+	StudentID      uuid.UUID     `json:"student_id"`
+	TaskID         uuid.UUID     `json:"task_id"`
+	TaskTitle      *string       `json:"task_title"`
+	Status         ChatStatus    `json:"status"`
+	CompletedAt    *utils.PyTime `json:"completed_at"`
+	CompletedBy    *string       `json:"completed_by"`
+	ReadOnlyReason *string       `json:"read_only_reason"`
+	ReadOnlyNote   *string       `json:"read_only_note"`
+	EndsAt         *utils.PyTime `json:"ends_at"`
+	CreatedAt      utils.PyTime  `json:"created_at"`
+	UpdatedAt      utils.PyTime  `json:"updated_at"`
 }
 
-func NewChatSessionResponse(s *ChatSession) ChatSessionResponse {
-	return ChatSessionResponse{
-		ID: s.ID, StudentID: s.StudentID, TaskID: s.TaskID, Title: s.Title, IsActive: s.IsActive,
-		EndedAt: utils.PyTimePtr(s.EndedAt),
+// NewChatSessionResponse renders a chat; task may be nil, and reason and
+// note are empty while it takes messages.
+func NewChatSessionResponse(s *ChatSession, task *Task, status ChatStatus, reason, note string, endsAt *time.Time) ChatSessionResponse {
+	r := ChatSessionResponse{
+		ID: s.ID, StudentID: s.StudentID, TaskID: s.TaskID, Status: status,
+		CompletedAt: utils.PyTimePtr(s.CompletedAt), EndsAt: utils.PyTimePtr(endsAt),
+		CreatedAt: utils.PyTime{Time: s.CreatedAt}, UpdatedAt: utils.PyTime{Time: s.UpdatedAt},
 	}
+	if task != nil {
+		r.TaskTitle = &task.Title
+	}
+	if s.CompletedBy != nil {
+		by := strings.ToLower(string(*s.CompletedBy))
+		r.CompletedBy = &by
+	}
+	if reason != "" {
+		r.ReadOnlyReason, r.ReadOnlyNote = &reason, &note
+	}
+	return r
 }
 
 type ChatMessageItem struct {
@@ -289,14 +426,13 @@ func NewChatHistoryResponse(sessionID uuid.UUID, msgs []ChatHistory) ChatHistory
 
 // TeacherSessionItem is a plain dict in the Python route, hence IsoTime.
 type TeacherSessionItem struct {
-	ID        string         `json:"id"`
-	StudentID string         `json:"student_id"`
-	TaskID    string         `json:"task_id"`
-	TaskTitle *string        `json:"task_title"`
-	Title     *string        `json:"title"`
-	IsActive  bool           `json:"is_active"`
-	CreatedAt utils.IsoTime  `json:"created_at"`
-	EndedAt   *utils.IsoTime `json:"ended_at"`
+	ID          string         `json:"id"`
+	StudentID   string         `json:"student_id"`
+	TaskID      string         `json:"task_id"`
+	TaskTitle   *string        `json:"task_title"`
+	Status      ChatStatus     `json:"status"`
+	CreatedAt   utils.IsoTime  `json:"created_at"`
+	CompletedAt *utils.IsoTime `json:"completed_at"`
 }
 
 type ChatResponse struct {

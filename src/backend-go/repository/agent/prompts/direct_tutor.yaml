@@ -4,11 +4,6 @@ agent:
   version: "1.0.0"
   description: "Provides clear, direct, and structured explanations."
 
-model_config:
-  temperature: 0.3
-  top_p: 0.9
-  max_tokens: 1024
-
 behavior:
   mode: "single_pass"
   streaming_supported: true

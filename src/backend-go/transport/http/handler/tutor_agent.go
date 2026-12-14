@@ -12,9 +12,9 @@ import (
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/utils"
 )
 
-// AgentHandler is tutor agents: their management under /admin/agents
-// (admin only) and the picker list under /agents (anyone who manages
-// classes). See the access map in routes.go.
+// AgentHandler is tutor agents: the Shared ones under /admin/agents (admin
+// only), and under /agents the picker list (anyone who manages classes) and
+// a teacher's own Private agents. See the access map in routes.go.
 type AgentHandler struct{ svc *service.TutorAgentService }
 
 func NewAgentHandler(svc *service.TutorAgentService) *AgentHandler { return &AgentHandler{svc: svc} }
@@ -118,6 +118,61 @@ func (h *AgentHandler) Duplicate(c echo.Context) error {
 		return err
 	}
 	a, err := h.svc.Duplicate(c.Request().Context(), middleware.CurrentUser(c), id)
+	if err != nil {
+		return serviceError(err, http.StatusNotFound)
+	}
+	return h.agentByID(c, http.StatusCreated, a)
+}
+
+// A teacher's own Private agents under /agents (PRD T-15, D-025). Another
+// teacher's agent is 404, a Shared one 403, an agent in use 409.
+
+func (h *AgentHandler) CreateMine(c echo.Context) error {
+	var errs utils.Errors
+	in := parseAgentInput(&errs, middleware.Body(c))
+	if err := errs.Err(); err != nil {
+		return err
+	}
+	a, err := h.svc.CreateMine(c.Request().Context(), middleware.CurrentUser(c), in)
+	if err != nil {
+		return serviceError(err, http.StatusNotFound)
+	}
+	return h.agentByID(c, http.StatusCreated, a)
+}
+
+func (h *AgentHandler) UpdateMine(c echo.Context) error {
+	var errs utils.Errors
+	id := pathUUID(c, &errs, "agent_id")
+	in := parseAgentInput(&errs, middleware.Body(c))
+	if err := errs.Err(); err != nil {
+		return err
+	}
+	a, err := h.svc.UpdateMine(c.Request().Context(), middleware.CurrentUser(c), id, in)
+	if err != nil {
+		return serviceError(err, http.StatusNotFound)
+	}
+	return h.agentByID(c, http.StatusOK, a)
+}
+
+func (h *AgentHandler) DeleteMine(c echo.Context) error {
+	var errs utils.Errors
+	id := pathUUID(c, &errs, "agent_id")
+	if err := errs.Err(); err != nil {
+		return err
+	}
+	if err := h.svc.DeleteMine(c.Request().Context(), middleware.CurrentUser(c), id); err != nil {
+		return serviceError(err, http.StatusNotFound)
+	}
+	return c.NoContent(http.StatusNoContent)
+}
+
+func (h *AgentHandler) DuplicateMine(c echo.Context) error {
+	var errs utils.Errors
+	id := pathUUID(c, &errs, "agent_id")
+	if err := errs.Err(); err != nil {
+		return err
+	}
+	a, err := h.svc.DuplicateMine(c.Request().Context(), middleware.CurrentUser(c), id)
 	if err != nil {
 		return serviceError(err, http.StatusNotFound)
 	}

@@ -15,9 +15,23 @@ import (
 
 // AdminHandler is account management under /admin/users. Every route is
 // admin-only (see the access map in routes.go).
-type AdminHandler struct{ svc *service.UserAdminService }
+type AdminHandler struct {
+	svc       *service.UserAdminService
+	dashboard *service.AdminDashboardService
+}
 
-func NewAdminHandler(svc *service.UserAdminService) *AdminHandler { return &AdminHandler{svc: svc} }
+func NewAdminHandler(svc *service.UserAdminService, dashboard *service.AdminDashboardService) *AdminHandler {
+	return &AdminHandler{svc: svc, dashboard: dashboard}
+}
+
+// Dashboard is the admin Dashboard (PRD A-1, DASH; D-021).
+func (h *AdminHandler) Dashboard(c echo.Context) error {
+	d, err := h.dashboard.Dashboard(c.Request().Context())
+	if err != nil {
+		return err
+	}
+	return c.JSON(http.StatusOK, d)
+}
 
 var (
 	statusValues = []string{"pending", "active", "rejected", "suspended"}
@@ -77,7 +91,7 @@ func (h *AdminHandler) GetUser(c echo.Context) error {
 	if err := errs.Err(); err != nil {
 		return err
 	}
-	d, err := h.svc.Detail(c.Request().Context(), id)
+	d, err := h.svc.Detail(c.Request().Context(), middleware.CurrentUser(c), id)
 	if err != nil {
 		return serviceError(err, http.StatusNotFound)
 	}
@@ -149,7 +163,7 @@ func importRows(rows []service.ImportRow) []model.ImportRow {
 	out := make([]model.ImportRow, len(rows))
 	for i, r := range rows {
 		out[i] = model.ImportRow{Line: r.Line, FullName: r.FullName, Email: r.Email,
-			IDNumber: r.IDNumber, Role: r.Role.APIValue(), Problem: r.Problem}
+			IDNumber: r.IDNumber, Role: r.Role.APIValue(), PasswordFromFile: r.Password != "", Problem: r.Problem}
 	}
 	return out
 }
@@ -170,10 +184,21 @@ func (h *AdminHandler) statusChange(c echo.Context,
 	return c.JSON(http.StatusOK, model.NewUserResponse(u))
 }
 
+// Approve takes an optional body {"role": "teacher"|"student"}: the admin
+// confirms or changes the requested role in the same request (PRD R-7).
 func (h *AdminHandler) Approve(c echo.Context) error {
-	return h.statusChange(c, func(s *service.UserAdminService, c echo.Context, a *model.User, id uuid.UUID) (*model.User, error) {
-		return s.Approve(c.Request().Context(), a, id)
-	})
+	var errs utils.Errors
+	// Path, then body, in FastAPI's order.
+	id := pathUUID(c, &errs, "user_id")
+	role := parseAdminApprove(&errs, middleware.Body(c))
+	if err := errs.Err(); err != nil {
+		return err
+	}
+	u, err := h.svc.ApproveAs(c.Request().Context(), middleware.CurrentUser(c), id, role)
+	if err != nil {
+		return serviceError(err, http.StatusNotFound)
+	}
+	return c.JSON(http.StatusOK, model.NewUserResponse(u))
 }
 
 func (h *AdminHandler) Reject(c echo.Context) error {

@@ -11,6 +11,8 @@ interface SegmentedControlProps<T extends string> {
   /** id of the visible label naming the group. */
   labelledBy?: string
   size?: "default" | "sm"
+  /** Shows the choice but does not let it change (e.g. fixed once saved). */
+  disabled?: boolean
   className?: string
 }
 
@@ -23,6 +25,7 @@ function SegmentedControl<T extends string>({
   options,
   labelledBy,
   size = "default",
+  disabled = false,
   className,
 }: SegmentedControlProps<T>) {
   return (
@@ -42,9 +45,10 @@ function SegmentedControl<T extends string>({
             key={option.value}
             type="button"
             aria-pressed={pressed}
+            disabled={disabled}
             onClick={() => onValueChange(option.value)}
             className={cn(
-              "flex-1 rounded-[9px] text-sm font-semibold transition-colors",
+              "flex-1 rounded-[9px] text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60",
               size === "sm" ? "h-8" : "h-[34px]",
               pressed
                 ? "bg-primary text-primary-foreground"

@@ -143,11 +143,6 @@
     },
     {
       "method": "GET",
-      "path": "/chat/sessions/task/:task_id",
-      "handler": "Chat.SessionsByTask"
-    },
-    {
-      "method": "GET",
       "path": "/chat/sessions/:session_id",
       "handler": "Chat.SessionDetail"
     },
@@ -158,23 +153,8 @@
     },
     {
       "method": "POST",
-      "path": "/chat/sessions/:session_id/end",
-      "handler": "Chat.EndSession"
-    },
-    {
-      "method": "POST",
-      "path": "/chat/sessions/:session_id/resume",
-      "handler": "Chat.ResumeSession"
-    },
-    {
-      "method": "POST",
-      "path": "/chat/sessions/:session_id/auto-end",
-      "handler": "Chat.AutoEndSession"
-    },
-    {
-      "method": "DELETE",
-      "path": "/chat/sessions/:session_id",
-      "handler": "Chat.DeleteSession"
+      "path": "/chat/sessions/:session_id/complete",
+      "handler": "Chat.CompleteSession"
     },
     {
       "method": "GET",
@@ -255,6 +235,11 @@
       "method": "GET",
       "path": "/admin/users/summary",
       "handler": "Admin.Summary"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/dashboard",
+      "handler": "Admin.Dashboard"
     },
     {
       "method": "GET",
@@ -340,6 +325,26 @@
       "method": "GET",
       "path": "/agents",
       "handler": "Agent.Usable"
+    },
+    {
+      "method": "POST",
+      "path": "/agents",
+      "handler": "Agent.CreateMine"
+    },
+    {
+      "method": "PUT",
+      "path": "/agents/:agent_id",
+      "handler": "Agent.UpdateMine"
+    },
+    {
+      "method": "DELETE",
+      "path": "/agents/:agent_id",
+      "handler": "Agent.DeleteMine"
+    },
+    {
+      "method": "POST",
+      "path": "/agents/:agent_id/duplicate",
+      "handler": "Agent.DuplicateMine"
     },
     {
       "method": "GET",
@@ -480,6 +485,116 @@
       "method": "PUT",
       "path": "/admin/literacy/graders",
       "handler": "Literacy.SetGraders"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/literacy/questions",
+      "handler": "Bank.List"
+    },
+    {
+      "method": "POST",
+      "path": "/admin/literacy/questions",
+      "handler": "Bank.Create"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/literacy/questions/:question_id",
+      "handler": "Bank.Get"
+    },
+    {
+      "method": "PUT",
+      "path": "/admin/literacy/questions/:question_id",
+      "handler": "Bank.Update"
+    },
+    {
+      "method": "DELETE",
+      "path": "/admin/literacy/questions/:question_id",
+      "handler": "Bank.Delete"
+    },
+    {
+      "method": "POST",
+      "path": "/admin/literacy/images",
+      "handler": "Bank.UploadImage"
+    },
+    {
+      "method": "GET",
+      "path": "/literacy-images/:image_id",
+      "handler": "Bank.Image"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/literacy/teachers",
+      "handler": "Bank.Teachers"
+    },
+    {
+      "method": "GET",
+      "path": "/literacy/test",
+      "handler": "Student.LiteracyTest"
+    },
+    {
+      "method": "POST",
+      "path": "/literacy/test/start",
+      "handler": "Student.StartLiteracyTest"
+    },
+    {
+      "method": "PUT",
+      "path": "/literacy/test/answers/:position",
+      "handler": "Student.SaveLiteracyAnswer"
+    },
+    {
+      "method": "POST",
+      "path": "/literacy/test/submit",
+      "handler": "Student.SubmitLiteracyTest"
+    },
+    {
+      "method": "GET",
+      "path": "/student/dashboard",
+      "handler": "Student.Dashboard"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/settings/literacy",
+      "handler": "Student.LiteracySettings"
+    },
+    {
+      "method": "PUT",
+      "path": "/admin/settings/literacy",
+      "handler": "Student.SetLiteracySettings"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/settings",
+      "handler": "AISettings.Settings"
+    },
+    {
+      "method": "PUT",
+      "path": "/admin/settings",
+      "handler": "AISettings.SaveSettings"
+    },
+    {
+      "method": "GET",
+      "path": "/admin/ai-connections",
+      "handler": "AISettings.Connections"
+    },
+    {
+      "method": "POST",
+      "path": "/admin/ai-connections",
+      "handler": "AISettings.CreateConnection"
+    },
+    {
+      "method": "PUT",
+      "path": "/admin/ai-connections/:connection_id",
+      "handler": "AISettings.UpdateConnection"
+    },
+    {
+      "method": "DELETE",
+      "path": "/admin/ai-connections/:connection_id",
+      "handler": "AISettings.DeleteConnection"
+    },
+    {
+      "method": "POST",
+      "path": "/admin/ai-connections/:connection_id/test",
+      "handler": "AISettings.TestConnection"
     }
   ]
 }

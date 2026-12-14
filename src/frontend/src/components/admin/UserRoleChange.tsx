@@ -9,7 +9,9 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
 import { useUserAdmin } from "@/hooks/useUserAdmin";
+import { roleLock } from "@/lib/adminUsers";
 import { getErrorMessage } from "@/lib/errors";
+import type { RoleOption } from "@/types/admin.types";
 import type { User, UserRole } from "@/types/auth.types";
 
 const ROLE_LABEL: Record<UserRole, string> = {
@@ -20,6 +22,9 @@ const ROLE_LABEL: Record<UserRole, string> = {
 
 const ROLES: UserRole[] = ["student", "teacher", "admin"];
 
+// PRD p.4 and R-1: the API says which roles are open (own account, last
+// admin, class data). A blocked role is disabled in the select with its
+// reason; when every other role is blocked the select itself is locked.
 // What the new role gives and takes away, in the admin's words.
 const CONSEQUENCE: Record<UserRole, string> = {
   student: "They join classes and work through tasks in the chat. They lose every class they run.",
@@ -31,13 +36,15 @@ const CONSEQUENCE: Record<UserRole, string> = {
 // and the API refuses it outright while the account still owns classes or
 // enrollments, or is the last admin. That refusal names what to fix, so it
 // is shown exactly as the API wrote it.
-export function UserRoleChange({ user }: { user: User }) {
+export function UserRoleChange({ user, options = [] }: { user: User; options?: RoleOption[] }) {
   const { changeRole } = useUserAdmin();
   const [selected, setSelected] = useState<UserRole>(user.role);
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const changed = selected !== user.role;
+  const lock = roleLock(user.role, options);
+  const blocked = (role: UserRole) => options.find((o) => o.role === role && !o.allowed);
 
   const submit = () => {
     setError(null);
@@ -64,20 +71,22 @@ export function UserRoleChange({ user }: { user: User }) {
           <Select
             value={selected}
             onValueChange={(v) => { setSelected(v as UserRole); setError(null); }}
-            disabled={changeRole.isPending}
+            disabled={changeRole.isPending || lock !== null}
           >
             <SelectTrigger aria-label="Role" className="w-[170px]">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
               {ROLES.map((role) => (
-                <SelectItem key={role} value={role}>{ROLE_LABEL[role]}</SelectItem>
+                <SelectItem key={role} value={role} disabled={blocked(role) !== undefined}>
+                  {ROLE_LABEL[role]}
+                </SelectItem>
               ))}
             </SelectContent>
           </Select>
         </div>
         <Button
-          disabled={!changed || changeRole.isPending}
+          disabled={!changed || changeRole.isPending || lock !== null}
           onClick={() => setConfirming(true)}
         >
           Change role
@@ -87,6 +96,15 @@ export function UserRoleChange({ user }: { user: User }) {
       <p className="text-xs text-muted-foreground">
         {changed ? CONSEQUENCE[selected] : `Currently a ${ROLE_LABEL[user.role].toLowerCase()}. ${CONSEQUENCE[user.role]}`}
       </p>
+      {lock ? (
+        <p className="text-xs font-medium text-warning">{lock}</p>
+      ) : options.some((o) => !o.allowed) && (
+        <ul className="flex flex-col gap-0.5 text-xs text-muted-foreground">
+          {options.filter((o) => !o.allowed).map((o) => (
+            <li key={o.role}>{ROLE_LABEL[o.role]}: {o.reason}</li>
+          ))}
+        </ul>
+      )}
 
       {error && <Alert variant="error">{error}</Alert>}
 

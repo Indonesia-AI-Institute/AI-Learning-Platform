@@ -177,3 +177,78 @@ func ReviewStatus(statuses []string) string {
 	}
 	return ReviewAIGraded
 }
+
+// LiteracyQuestion is one question of the bank an admin authors (A-7).
+// Options are a JSON array of strings (choices only); the rubric is for
+// essays.
+type LiteracyQuestion struct {
+	ID           uuid.UUID `gorm:"type:uuid;primaryKey"`
+	Number       int       `gorm:"->"`
+	Title        string
+	Type         string
+	Prompt       string
+	Options      *string `gorm:"type:jsonb"`
+	CorrectIndex *int
+	Rubric       *string
+	MaxScore     int
+	IsDeleted    bool
+	CreatedBy    *uuid.UUID `gorm:"type:uuid"`
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+}
+
+func (LiteracyQuestion) TableName() string { return "literacy_questions" }
+
+// LiteracyImage is an image in a question's text (D-026 Q-4). It has no
+// question until a save uses it; answer snapshots may still show it after
+// its question changed, so it is never detached again.
+type LiteracyImage struct {
+	ID          uuid.UUID  `gorm:"type:uuid;primaryKey"`
+	QuestionID  *uuid.UUID `gorm:"type:uuid"`
+	ObjectKey   string
+	ContentType string
+	SizeBytes   int64
+	UploadedBy  *uuid.UUID `gorm:"type:uuid"`
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+}
+
+func (LiteracyImage) TableName() string { return "literacy_images" }
+
+// SchoolSettings is the school's one settings row: the literacy gate
+// (P-0, D-020 Q-1) and which connection and model each AI job uses (P-4,
+// P-5, D-027).
+type SchoolSettings struct {
+	ID                  int16 `gorm:"primaryKey"`
+	RequireLiteracyTest bool
+	ChatConnectionID    *uuid.UUID `gorm:"type:uuid"`
+	ChatModel           *string
+	ChatTemperature     float64
+	ChatMaxTokens       int
+	ChatMultimodal      bool
+	ICAPConnectionID    *uuid.UUID `gorm:"column:icap_connection_id;type:uuid"`
+	ICAPModel           *string    `gorm:"column:icap_model"`
+	EssayConnectionID   *uuid.UUID `gorm:"type:uuid"`
+	EssayModel          *string
+	UpdatedBy           *uuid.UUID `gorm:"type:uuid"`
+	CreatedAt           time.Time
+	UpdatedAt           time.Time
+}
+
+func (SchoolSettings) TableName() string { return "school_settings" }
+
+// LiteracyGate is what decides whether a student is held at the literacy
+// test (PRD p.21–22, G-1..G-3, D-020 Q-2).
+type LiteracyGate struct {
+	// Required is the admin setting (P-0).
+	Required bool
+	// Ready is whether the bank has a question that is not deleted.
+	Ready bool
+	// Submitted is whether the student has submitted their attempt.
+	Submitted bool
+}
+
+// Holds reports whether the student may use only the literacy test: the
+// setting is on, there is a test to take, and they have not submitted it.
+// Grading never matters (G-1).
+func (g LiteracyGate) Holds() bool { return g.Required && g.Ready && !g.Submitted }

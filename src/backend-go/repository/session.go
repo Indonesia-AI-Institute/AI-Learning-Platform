@@ -2,18 +2,40 @@ package repository
 
 import (
 	"context"
+	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/model"
 )
 
+// SessionRepository holds the chats: one per student per task (PRD p.6,
+// unique in the schema, D-024).
 type SessionRepository interface {
-	Create(ctx context.Context, s *model.ChatSession) error
+	// Open returns the student's chat on the task, creating it the first
+	// time; created says which. Two concurrent calls get the same chat.
+	Open(ctx context.Context, studentID, taskID uuid.UUID) (chat *model.ChatSession, created bool, err error)
 	Get(ctx context.Context, id uuid.UUID) (*model.ChatSession, error)
 	ListByStudent(ctx context.Context, studentID uuid.UUID, skip, limit int) ([]model.ChatSession, error)
-	ListByStudentAndTask(ctx context.Context, studentID, taskID uuid.UUID, skip, limit int) ([]model.ChatSession, error)
+	// ListByStudentTasks is the student's chats on these tasks.
+	ListByStudentTasks(ctx context.Context, studentID uuid.UUID, taskIDs []uuid.UUID) ([]model.ChatSession, error)
+	// WithMessages is the subset of these chats where the student has sent
+	// at least one message.
+	WithMessages(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]bool, error)
+	// Complete marks the chat completed if it is not already and the
+	// student has sent a message; false when it changed nothing, so a
+	// double click completes once.
+	Complete(ctx context.Context, id uuid.UUID, at time.Time, by model.ChatCompletedBy) (bool, error)
+	// CompleteForTaskEnd completes every open chat of the task that has a
+	// message (E-3) and returns them; chats without messages stay Not
+	// started.
+	CompleteForTaskEnd(ctx context.Context, taskID uuid.UUID, at time.Time) ([]model.ChatSession, error)
+	// ReopenTaskEnd reopens the chats of these tasks that the task's end
+	// completed (E-5); a student's completion stays.
+	ReopenTaskEnd(ctx context.Context, taskIDs []uuid.UUID) (int64, error)
 	// ListForTeacher returns a student's sessions on tasks in the teacher's
 	// classes, optionally for one task, with the task loaded.
 	// ListForTeacher and GetForTeacher only see sessions on the teacher's
@@ -22,23 +44,22 @@ type SessionRepository interface {
 	// GetForTeacher returns the session only if its task is in one of the
 	// teacher's classes.
 	GetForTeacher(ctx context.Context, id uuid.UUID, teacherID *uuid.UUID) (*model.ChatSession, error)
-	Update(ctx context.Context, s *model.ChatSession, fields map[string]any) error
-	Delete(ctx context.Context, id uuid.UUID) error
 }
 
 type sessionRepository struct{ db *gorm.DB }
 
 func NewSessionRepository(db *gorm.DB) SessionRepository { return &sessionRepository{db: db} }
 
-func (r *sessionRepository) Create(ctx context.Context, s *model.ChatSession) error {
-	if err := r.db.WithContext(ctx).Omit("Task").Create(s).Error; err != nil {
-		return err
+func (r *sessionRepository) Open(ctx context.Context, studentID, taskID uuid.UUID) (*model.ChatSession, bool, error) {
+	c := &model.ChatSession{ID: uuid.New(), StudentID: studentID, TaskID: taskID, IsActive: true}
+	res := r.db.WithContext(ctx).Omit("Task").
+		Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "student_id"}, {Name: "task_id"}}, DoNothing: true}).
+		Create(c)
+	if res.Error != nil {
+		return nil, false, res.Error
 	}
-	fresh, err := r.Get(ctx, s.ID)
-	if err == nil && fresh != nil {
-		*s = *fresh
-	}
-	return err
+	chat, err := findOne[model.ChatSession](r.db.WithContext(ctx).Where("student_id = ? AND task_id = ?", studentID, taskID))
+	return chat, res.RowsAffected == 1, err
 }
 
 func (r *sessionRepository) Get(ctx context.Context, id uuid.UUID) (*model.ChatSession, error) {
@@ -52,11 +73,58 @@ func (r *sessionRepository) ListByStudent(ctx context.Context, studentID uuid.UU
 	return out, err
 }
 
-func (r *sessionRepository) ListByStudentAndTask(ctx context.Context, studentID, taskID uuid.UUID, skip, limit int) ([]model.ChatSession, error) {
+func (r *sessionRepository) ListByStudentTasks(ctx context.Context, studentID uuid.UUID, taskIDs []uuid.UUID) ([]model.ChatSession, error) {
 	var out []model.ChatSession
-	q := r.db.WithContext(ctx).Where("student_id = ? AND task_id = ?", studentID, taskID).Order("created_at DESC")
-	err := page(q, skip, limit).Find(&out).Error
+	if len(taskIDs) == 0 {
+		return out, nil
+	}
+	err := r.db.WithContext(ctx).Where("student_id = ? AND task_id IN ?", studentID, taskIDs).Find(&out).Error
 	return out, err
+}
+
+// hasMessage is the SQL test for "the student sent a message" on the chat
+// aliased s.
+const hasMessage = "EXISTS (SELECT 1 FROM chat_histories h WHERE h.session_id = %s.id AND h.role = 'USER')"
+
+func (r *sessionRepository) WithMessages(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]bool, error) {
+	out := map[uuid.UUID]bool{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	var found []uuid.UUID
+	err := r.db.WithContext(ctx).Model(&model.ChatHistory{}).Distinct("session_id").
+		Where("session_id IN ? AND role = ?", ids, model.MessageRoleUser).Pluck("session_id", &found).Error
+	for _, id := range found {
+		out[id] = true
+	}
+	return out, err
+}
+
+func (r *sessionRepository) Complete(ctx context.Context, id uuid.UUID, at time.Time, by model.ChatCompletedBy) (bool, error) {
+	res := r.db.WithContext(ctx).Exec(
+		"UPDATE chat_sessions s SET completed_at = ?, completed_by = ?, updated_at = ? "+
+			"WHERE s.id = ? AND s.completed_at IS NULL AND "+fmt.Sprintf(hasMessage, "s"),
+		at, by, at, id)
+	return res.RowsAffected == 1, res.Error
+}
+
+func (r *sessionRepository) CompleteForTaskEnd(ctx context.Context, taskID uuid.UUID, at time.Time) ([]model.ChatSession, error) {
+	var out []model.ChatSession
+	err := r.db.WithContext(ctx).Raw(
+		"UPDATE chat_sessions s SET completed_at = ?, completed_by = ?, updated_at = now() "+
+			"WHERE s.task_id = ? AND s.completed_at IS NULL AND "+fmt.Sprintf(hasMessage, "s")+" RETURNING s.*",
+		at, model.CompletedByTaskEnd, taskID).Scan(&out).Error
+	return out, err
+}
+
+func (r *sessionRepository) ReopenTaskEnd(ctx context.Context, taskIDs []uuid.UUID) (int64, error) {
+	if len(taskIDs) == 0 {
+		return 0, nil
+	}
+	res := r.db.WithContext(ctx).Model(&model.ChatSession{}).
+		Where("task_id IN ? AND completed_by = ?", taskIDs, model.CompletedByTaskEnd).
+		Updates(map[string]any{"completed_at": nil, "completed_by": nil, "updated_at": gorm.Expr("now()")})
+	return res.RowsAffected, res.Error
 }
 
 func (r *sessionRepository) ownedByTeacher(ctx context.Context, teacherID *uuid.UUID) *gorm.DB {
@@ -81,19 +149,4 @@ func (r *sessionRepository) ListForTeacher(ctx context.Context, teacherID *uuid.
 
 func (r *sessionRepository) GetForTeacher(ctx context.Context, id uuid.UUID, teacherID *uuid.UUID) (*model.ChatSession, error) {
 	return findOne[model.ChatSession](r.ownedByTeacher(ctx, teacherID).Where("chat_sessions.id = ?", id))
-}
-
-func (r *sessionRepository) Update(ctx context.Context, s *model.ChatSession, fields map[string]any) error {
-	if err := r.db.WithContext(ctx).Model(&model.ChatSession{}).Where("id = ?", s.ID).Updates(fields).Error; err != nil {
-		return err
-	}
-	fresh, err := r.Get(ctx, s.ID)
-	if err == nil && fresh != nil {
-		*s = *fresh
-	}
-	return err
-}
-
-func (r *sessionRepository) Delete(ctx context.Context, id uuid.UUID) error {
-	return r.db.WithContext(ctx).Where("id = ?", id).Delete(&model.ChatSession{}).Error
 }

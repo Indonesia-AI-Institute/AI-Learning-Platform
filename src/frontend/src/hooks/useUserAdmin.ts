@@ -14,11 +14,20 @@ export function useUserAdmin() {
     queryClient.invalidateQueries({ queryKey: ["adminUsers"] });
     queryClient.invalidateQueries({ queryKey: ["adminSummary"] });
     queryClient.invalidateQueries({ queryKey: ["adminUser"] });
+    queryClient.invalidateQueries({ queryKey: ["adminDashboard"] });
   };
 
   const changeStatus = useMutation({
     mutationFn: ({ userId, action }: { userId: string; action: StatusAction }) =>
       adminService.changeStatus(userId, action),
+    onSettled: refresh,
+  });
+
+  // Approval with the role the admin confirmed or changed. A role change
+  // can be refused with a 409 naming what to fix, as on the detail page.
+  const approve = useMutation({
+    mutationFn: ({ userId, role }: { userId: string; role?: UserRole }) =>
+      adminService.approve(userId, role),
     onSettled: refresh,
   });
 
@@ -55,5 +64,5 @@ export function useUserAdmin() {
     onSettled: refresh,
   });
 
-  return { changeStatus, resetPassword, changeRole, createUser, validateImport, importUsers };
+  return { changeStatus, approve, resetPassword, changeRole, createUser, validateImport, importUsers };
 }

@@ -1,5 +1,7 @@
 import { describe, it, expect } from "bun:test";
-import { insertAt, matchesAgent, previewPrompt, tasksLabel } from "@/lib/agents";
+import {
+  agentActions, deleteBlocker, insertAt, matchesAgent, previewPrompt, tasksLabel, visibilityNote, type AgentActions, type AgentScope,
+} from "@/lib/agents";
 import type { TutorAgent } from "@/types/agent.types";
 
 const agent = (over: Partial<TutorAgent> = {}): TutorAgent => ({
@@ -71,5 +73,47 @@ describe("tasksLabel", () => {
   ];
   for (const c of cases) {
     it(String(c.count), () => expect(tasksLabel(c.count)).toBe(c.want));
+  }
+});
+
+// PRD T-15, AS-4, D-025: an admin writes every agent; a teacher views and
+// duplicates Shared ones and writes only their own Private ones.
+describe("agentActions", () => {
+  const cases: { name: string; scope: AgentScope; over: Partial<TutorAgent>; want: AgentActions }[] = [
+    { name: "admin, Shared", scope: "admin", over: {}, want: { edit: true, delete: true, makeDefault: true, taskCount: true } },
+    { name: "admin, the default", scope: "admin", over: { is_default: true }, want: { edit: true, delete: true, makeDefault: false, taskCount: true } },
+    { name: "admin, a teacher's Private", scope: "admin", over: { is_shared: false }, want: { edit: true, delete: true, makeDefault: true, taskCount: true } },
+    { name: "teacher, Shared", scope: "teacher", over: {}, want: { edit: false, delete: false, makeDefault: false, taskCount: false } },
+    { name: "teacher, the default", scope: "teacher", over: { is_default: true }, want: { edit: false, delete: false, makeDefault: false, taskCount: false } },
+    { name: "teacher, own Private", scope: "teacher", over: { is_shared: false }, want: { edit: true, delete: true, makeDefault: false, taskCount: true } },
+  ];
+  for (const c of cases) {
+    it(c.name, () => expect(agentActions(agent(c.over), c.scope)).toEqual(c.want));
+  }
+});
+
+// PRD p.8: an agent in use cannot be deleted (the API answers 409).
+describe("deleteBlocker", () => {
+  const cases: { name: string; over: Partial<TutorAgent>; want: string | null }[] = [
+    { name: "unused", over: {}, want: null },
+    { name: "the default", over: { is_default: true }, want: "Make another agent the default before deleting this one." },
+    { name: "one task", over: { tasks_count: 1 }, want: "1 task uses it. Give that task another agent first." },
+    { name: "three tasks", over: { tasks_count: 3 }, want: "3 tasks use it. Give those tasks another agent first." },
+  ];
+  for (const c of cases) {
+    it(c.name, () => expect(deleteBlocker(agent(c.over))).toBe(c.want));
+  }
+});
+
+describe("visibilityNote", () => {
+  const cases: { name: string; scope: AgentScope; agent: Partial<TutorAgent> | null; want: RegExp }[] = [
+    { name: "admin, new", scope: "admin", agent: null, want: /^Agents you create are shared/ },
+    { name: "admin, a teacher's Private", scope: "admin", agent: { is_shared: false, owner_name: "Hendra" }, want: /^Created by Hendra and private to them/ },
+    { name: "teacher, new", scope: "teacher", agent: null, want: /^Agents you create are private: only you can edit and use them\.$/ },
+    { name: "teacher, own Private", scope: "teacher", agent: { is_shared: false }, want: /^Agents you create are private/ },
+    { name: "teacher, Shared", scope: "teacher", agent: {}, want: /^This agent is shared by an admin\. .*Use Duplicate/ },
+  ];
+  for (const c of cases) {
+    it(c.name, () => expect(visibilityNote(c.agent ? agent(c.agent) : null, c.scope)).toMatch(c.want));
   }
 });

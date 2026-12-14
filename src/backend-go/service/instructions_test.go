@@ -16,7 +16,7 @@ func TestCleanInstructionsKeepsTheAllowlist(t *testing.T) {
 	in := `<h2>Ramp</h2><p>Read <strong>all</strong> of <em>it</em>, <b>b</b> <i>i</i><br>then:</p>` +
 		`<ul><li>one</li><li>two<ol><li>nested</li></ol></li></ul>` +
 		`<p><a href="https://example.org/x">notes</a> <a href="mailto:t@example.org">mail</a></p>` +
-		`<figure class="image"><img src="` + ImageURL(img) + `" alt="a ramp" width="300"><figcaption>A 30° ramp</figcaption></figure>`
+		`<figure class="image"><img src="` + ImageURL(img) + `" alt="Ramp: 30°" width="300"><figcaption>A 30° ramp</figcaption></figure>`
 	out, ids, err := CleanInstructions(in, allowAll)
 	if err != nil {
 		t.Fatal(err)
@@ -36,7 +36,7 @@ func TestCleanInstructionsKeepsTheAllowlist(t *testing.T) {
 		{"link rel", `rel="noreferrer noopener"`, true},
 		{"link target", `target="_blank"`, true},
 		{"mailto link", `href="mailto:t@example.org"`, true},
-		{"figure with image and caption", `<figure><img src="` + ImageURL(img) + `" alt="a ramp"/><figcaption>A 30° ramp</figcaption></figure>`, true},
+		{"figure with image and caption, alt with a colon", `<figure><img src="` + ImageURL(img) + `" alt="Ramp: 30°"/><figcaption>A 30° ramp</figcaption></figure>`, true},
 		{"width dropped", "width", false},
 		{"class dropped", "class=", false},
 	}
@@ -70,6 +70,7 @@ func TestCleanInstructionsDropsWhatIsNotAllowed(t *testing.T) {
 		{"h1 becomes text", `<h1>hi</h1>`},
 		{"svg", `<p>hi</p><svg onload="alert(1)"></svg>`},
 		{"table", `<table><tr><td>hi</td></tr></table>`},
+		{"table figure", `<p>hi</p><figure class="table"><table><tr><td>x</td></tr></table></figure>`},
 		{"image path escape", `<p>hi</p><img src="/task-images/../admin">`},
 	}
 	for _, c := range cases {

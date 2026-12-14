@@ -67,6 +67,8 @@ describe("api redirect guard", () => {
     { name: "password change to /set-password", path: "/dashboard", error: coded("password_change_required"), want: "/set-password", status: 403 },
     { name: "refused sign-in left to the login form", path: "/login", error: coded("account_pending", "/auth/login"), want: "unchanged", status: 403 },
     { name: "already on the page", path: "/set-password", error: coded("password_change_required"), want: "unchanged", status: 403 },
+    { name: "literacy gate to /literacy-test (G-2)", path: "/classes", error: coded("literacy_test_required"), want: "/literacy-test", status: 403 },
+    { name: "already on the literacy test", path: "/literacy-test", error: coded("literacy_test_required"), want: "unchanged", status: 403 },
     {
       name: "role check 403 stays",
       path: "/admin/users",

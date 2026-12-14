@@ -1,6 +1,6 @@
 "use client";
 
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 
@@ -13,19 +13,39 @@ import {
 import {
   Form, FormControl, FormDescription, FormField, FormItem, FormLabel, FormMessage,
 } from "@/components/ui/form";
-import {
-  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
-} from "@/components/ui/select";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import { useUserAdmin } from "@/hooks/useUserAdmin";
+import { PASSWORD_RULE, passwordFits } from "@/lib/adminUsers";
 import { getErrorMessage } from "@/lib/errors";
 import type { UserWithPassword } from "@/types/admin.types";
 
-const schema = z.object({
-  full_name: z.string().trim().min(1, "Full name is required").max(255),
-  email: z.string().email("Invalid email address"),
-  role: z.enum(["student", "teacher", "admin"]),
-  id_number: z.string().trim().max(64),
-});
+const ROLE_OPTIONS = [
+  { value: "teacher", label: "Teacher" },
+  { value: "student", label: "Student" },
+  { value: "admin", label: "Admin" },
+] as const;
+
+const PASSWORD_OPTIONS = [
+  { value: "generate", label: "Generate" },
+  { value: "type", label: "Type a password" },
+] as const;
+
+// AS-1: ID, name, email, role and a default password, or Generate.
+// D-021: Generate is the default. D-022 Q-3: the ID is required for every
+// new account.
+const schema = z
+  .object({
+    full_name: z.string().trim().min(1, "Full name is required").max(255),
+    email: z.string().email("Invalid email address"),
+    role: z.enum(["student", "teacher", "admin"]),
+    id_number: z.string().trim().min(1, "ID number is required.").max(64),
+    password_mode: z.enum(["generate", "type"]),
+    password: z.string().max(128),
+  })
+  .refine((v) => v.password_mode === "generate" || passwordFits(v.password), {
+    path: ["password"],
+    message: PASSWORD_RULE,
+  });
 
 type Values = z.infer<typeof schema>;
 
@@ -35,14 +55,16 @@ interface CreateUserDialogProps {
   onCreated: (result: UserWithPassword) => void;
 }
 
-// Adds an active account of any role, admins included. The API generates
-// the temporary password; onCreated receives it to show once.
+// Adds an Active account of any role, admins included, that must change
+// its password at first sign-in. onCreated receives the password to show
+// once, typed or generated.
 export function CreateUserDialog({ open, onOpenChange, onCreated }: CreateUserDialogProps) {
   const { createUser } = useUserAdmin();
   const form = useForm<Values>({
     resolver: zodResolver(schema),
-    defaultValues: { full_name: "", email: "", role: "student", id_number: "" },
+    defaultValues: { full_name: "", email: "", role: "student", id_number: "", password_mode: "generate", password: "" },
   });
+  const mode = useWatch({ control: form.control, name: "password_mode" });
 
   const close = (next: boolean) => {
     if (!next) {
@@ -52,9 +74,9 @@ export function CreateUserDialog({ open, onOpenChange, onCreated }: CreateUserDi
     onOpenChange(next);
   };
 
-  const onSubmit = (values: Values) =>
+  const onSubmit = ({ password_mode, password, ...values }: Values) =>
     createUser.mutate(
-      { ...values, id_number: values.id_number || null },
+      { ...values, ...(password_mode === "type" ? { password } : {}) },
       {
         onSuccess: (result) => {
           close(false);
@@ -65,34 +87,37 @@ export function CreateUserDialog({ open, onOpenChange, onCreated }: CreateUserDi
 
   return (
     <Dialog open={open} onOpenChange={close}>
-      <DialogContent className="p-5">
+      <DialogContent className="max-w-[540px] p-5">
         <Form {...form}>
           <form onSubmit={form.handleSubmit(onSubmit)} className="flex flex-col gap-3.5" noValidate>
             <DialogHeader>
-              <DialogTitle>Add a user</DialogTitle>
+              <DialogTitle>Add user</DialogTitle>
               <DialogDescription>
-                The account is active at once, with a temporary password its owner changes at first
-                sign-in.
+                The account is active at once. Its owner must change the password at first sign-in.
               </DialogDescription>
             </DialogHeader>
+            <FormField
+              control={form.control}
+              name="role"
+              render={({ field }) => (
+                <FormItem>
+                  <span id="add-role-label" className="text-sm font-semibold">Role</span>
+                  <SegmentedControl
+                    value={field.value}
+                    onValueChange={field.onChange}
+                    options={ROLE_OPTIONS}
+                    labelledBy="add-role-label"
+                  />
+                </FormItem>
+              )}
+            />
             <FormField
               control={form.control}
               name="full_name"
               render={({ field }) => (
                 <FormItem>
                   <FormLabel>Full name</FormLabel>
-                  <FormControl><Input {...field} /></FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-            <FormField
-              control={form.control}
-              name="email"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Email</FormLabel>
-                  <FormControl><Input type="email" placeholder="name@school.sch.id" {...field} /></FormControl>
+                  <FormControl><Input placeholder="Full name" {...field} /></FormControl>
                   <FormMessage />
                 </FormItem>
               )}
@@ -100,20 +125,11 @@ export function CreateUserDialog({ open, onOpenChange, onCreated }: CreateUserDi
             <div className="flex flex-wrap gap-3">
               <FormField
                 control={form.control}
-                name="role"
+                name="email"
                 render={({ field }) => (
-                  <FormItem className="min-w-0 flex-[1_1_140px]">
-                    <FormLabel>Role</FormLabel>
-                    <Select value={field.value} onValueChange={field.onChange}>
-                      <FormControl>
-                        <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
-                      </FormControl>
-                      <SelectContent>
-                        <SelectItem value="student">Student</SelectItem>
-                        <SelectItem value="teacher">Teacher</SelectItem>
-                        <SelectItem value="admin">Admin</SelectItem>
-                      </SelectContent>
-                    </Select>
+                  <FormItem className="min-w-0 flex-[1_1_220px]">
+                    <FormLabel>Email</FormLabel>
+                    <FormControl><Input type="email" placeholder="name@school.sch.id" {...field} /></FormControl>
                     <FormMessage />
                   </FormItem>
                 )}
@@ -122,22 +138,55 @@ export function CreateUserDialog({ open, onOpenChange, onCreated }: CreateUserDi
                 control={form.control}
                 name="id_number"
                 render={({ field }) => (
-                  <FormItem className="min-w-0 flex-[1_1_200px]">
-                    <FormLabel>School ID</FormLabel>
-                    <FormControl><Input {...field} /></FormControl>
-                    <FormDescription>Optional.</FormDescription>
+                  <FormItem className="min-w-0 flex-[1_1_180px]">
+                    <FormLabel>ID</FormLabel>
+                    <FormControl><Input placeholder="School-issued ID" {...field} /></FormControl>
                     <FormMessage />
                   </FormItem>
                 )}
               />
             </div>
+            <FormField
+              control={form.control}
+              name="password_mode"
+              render={({ field }) => (
+                <FormItem>
+                  <span id="add-password-label" className="text-sm font-semibold">Default password</span>
+                  <SegmentedControl
+                    value={field.value}
+                    onValueChange={(v) => { field.onChange(v); form.clearErrors("password"); }}
+                    options={PASSWORD_OPTIONS}
+                    labelledBy="add-password-label"
+                    size="sm"
+                  />
+                </FormItem>
+              )}
+            />
+            {mode === "type" ? (
+              <FormField
+                control={form.control}
+                name="password"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Password</FormLabel>
+                    <FormControl><Input type="text" autoComplete="off" spellCheck={false} {...field} /></FormControl>
+                    <FormDescription>At least 8 characters, with letters and digits.</FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            ) : (
+              <p className="text-xs text-muted-foreground">
+                We generate a random password and show it once after the account is created.
+              </p>
+            )}
             {createUser.error && (
               <Alert variant="error">{getErrorMessage(createUser.error, "The user could not be created.")}</Alert>
             )}
-            <div className="mt-1 flex justify-end gap-2">
-              <Button type="button" variant="secondary" onClick={() => close(false)}>Cancel</Button>
-              <Button type="submit" disabled={createUser.isPending}>
-                {createUser.isPending ? "Adding..." : "Add user"}
+            <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
+              <Button type="button" variant="secondary" className="h-12" onClick={() => close(false)}>Cancel</Button>
+              <Button type="submit" className="h-12 flex-[1_1_200px]" disabled={createUser.isPending}>
+                {createUser.isPending ? "Creating..." : "Create account"}
               </Button>
             </div>
           </form>

@@ -86,7 +86,7 @@ func (a *SocraticTutor) Generate(ctx context.Context, msgs []llm.Message) (*llm.
 	if err != nil {
 		return nil, err
 	}
-	return a.llm.Generate(ctx, injectSystemPrompt(msgs, a.promptFor(stage)), a.cfg.params())
+	return a.llm.Generate(ctx, injectSystemPrompt(msgs, a.promptFor(stage)), llm.Params{})
 }
 
 func (a *SocraticTutor) OpenStream(ctx context.Context, msgs []llm.Message) (llm.Stream, error) {
@@ -94,5 +94,5 @@ func (a *SocraticTutor) OpenStream(ctx context.Context, msgs []llm.Message) (llm
 	if err != nil {
 		return nil, err
 	}
-	return a.llm.OpenStream(ctx, injectSystemPrompt(msgs, a.promptFor(stage)), a.cfg.params())
+	return a.llm.OpenStream(ctx, injectSystemPrompt(msgs, a.promptFor(stage)), llm.Params{})
 }

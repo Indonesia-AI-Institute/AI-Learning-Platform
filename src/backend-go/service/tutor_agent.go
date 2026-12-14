@@ -28,7 +28,8 @@ type AgentInput struct {
 	ResponseStyle string
 }
 
-// TutorAgentService manages tutor agents (admin) and resolves the agent a
+// TutorAgentService manages tutor agents (admin: Shared; teacher: their
+// own Private ones) and resolves the agent a
 // task's chats use.
 type TutorAgentService struct {
 	agents repository.TutorAgentRepository
@@ -51,11 +52,17 @@ func (s *TutorAgentService) Usable(ctx context.Context, user *model.User) ([]rep
 	return s.agents.ListUsable(ctx, user.ID)
 }
 
+// Create makes a Shared agent owned by the admin (PRD p.8: admin agents
+// are Shared).
 func (s *TutorAgentService) Create(ctx context.Context, admin *model.User, in AgentInput) (*model.TutorAgent, error) {
+	return s.create(ctx, admin, in, true)
+}
+
+func (s *TutorAgentService) create(ctx context.Context, owner *model.User, in AgentInput, shared bool) (*model.TutorAgent, error) {
 	now := utils.Now()
 	a := &model.TutorAgent{
 		ID: uuid.New(), Name: in.Name, Description: in.Description, Persona: in.Persona, Approach: in.Approach,
-		Guardrails: in.Guardrails, ResponseStyle: in.ResponseStyle, OwnerID: &admin.ID, IsShared: true,
+		Guardrails: in.Guardrails, ResponseStyle: in.ResponseStyle, OwnerID: &owner.ID, IsShared: shared,
 		CreatedAt: now, UpdatedAt: now,
 	}
 	if err := s.agents.Create(ctx, a); err != nil {
@@ -112,15 +119,95 @@ func (s *TutorAgentService) Duplicate(ctx context.Context, admin *model.User, id
 	if err != nil {
 		return nil, err
 	}
+	return s.create(ctx, admin, copyInput(src), true)
+}
+
+// copyInput is src's text under the name "<name> (copy)", cut to fit.
+func copyInput(src *model.TutorAgent) AgentInput {
 	const suffix = " (copy)"
 	name := []rune(src.Name)
 	if keep := agentNameMax - len([]rune(suffix)); len(name) > keep {
 		name = name[:keep]
 	}
-	return s.Create(ctx, admin, AgentInput{
+	return AgentInput{
 		Name: string(name) + suffix, Description: src.Description, Persona: src.Persona,
 		Approach: src.Approach, Guardrails: src.Guardrails, ResponseStyle: src.ResponseStyle,
-	})
+	}
+}
+
+// A teacher's own agents (PRD T-15, D-025): always Private, seen and
+// changed only by the teacher who made them. Admins keep /admin/agents.
+
+const (
+	msgSharedAgent  = "Only an admin can change a Shared agent."
+	msgTeachersOnly = "Only teachers create Private agents. Admins manage agents on the Tutor agents page."
+)
+
+// CreateMine makes a Private agent owned by the teacher.
+func (s *TutorAgentService) CreateMine(ctx context.Context, teacher *model.User, in AgentInput) (*model.TutorAgent, error) {
+	if teacher.Role != model.RoleTeacher {
+		return nil, permissionErr(msgTeachersOnly)
+	}
+	return s.create(ctx, teacher, in, false)
+}
+
+// UpdateMine changes one of the teacher's own Private agents.
+func (s *TutorAgentService) UpdateMine(ctx context.Context, teacher *model.User, id uuid.UUID, in AgentInput) (*model.TutorAgent, error) {
+	if err := s.mine(ctx, teacher, id); err != nil {
+		return nil, err
+	}
+	return s.Update(ctx, id, in)
+}
+
+// DeleteMine deletes one of the teacher's own Private agents; still
+// refused while a task uses it.
+func (s *TutorAgentService) DeleteMine(ctx context.Context, teacher *model.User, id uuid.UUID) error {
+	if err := s.mine(ctx, teacher, id); err != nil {
+		return err
+	}
+	return s.Delete(ctx, id)
+}
+
+// DuplicateMine copies any agent the teacher can see (Shared or their own)
+// into a new Private agent of theirs (D-025 Q-2).
+func (s *TutorAgentService) DuplicateMine(ctx context.Context, teacher *model.User, id uuid.UUID) (*model.TutorAgent, error) {
+	if teacher.Role != model.RoleTeacher {
+		return nil, permissionErr(msgTeachersOnly)
+	}
+	src, err := s.agents.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if src == nil || !(src.IsShared || agentOwnedBy(src, teacher)) {
+		return nil, valueErr(msgNoAgent)
+	}
+	return s.create(ctx, teacher, copyInput(src), false)
+}
+
+// mine is nil when id is the teacher's own Private agent. Another
+// teacher's Private agent is "not found", so its existence is not
+// revealed; a Shared one is refused by name.
+func (s *TutorAgentService) mine(ctx context.Context, teacher *model.User, id uuid.UUID) error {
+	if teacher.Role != model.RoleTeacher {
+		return permissionErr(msgTeachersOnly)
+	}
+	a, err := s.agents.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	switch {
+	case a == nil:
+		return valueErr(msgNoAgent)
+	case a.IsShared:
+		return permissionErr(msgSharedAgent)
+	case !agentOwnedBy(a, teacher):
+		return valueErr(msgNoAgent)
+	}
+	return nil
+}
+
+func agentOwnedBy(a *model.TutorAgent, u *model.User) bool {
+	return a.OwnerID != nil && *a.OwnerID == u.ID
 }
 
 // CheckUsable is whether the user may attach the agent to a task: it must
@@ -130,7 +217,7 @@ func (s *TutorAgentService) CheckUsable(ctx context.Context, user *model.User, i
 	if err != nil {
 		return err
 	}
-	if a == nil || !(a.IsShared || user.Role == model.RoleAdmin || (a.OwnerID != nil && *a.OwnerID == user.ID)) {
+	if a == nil || !(a.IsShared || user.Role == model.RoleAdmin || agentOwnedBy(a, user)) {
 		return valueErr(msgNoAgent)
 	}
 	return nil

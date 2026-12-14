@@ -26,7 +26,9 @@ transport/http/middleware/   auth, body decoding, CORS, trailing-slash redirects
 service/                     business rules (PRD) and ownership checks
 repository/                  GORM queries
 repository/storage/          file bytes in an S3 bucket (MinIO); storage.Memory for tests
-repository/llm/              LLM providers: OpenAI-compatible (openai, openrouter, gemini, custom), Anthropic
+repository/llm/              every AI call, over github.com/voocel/litellm (PRD p.9, D-023): Chat
+                             Completions via its compat provider (openai, gemini, custom), openrouter,
+                             anthropic; task images as inline image blocks (D-012)
 repository/agent/            direct and socratic tutors, prompt classifier; prompts/ embeds their YAML
 model/                       entities (the Alembic schema) and response bodies
 utils/                       config, DB, JWT, passwords, pydantic-compatible validation and JSON
@@ -41,8 +43,11 @@ changes it. At start it checks the `alembic_version` revision and logs a
 warning if it is not the one it was written for (`utils.SchemaRevision`).
 
 Configuration is the repo-root `.env.be` (`DATABASE_URL`, `SECRET_KEY`,
-`CORS_ORIGINS`, `DEFAULT_LLM_PROVIDER`, the provider keys,
-`ENABLE_BANLIST_FILTER`, ...). Variables set in the environment win over
+`ENCRYPTION_KEY`, `LLM_INTERNAL_HOSTS`, `CORS_ORIGINS`,
+`ENABLE_BANLIST_FILTER`, ...). The LLM provider variables
+(`DEFAULT_LLM_PROVIDER`, the provider keys, ...) are read only for the
+one-time import into Admin Settings (D-027); `DEFAULT_TIMEOUT` and the
+OpenRouter routing still apply to every call. Variables set in the environment win over
 the file.
 
 ```bash
@@ -109,7 +114,7 @@ container, so the image's `HEALTHCHECK` works for all three.
 
 | Job | Cron | Does |
 |---|---|---|
-| `ended_task_check` | `*/15 * * * *` | E-1..E-6. A stub that finds nothing until tasks can end (WP-3) and chats are classified on the queue (WP-6); its runs are recorded |
+| `ended_task_check` | `*/15 * * * *` | E-1..E-6 (D-024): enqueues `task:end` (ID `task_end:<task>:<end unix>`) for each task whose end (due date, else class end 23:59 WIB) has passed and is not processed; the worker completes its open chats as `TASK_END` and marks the task. Classifying them on the queue is WP-6 |
 | `task_image_sweep` | `0 * * * *` | enqueues `task_images:sweep` (ID per tick); the worker deletes task images no save used within 24 h (D-012 E-4) |
 
 Adding a job: add it to `scheduler.Jobs`; adding a task type: a constant
@@ -177,6 +182,9 @@ docker rm -f redis-test
 | Negative `skip`/`limit` where unbounded | treated as `0` |
 | `null` for `title`, `is_active` or `agent_id` in a task update | ignored (a task always has an agent) |
 | Anthropic provider, several system messages | joined into one |
+| Provider answers 429 or 5xx | retried twice with backoff (0.5 s doubling, `Retry-After` honoured up to 60 s) |
+| Provider answers 409, or the connection drops mid-request | not retried: the request may have reached the provider, and a repeat could bill twice (D-023) |
+| `DEFAULT_MAX_TOKENS=0` | `max_tokens` is left out, so the provider's default applies |
 
 The banlist checks every user message in the session's context, so after
 one banned message every later message in that session is refused too.
@@ -222,15 +230,16 @@ Alembic revision `0b4656e6c1bd`, which backfilled every existing account as
 | `POST /auth/change-password` | signed in | `current_password`, `new_password`; clears `must_change_password` |
 | `GET /admin/users` | admin | filters `status`, `role`, `q` (name, email, ID), `skip`, `limit` |
 | `GET /admin/users/summary` | admin | counts by status, active counts by role, classes |
-| `GET /admin/users/{id}` | admin | one account with its classes, last status change (and who made it), session and prompt totals, and the literacy scores (still always null here) |
-| `POST /admin/users` | admin | creates an active account of any role; returns a one-time `temporary_password` |
-| `POST /admin/users/{id}/approve` | admin | pending or rejected → active |
+| `GET /admin/dashboard` | admin | PRD A-1/DASH (D-021): `people` (active by role, pending), `classes` (active, upcoming, ended from dates), `activity.chats_started_7d` (last 7 school days), `needs_attention` (pending registrations, attempts waiting for grading), the 4 newest `pending_registrations` and `recent_attempts` (score only when final); `chats_completed_7d`, `icap_mix`, `unreachable_providers` and `failing_classification_jobs` are `null` until their WPs |
+| `GET /admin/users/{id}` | admin | one account with its classes, last status change (and who made it), session and prompt totals; for students `literacy` (`status` not_taken, in_progress, grading or final; `score`, `max_score`, `percent` only when final) and the 3 newest `recent_chats`; for everyone `role_options` (each role `allowed` or blocked with the `reason` ChangeRole would give) |
+| `POST /admin/users` | admin | creates an active account of any role; `id_number` required, optional `password` (8+ characters, letters and digits) or a generated one; returns it once as `temporary_password` |
+| `POST /admin/users/{id}/approve` | admin | pending or rejected → active; optional body `role` (`teacher` or `student`) changes the requested role in the same transaction (PRD R-7) |
 | `POST /admin/users/{id}/reject` | admin | pending → rejected |
 | `POST /admin/users/{id}/suspend` | admin | active → suspended |
 | `POST /admin/users/{id}/reactivate` | admin | suspended → active |
 | `POST /admin/users/{id}/reset-password` | admin | new one-time `temporary_password`; the user must change it |
 | `PATCH /admin/users/{id}/role` | admin | `role`; guarded (see below), no status change and no audit columns |
-| `POST /admin/users/import/validate` | admin | dry run of a CSV import (`csv`): the verdict on every row, nothing created |
+| `POST /admin/users/import/validate` | admin | dry run of a CSV import (`csv`, columns `full_name,email,id,role` and an optional `password`): the verdict on every row (`password_from_file`, never the password), nothing created |
 | `POST /admin/users/import` | admin | creates the rows that pass; `created`, `skipped`, one-time `passwords`, and the same per-row verdicts |
 
 An admin cannot reject, suspend or reset themselves, and the last active
@@ -286,6 +295,9 @@ prompt word for word.
   another agent first).
 - A task may name a shared agent, its teacher's own private one, or any
   agent for an admin; otherwise `404 "Tutor agent not found."`.
+- **Teachers** write only their own **Private** agents under `/agents`
+  (PRD T-15, D-025); an admin calling those routes gets `403` and uses
+  `/admin/agents`. Admin agents are always Shared.
 
 | Route | Access | Does |
 |---|---|---|
@@ -296,6 +308,10 @@ prompt word for word.
 | `POST /admin/agents/{id}/default` | admin | makes it the default (and shared); returns the list |
 | `POST /admin/agents/{id}/duplicate` | admin | `"<name> (copy)"`, shared, owned by the admin |
 | `GET /agents` | teacher, admin | what the user may attach to a task: shared and own (every agent for an admin) |
+| `POST /agents` | teacher | same body as the admin form; a **Private** agent owned by the teacher (PRD T-15, D-025) |
+| `PUT /agents/{id}` | teacher | edits the teacher's own Private agent; another teacher's is `404`, a Shared one `403` "Only an admin can change a Shared agent." |
+| `DELETE /agents/{id}` | teacher | `204`; same `404` / `403`, `409` while a task uses it |
+| `POST /agents/{id}/duplicate` | teacher | any agent the teacher can see (Shared or own) into a new Private agent of theirs, `"<name> (copy)"` |
 
 ## Classes
 
@@ -322,6 +338,16 @@ the copy in the student's class.
 - **Chats** open only while the class is Active: in an Upcoming class
   starting a chat is `403` "Chats open on <date>.", in an Ended class
   sending is `403` (read-only).
+- **One chat per task** (D-024, PRD S-4..S-6, E-1..E-6): `POST
+  /chat/sessions` returns the student's chat for the task (`201` new,
+  `200` existing); `POST /chat/sessions/{id}/complete` (student, at
+  least one message) makes it read-only. A task ends at its due date,
+  else at the class end day 23:59 WIB; after that a new chat or a send is
+  `403` "This task ended on <day>.", and `ended_task_check` locks open
+  chats (`completed_by` `task_end`). Extending the due date or the class
+  end reopens them; a student's own Complete stays. Tasks carry
+  `ends_at`, `ended` and, for a student, `my_status` (`not_started`,
+  `in_progress`, `completed`) and `my_chat_id`.
 - **Tasks** (PRD p.7): title 3–120, instructions (required), optional
   due date (the web app saves 23:59 Asia/Jakarta, D-012), an agent;
   newest first. Deleting a task deletes its chats and images; deleting a
@@ -341,8 +367,8 @@ the copy in the student's class.
   no save used is swept after 24 hours. Readers: the class's admin and
   owner and its enrolled students; anyone else gets `404`.
 - **The tutor** gets the title and the instructions as text, images named
-  `[Image n: caption]`. With `DEFAULT_LLM_MULTIMODAL=true` (default
-  `false`) the images go too, on the first student turn of every request
+  `[Image n: caption]`. When the Chat model accepts images (Admin
+  Settings, D-027) the images go too, on the first student turn of every request
   (OpenAI-style `image_url` parts or Anthropic `image` blocks, base64:
   the providers cannot reach the private bucket).
 - **Files** (PRD T-10, T-11): PDF, DOCX, PPTX, XLSX, TXT, PNG, JPG; up to
@@ -390,6 +416,23 @@ the copy in the student's class.
 | `POST /classes/{class_id}/task-images` | teacher (own), admin | one multipart `file`; `201 {id, url}`. Under `/classes`, not `/admin`, so the owning teacher's editor can use it too |
 | `GET /task-images/{id}` | class admin, owner, enrolled student | the image, `Cache-Control: private, immutable`, `nosniff` |
 
+## Admin Settings: AI providers (PRD P-1..P-5, D-027)
+
+| Route | Who | Body and answer |
+|---|---|---|
+| `GET /admin/settings` | admin | `general` (the literacy gate), `chat` (`connection_id`, `model`, `temperature`, `max_tokens`, `multimodal`), `icap` and `essay` (`connection_id`, `model`, `prompt`, `version`, `default_prompt`) |
+| `PUT /admin/settings` | admin | any of `general`, `chat`, `icap`, `essay`; a section left out stays. Temperature 0–1, max tokens 256–8,192, a connection needs a model ID (≤ 200) and the other way round, a prompt 1–20,000 characters; `422` with the PRD's message. A changed prompt becomes its next version; one `settings_audit` row lists the changed fields |
+| `GET /admin/ai-connections` | admin | `connections`: `id`, `name`, `type` (`openai`, `gemini`, `claude`, `openrouter`, `compatible`), `base_url`, `key_mask`, `status` (`connected`, `unreachable`, `not_tested`), `status_message`, `tested_at`, `used_by` |
+| `POST /admin/ai-connections`, `PUT /admin/ai-connections/{id}` | admin | `type`, `name` (unique ignoring case, ≤ 60), `api_key` (required on create except `compatible`; blank on edit keeps it), `base_url` (blank = the type's default; `https://` unless the host is in `LLM_INTERNAL_HOSTS`). A new type, key or address is Not tested again |
+| `DELETE /admin/ai-connections/{id}` | admin | `204`; `409 {"detail": {"message", "used_by"}}` while a job uses it |
+| `POST /admin/ai-connections/{id}/test` | admin | lists the provider's models (OpenRouter: `/models/user`, which checks the key) and stores `Responded in N ms` or why it failed |
+
+The tutor reads the Chat model on every reply (`AISettingsService.ChatTarget`);
+with none set the reply fails with `502` (the chat shows its send-failed
+note) and the log says `No chat model is set in Admin Settings.` The Admin
+Dashboard's `unreachable_providers` counts connections whose last test
+failed.
+
 ## Adding a route
 
 1. Add the entry to `transport/http/routes/routes.json` and the handler method.
@@ -405,9 +448,9 @@ here.
 
 ## Literacy test and teacher dashboard (D-013, D-014)
 
-Nobody takes the test through the app yet (the student test, question
-authoring and AI grading come in WP-7); these routes read and grade
-attempts that exist.
+Students take the test in the app (D-019 = A, D-020); question
+authoring and AI grading come later in WP-7, so the bank is seeded and
+essays stay Pending until a grader revises them.
 
 | Route | Access | Does |
 |---|---|---|
@@ -417,6 +460,22 @@ attempts that exist.
 | `PUT /literacy/attempts/{id}/answers/{answer_id}/revision` | grader, admin | `score` (whole number, 0..max), `reason` (10–500 characters); essays only |
 | `DELETE /literacy/attempts/{id}/answers/{answer_id}/revision` | grader, admin | back to the AI grade (`409` if none, or not revised) |
 | `GET/PUT /admin/literacy/graders` | admin | the graders; body `user_ids`, active teachers only (`422`) |
+| `GET /admin/literacy/teachers` | admin | every active teacher for the Graders tab: `classes` (names), `revisions` (essay grades they revised), `is_grader` |
+| `GET /admin/literacy/questions?q=&type=&skip=&limit=` | admin | the live bank, newest first: `items` (`code` Q-1001, `title`, `type`, `max_score`, `image_count`, `updated_at`), `total`, `mcq_count`, `essay_count`; `q` searches title, text and code (A-7, D-026) |
+| `POST /admin/literacy/questions`, `GET/PUT/DELETE /admin/literacy/questions/{id}` | admin | `title` (3–120), `type` (`MCQ`, `ESSAY`; fixed after creation, `422`), `prompt` (rich text, `service.CleanQuestion`: text or an image, alt text on every image), `max_score` (1–100); MCQ: `options` (exactly 4, 1–300 characters) and `correct_index` (0–3); essay: `rubric` (1–2,000). `422` with the design's message. Delete is soft (`204`): attempts keep their snapshot, and an empty bank stops the gate |
+| `POST /admin/literacy/images` | admin | multipart `file` (PNG, JPG or WebP, at most 5 MB): `201 {id, url}`; the image attaches to the question whose save uses it, unattached ones are swept after a day |
+| `GET /literacy-images/{id}` | signed in (also a student held at the test) | the image's bytes, `Cache-Control: private, max-age=86400, immutable` |
+| `GET /literacy/test` | student | `state` (`not_started`, `in_progress`, `submitted`), `ready` (the bank has a question), the questions with the saved answers while in progress, and after submit the result: the choice score, and the essay score and total only once final |
+| `POST /literacy/test/start` | student | starts the one attempt, or returns the one in progress; `409` if submitted or the bank is empty |
+| `PUT /literacy/test/answers/{position}` | student | exactly one of `chosen_index` (0..options−1) or `essay_text` (at most 5000 characters, `null` or blank clears); `422` for the wrong kind |
+| `POST /literacy/test/submit` | student | scores the choices, essays go Pending; `409` if not started or already submitted |
+| `GET /student/dashboard` | student | active classes, ongoing tasks, upcoming tasks (top 5 by due date), recent chats (5) and the literacy view |
+| `GET/PUT /admin/settings/literacy` | admin | `require_literacy_test` (body, boolean), `gate_active`, `reason` (`off`, `no_questions` or `null`); the Settings page now uses `/admin/settings` |
+
+A student who has not submitted is refused every other route with
+`403 {"detail": {"code": "literacy_test_required", ...}}`, and
+`GET /auth/me` carries `literacy_test_required`, while the setting is on
+and the bank has a question (PRD p.21–22, G-1..G-3).
 
 The total is `(mc + essay) / (mc_max + essay_max)` rounded to a whole
 percent, and only once no essay is Pending or Failed. A Failed essay is

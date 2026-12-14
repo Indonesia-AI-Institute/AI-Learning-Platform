@@ -13,14 +13,25 @@ import (
 type Service struct {
 	banlistEnabled bool
 	banlist        *guardrail.Banlist
-	newProvider    func() (Provider, error)
+	newProvider    func(ctx context.Context) (Provider, error)
 }
 
-func NewService(cfg *utils.Config) *Service {
+// ChatTarget gives the Chat model as Admin Settings has it now (PRD P-4,
+// D-027). It is read on every call, so a save applies to the next reply.
+type ChatTarget func(ctx context.Context) (Target, error)
+
+func NewService(cfg *utils.Config, chat ChatTarget) *Service {
+	opts := OptionsFromConfig(cfg)
 	return &Service{
 		banlistEnabled: cfg.EnableBanlistFilter,
 		banlist:        guardrail.NewBanlist(cfg.BannedKeywords),
-		newProvider:    func() (Provider, error) { return NewProvider(cfg) },
+		newProvider: func(ctx context.Context) (Provider, error) {
+			t, err := chat(ctx)
+			if err != nil {
+				return nil, err
+			}
+			return NewTargetProvider(t, opts)
+		},
 	}
 }
 
@@ -29,7 +40,7 @@ func NewServiceWithProvider(banlistEnabled bool, keywords []string, p Provider) 
 	return &Service{
 		banlistEnabled: banlistEnabled,
 		banlist:        guardrail.NewBanlist(keywords),
-		newProvider:    func() (Provider, error) { return p, nil },
+		newProvider:    func(context.Context) (Provider, error) { return p, nil },
 	}
 }
 
@@ -55,7 +66,7 @@ func (s *Service) Generate(ctx context.Context, msgs []Message, p Params) (*Resp
 	if err := s.checkBanlist(msgs); err != nil {
 		return nil, err
 	}
-	prov, err := s.newProvider()
+	prov, err := s.newProvider(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -66,7 +77,7 @@ func (s *Service) OpenStream(ctx context.Context, msgs []Message, p Params) (Str
 	if err := s.checkBanlist(msgs); err != nil {
 		return nil, err
 	}
-	prov, err := s.newProvider()
+	prov, err := s.newProvider(ctx)
 	if err != nil {
 		return nil, err
 	}

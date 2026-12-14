@@ -142,9 +142,13 @@ type Task struct {
 	DueDate     *time.Time
 	IsActive    bool
 	// AgentID is the tutor agent its chats use (required).
-	AgentID   uuid.UUID `gorm:"type:uuid"`
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	AgentID uuid.UUID `gorm:"type:uuid"`
+	// EndedProcessedAt is set once the ended-task check's job has locked
+	// the task's chats (E-2..E-4), and cleared when its end moves into
+	// the future (E-5).
+	EndedProcessedAt *time.Time
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
 }
 
 func (Task) TableName() string { return "tasks" }
@@ -204,6 +208,10 @@ type TutorAgent struct {
 
 func (TutorAgent) TableName() string { return "tutor_agents" }
 
+// ChatSession is the chat of one student on one task (PRD p.6: one per
+// student per task, unique in the schema, D-024). Its status is derived
+// (ChatStatusOf). Title, IsActive and EndedAt belong to the retired session
+// model: still in the table, no longer written or read.
 type ChatSession struct {
 	ID        uuid.UUID `gorm:"type:uuid;primaryKey"`
 	StudentID uuid.UUID `gorm:"type:uuid"`
@@ -211,8 +219,12 @@ type ChatSession struct {
 	Title     *string
 	IsActive  bool
 	EndedAt   *time.Time
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	// CompletedAt and CompletedBy are set together: by the student's
+	// Complete task (final) or by the task's end (undone by an extension).
+	CompletedAt *time.Time
+	CompletedBy *ChatCompletedBy
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
 
 	Task *Task `gorm:"foreignKey:TaskID"`
 }

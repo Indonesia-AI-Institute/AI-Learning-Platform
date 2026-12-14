@@ -36,7 +36,9 @@ import (
 const ImportMaxRows = 500
 
 // importColumns are the required headers, in the order the message about
-// a missing one lists them.
+// a missing one lists them. An optional "password" column may follow
+// (D-021): a row with a password keeps it, a row without one gets a
+// generated password.
 var importColumns = []string{"full_name", "email", "id", "role"}
 
 // ImportRow is one parsed CSV row and the verdict on it.
@@ -46,6 +48,9 @@ type ImportRow struct {
 	Email    string
 	IDNumber string
 	Role     model.UserRole
+	// Password is the row's own password from the optional column, ""
+	// for a generated one. It is never sent back in the preview.
+	Password string
 	Problem  string // "" when the row is importable
 }
 
@@ -135,6 +140,10 @@ func parseImportRow(line int, rec []string, col map[string]int) ImportRow {
 	}
 	row.Email = importField(rec, col, "email")
 	roleText := importField(rec, col, "role")
+	// Not trimmed: spaces may be part of a password.
+	if i, ok := col["password"]; ok && i < len(rec) {
+		row.Password = rec[i]
+	}
 
 	// Normalizing the address does what the registration route does to
 	// it, so the same two rows that would collide on the users table's
@@ -168,6 +177,8 @@ func parseImportRow(line int, rec []string, col map[string]int) ImportRow {
 		row.Problem = `Role must be teacher or student, not "` + shortly(roleText) + `".`
 	case row.IDNumber == "":
 		row.Problem = "ID number is required."
+	case row.Password != "" && !utils.PasswordFits(row.Password):
+		row.Problem = utils.PasswordRuleMessage
 	}
 	return row
 }
@@ -349,7 +360,7 @@ func (s *UserAdminService) Import(ctx context.Context, text string) (*ImportOutc
 				// generated password it must replace at first sign-in.
 				id := rows[i].IDNumber
 				_, password, err := s.Create(ctx, RegisterInput{FullName: rows[i].FullName,
-					Email: rows[i].Email, Role: rows[i].Role, IDNumber: &id})
+					Email: rows[i].Email, Role: rows[i].Role, IDNumber: &id, Password: rows[i].Password})
 				switch {
 				case err == nil:
 					passwords[i] = password

@@ -38,8 +38,10 @@ const SUMMARY = {
   teachers: 0, students: 0, admins: 0, classes: 0,
 };
 
+const ALL_ROLES_OPEN = ["student", "teacher", "admin"].map((role) => ({ role, allowed: true, reason: null }));
+
 // GET /admin/users/:user_id — every User field inlined, plus the detail
-// header. The literacy scores are null for every account today.
+// header, the student's literacy result and chats, and the role options.
 function makeDetail(overrides: Record<string, unknown> = {}) {
   return {
     ...TEST_STUDENT,
@@ -55,8 +57,9 @@ function makeDetail(overrides: Record<string, unknown> = {}) {
     status_changed_by_name: null,
     total_sessions: 12,
     total_prompts: 48,
-    ai_literacy_score: null,
-    general_literacy_score: null,
+    literacy: { status: "not_taken", score: null, max_score: null, percent: null, submitted_at: null },
+    recent_chats: [],
+    role_options: ALL_ROLES_OPEN,
     ...overrides,
   };
 }
@@ -85,11 +88,24 @@ describe("AdminUserDetailScreen account card", () => {
     expect(screen.getByText("Active")).toBeInTheDocument();
   });
 
-  it("shows an em dash, not an empty cell, when there is no school ID", async () => {
+  // D-022 Q-3: accounts from before the ID was required say so.
+  it("says No ID, not an empty cell, when there is no school ID", async () => {
     renderDetail(makeDetail({ id_number: null }));
 
     expect(await screen.findByText("budi@example.com")).toBeInTheDocument();
-    expect(screen.getByText("—")).toBeInTheDocument();
+    expect(screen.getByText("No ID")).toBeInTheDocument();
+  });
+
+  // PRD p.4: SUSPENDED reads Deactivated; must change password is a tag on Active.
+  it("labels a suspended account Deactivated and flags a pending password change", async () => {
+    renderDetail(makeDetail({ status: "suspended" }));
+    expect(await screen.findByText("Deactivated")).toBeInTheDocument();
+    expect(screen.queryByText("Suspended")).toBeNull();
+  });
+
+  it("tags an active account that must change its password", async () => {
+    renderDetail(makeDetail({ must_change_password: true }));
+    expect(await screen.findByText("Must change password")).toBeInTheDocument();
   });
 });
 
@@ -111,7 +127,7 @@ describe("AdminUserDetailScreen status audit line", () => {
       status_changed_at: "2026-09-03T04:15:00Z",
     }));
 
-    expect(await screen.findByText(/suspended by ratna dewi/i)).toBeInTheDocument();
+    expect(await screen.findByText(/deactivated by ratna dewi/i)).toBeInTheDocument();
     expect(screen.queryByText(/approved by/i)).toBeNull();
   });
 
@@ -229,19 +245,48 @@ describe("AdminUserDetailScreen learning activity", () => {
     expect(screen.getByText("48")).toBeInTheDocument();
   });
 
-  it("says both literacy figures are not measured yet, never zero", async () => {
-    renderDetail(makeDetail({ ai_literacy_score: null, general_literacy_score: null }));
+  // PRD A-4, D-021: one literacy result; a score only once it is final.
+  const literacyCases: { name: string; literacy: Record<string, unknown>; shows: string[]; hides: string[] }[] = [
+    {
+      name: "not taken",
+      literacy: { status: "not_taken", score: null, max_score: null, percent: null, submitted_at: null },
+      shows: ["Not taken yet"],
+      hides: ["0 /"],
+    },
+    {
+      name: "grading: no score while an essay is pending",
+      literacy: { status: "grading", score: null, max_score: null, percent: null, submitted_at: "2026-12-10T03:00:00Z" },
+      shows: ["Waiting for essay grading"],
+      hides: ["/ 20"],
+    },
+    {
+      name: "final: score and percentage",
+      literacy: { status: "final", score: 15, max_score: 20, percent: 75, submitted_at: "2026-12-10T03:00:00Z" },
+      shows: ["15 / 20", "75%"],
+      hides: ["Waiting for essay grading"],
+    },
+  ];
+  for (const c of literacyCases) {
+    it(`shows one literacy result: ${c.name}`, async () => {
+      renderDetail(makeDetail({ literacy: c.literacy }));
+      const figure = (await screen.findByText("Literacy test")).closest("div");
+      for (const text of c.shows) expect(figure?.textContent).toContain(text);
+      for (const text of c.hides) expect(figure?.textContent).not.toContain(text);
+      expect(screen.queryByText("AI literacy")).toBeNull();
+      expect(screen.queryByText("General literacy")).toBeNull();
+    });
+  }
 
-    expect(await screen.findAllByText("Not measured yet")).toHaveLength(2);
-
-    for (const label of ["AI literacy", "General literacy"]) {
-      const figure = screen.getByText(label).closest("div");
-      expect(figure).not.toBeNull();
-      expect(figure?.textContent).toContain("Not measured yet");
-      expect(figure?.textContent).not.toContain("0");
-      expect(figure?.textContent).not.toContain("—");
-      expect(figure?.textContent).not.toContain("NaN");
-    }
+  // D-021 point 7: no "Open transcript" until the chat review (WP-6).
+  it("lists recent chats without a transcript link", async () => {
+    renderDetail(makeDetail({
+      recent_chats: [
+        { session_id: "s-1", task_title: "Task 4: Inclined planes", class_name: "Physics 11-A", at: "2026-12-10T03:02:00Z", messages: 12 },
+      ],
+    }));
+    expect(await screen.findByText("Task 4: Inclined planes")).toBeInTheDocument();
+    expect(screen.getByText(/Physics 11-A · .* · 12 messages/)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /open transcript/i })).toBeNull();
   });
 
   it("links to the full analytics breakdown for the student", async () => {
@@ -255,7 +300,45 @@ describe("AdminUserDetailScreen learning activity", () => {
     renderDetail(makeDetail({ role: "teacher", total_sessions: 0, total_prompts: 0 }));
 
     expect(await screen.findByText(/do not use the student chat/i)).toBeInTheDocument();
-    expect(screen.queryByText("Not measured yet")).toBeNull();
-    expect(screen.queryByText("Chat sessions")).toBeNull();
+    expect(screen.queryByText("Literacy test")).toBeNull();
+    expect(screen.queryByText("Sessions")).toBeNull();
+  });
+});
+
+// PRD p.4 (role fixed once the user has class data), R-1 (last admin) and
+// your own account: the API's role_options lock the select or one option.
+describe("AdminUserDetailScreen role lock", () => {
+  const reason = "This user is still enrolled in 2 classes. Remove the enrollments before changing the role.";
+
+  it("locks the select with the reason when no other role is open", async () => {
+    renderDetail(makeDetail({
+      role_options: [
+        { role: "student", allowed: true, reason: null },
+        { role: "teacher", allowed: false, reason },
+        { role: "admin", allowed: false, reason },
+      ],
+    }));
+    expect(await screen.findByText(reason)).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: /role/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /^change role$/i })).toBeDisabled();
+  });
+
+  it("disables only the blocked role when another is open", async () => {
+    const owns = "This user still owns 1 class. Reassign or delete it before changing the role.";
+    renderDetail(makeDetail({
+      role: "teacher",
+      role_options: [
+        { role: "student", allowed: false, reason: owns },
+        { role: "teacher", allowed: true, reason: null },
+        { role: "admin", allowed: true, reason: null },
+      ],
+    }));
+    const user = userEvent.setup();
+    const select = await screen.findByRole("combobox", { name: /role/i });
+    expect(select).not.toBeDisabled();
+    expect(screen.getByText(new RegExp(`Student: ${owns}`))).toBeInTheDocument();
+    await user.click(select);
+    expect(await screen.findByRole("option", { name: "Student" })).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("option", { name: "Admin" })).not.toHaveAttribute("aria-disabled", "true");
   });
 });

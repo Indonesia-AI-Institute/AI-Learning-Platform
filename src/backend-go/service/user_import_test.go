@@ -101,6 +101,23 @@ func TestParseImportCSVAccepts(t *testing.T) {
 			},
 		},
 		{
+			name: "optional password column (D-021)",
+			csv: "full_name,email,id,role,password\n" +
+				"Budi,budi@school.sch.id,2024-1,student,kelas7a2026\n" +
+				"Sari,sari@school.sch.id,2024-2,teacher,\n" +
+				"Weak,weak@school.sch.id,2024-3,student,short1\n" +
+				"Letters,letters@school.sch.id,2024-4,student,onlyletters\n",
+			wantCount: 4,
+			wantRows: []ImportRow{
+				{Line: 2, FullName: "Budi", Email: "budi@school.sch.id", IDNumber: "2024-1", Role: model.RoleStudent, Password: "kelas7a2026"},
+				{Line: 3, FullName: "Sari", Email: "sari@school.sch.id", IDNumber: "2024-2", Role: model.RoleTeacher},
+				{Line: 4, FullName: "Weak", Email: "weak@school.sch.id", IDNumber: "2024-3", Role: model.RoleStudent, Password: "short1",
+					Problem: "Password needs at least 8 characters, with letters and digits."},
+				{Line: 5, FullName: "Letters", Email: "letters@school.sch.id", IDNumber: "2024-4", Role: model.RoleStudent, Password: "onlyletters",
+					Problem: "Password needs at least 8 characters, with letters and digits."},
+			},
+		},
+		{
 			name: "emails normalized before comparing",
 			csv: importHeader +
 				"Budi,budi@school.sch.id,2024-1,student\n" +
@@ -239,7 +256,7 @@ func TestImportValidateMarksRowsThatAlreadyExist(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			repo := &importUsers{takenEmails: []string{"taken@school.sch.id"}, takenIDs: []string{"2024-9"}}
-			rows, err := NewUserAdminService(repo, nil, nil).ImportValidate(context.Background(),
+			rows, err := NewUserAdminService(repo, nil, nil, nil).ImportValidate(context.Background(),
 				importHeader+"Other,other@school.sch.id,2024-0,student\n"+c.row+"\n")
 			if err != nil {
 				t.Fatalf("validate: %v", err)
@@ -315,7 +332,7 @@ func TestImport(t *testing.T) {
 				importWorkers = c.workers
 			}
 			repo := &importUsers{takenEmails: c.taken, failOn: c.failOn, failErr: errors.New("connection reset")}
-			out, err := NewUserAdminService(repo, nil, nil).Import(context.Background(), importHeader+strings.Join(c.rows, "\n")+"\n")
+			out, err := NewUserAdminService(repo, nil, nil, nil).Import(context.Background(), importHeader+strings.Join(c.rows, "\n")+"\n")
 			if err != nil {
 				t.Fatalf("a failed row must be reported, not returned: %v", err)
 			}

@@ -205,7 +205,7 @@ describe("AdminClassDetailScreen", () => {
     const row = (await screen.findByText("Budi Santoso")).closest("tr")!;
     expect(screen.getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Student ID", "Student", "Literacy Score", "Actions"]);
     expect(within(row).getByText("2024-0042")).toBeInTheDocument();
-    expect(within(row).getByText("Not taken")).toBeInTheDocument();
+    expect(within(row).getByText("Literacy test not taken")).toBeInTheDocument();
     await user.click(within(row).getByRole("button", { name: "Remove Budi Santoso from class" }));
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText(/Their past chats and literacy results are kept/)).toBeInTheDocument();

@@ -2,9 +2,8 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { GraduationCap, ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { navItemsFor } from "@/components/layout/navItems";
-import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useState } from "react";
@@ -19,7 +18,7 @@ export function Sidebar() {
   const { user } = useCurrentUser();
   const [collapsed, setCollapsed] = useState(false);
 
-  const navItems = navItemsFor(user?.role);
+  const navItems = navItemsFor(user?.role, { literacyGate: user?.literacy_test_required === true });
 
   // Requests waiting on an admin are shown next to Users.
   const { data: summary } = useQuery({
@@ -38,27 +37,16 @@ export function Sidebar() {
     >
       <div
         className={cn(
-          "flex h-14 shrink-0 items-center",
-          collapsed ? "justify-center px-2" : "justify-between pr-2 pl-4"
+          "flex h-16 shrink-0 items-center gap-2",
+          collapsed ? "justify-center px-2" : "px-[18px]"
         )}
       >
+        <BrandMark />
         {!collapsed && (
-          <div className="flex min-w-0 items-center gap-2">
-            <GraduationCap className="size-4 shrink-0 text-primary" />
-            <span className="truncate font-display text-[15px] font-bold tracking-[-0.01em] text-primary">
-              AI Learning
-            </span>
-          </div>
+          <span className="truncate font-display text-[15px] font-bold tracking-[-0.01em] text-foreground">
+            AI Learning
+          </span>
         )}
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          onClick={() => setCollapsed(!collapsed)}
-          aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-          aria-expanded={!collapsed}
-        >
-          {collapsed ? <ChevronRight /> : <ChevronLeft />}
-        </Button>
       </div>
 
       <nav
@@ -109,11 +97,28 @@ export function Sidebar() {
         })}
       </nav>
 
+      <div className={cn("pb-3", collapsed ? "px-2" : "px-3")}>
+        <button
+          type="button"
+          onClick={() => setCollapsed(!collapsed)}
+          aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+          aria-expanded={!collapsed}
+          title={collapsed ? "Expand sidebar" : undefined}
+          className={cn(
+            "flex w-full items-center gap-2 rounded-md border border-dashed border-input px-2 py-1.5 text-xs font-semibold text-muted-foreground transition-colors hover:bg-background hover:text-foreground",
+            collapsed && "justify-center"
+          )}
+        >
+          {collapsed ? <ChevronRight className="size-4" /> : <ChevronLeft className="size-4" />}
+          {!collapsed && <span>Collapse sidebar</span>}
+        </button>
+      </div>
+
       {user && (
         <div
           className={cn(
-            "mb-3 flex items-center gap-2 border-t border-sidebar-border pt-2.5",
-            collapsed ? "mx-2 justify-center" : "mx-3 px-1.5"
+            "flex items-center gap-2 border-t border-sidebar-border py-3.5",
+            collapsed ? "justify-center" : "px-[18px]"
           )}
           title={collapsed ? `${user.full_name} (${user.role})` : undefined}
         >
@@ -130,5 +135,25 @@ export function Sidebar() {
         </div>
       )}
     </aside>
+  );
+}
+
+// The product mark of the designs: two speech bubbles on the brand square.
+function BrandMark() {
+  return (
+    <svg width="32" height="32" viewBox="0 0 36 36" fill="none" aria-hidden="true" className="shrink-0">
+      <rect width="36" height="36" rx="9" className="fill-primary" />
+      <path
+        d="M9 11.5C9 10.67 9.67 10 10.5 10H20.5C21.33 10 22 10.67 22 11.5V17.5C22 18.33 21.33 19 20.5 19H15L11.5 22V19H10.5C9.67 19 9 18.33 9 17.5V11.5Z"
+        fill="#FFFFFF"
+      />
+      <path
+        d="M24 15H25.5C26.33 15 27 15.67 27 16.5V22.5C27 23.33 26.33 24 25.5 24H24.5V27L21 24H16.5C15.67 24 15 23.33 15 22.5V21.5"
+        stroke="#FFFFFF"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
   );
 }

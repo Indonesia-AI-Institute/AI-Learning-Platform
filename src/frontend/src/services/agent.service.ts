@@ -1,8 +1,9 @@
 import api from "@/lib/api";
 import type { AgentInput, TutorAgent } from "@/types/agent.types";
 
-// Tutor agents: management is admin only (/admin/agents); /agents is the
-// task form's picker, for anyone who manages classes.
+// Tutor agents. /admin/agents: an admin's Shared agents (and every agent).
+// /agents: the task form's picker for anyone who manages classes, and a
+// teacher's own Private agents (PRD T-15, D-025).
 export const agentService = {
   list: async (): Promise<TutorAgent[]> => {
     const response = await api.get<TutorAgent[]>("/admin/agents");
@@ -37,6 +38,28 @@ export const agentService = {
 
   duplicate: async (id: string): Promise<TutorAgent> => {
     const response = await api.post<TutorAgent>(`/admin/agents/${id}/duplicate`);
+    return response.data;
+  },
+
+  // A teacher's own Private agents. Another teacher's is 404, a Shared one
+  // 403, and an agent in use 409 on delete.
+  createMine: async (data: AgentInput): Promise<TutorAgent> => {
+    const response = await api.post<TutorAgent>("/agents", data);
+    return response.data;
+  },
+
+  updateMine: async (id: string, data: AgentInput): Promise<TutorAgent> => {
+    const response = await api.put<TutorAgent>(`/agents/${id}`, data);
+    return response.data;
+  },
+
+  removeMine: async (id: string): Promise<void> => {
+    await api.delete(`/agents/${id}`);
+  },
+
+  // Any agent the teacher can see, into a new Private agent of theirs.
+  duplicateMine: async (id: string): Promise<TutorAgent> => {
+    const response = await api.post<TutorAgent>(`/agents/${id}/duplicate`);
     return response.data;
   },
 };

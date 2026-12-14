@@ -35,6 +35,9 @@ type Router struct {
 	Catalog    *handler.CatalogHandler
 	TaskImage  *handler.TaskImageHandler
 	Literacy   *handler.LiteracyHandler
+	Bank       *handler.LiteracyBankHandler
+	Student    *handler.StudentHandler
+	AISettings *handler.AISettingsHandler
 	// [HANDLER-FIELDS-EXPORTED]
 }
 
@@ -57,6 +60,7 @@ var access = map[string]mw.Access{
 
 	"GET /admin/users":                          mw.Admin,
 	"GET /admin/users/summary":                  mw.Admin,
+	"GET /admin/dashboard":                      mw.Admin,
 	"GET /admin/users/:user_id":                 mw.Admin,
 	"POST /admin/users":                         mw.Admin,
 	"POST /admin/users/:user_id/approve":        mw.Admin,
@@ -74,6 +78,10 @@ var access = map[string]mw.Access{
 	"POST /admin/agents/:agent_id/default":      mw.Admin,
 	"POST /admin/agents/:agent_id/duplicate":    mw.Admin,
 	"GET /agents":                               mw.Teacher,
+	"POST /agents":                              mw.Teacher,
+	"PUT /agents/:agent_id":                     mw.Teacher,
+	"DELETE /agents/:agent_id":                  mw.Teacher,
+	"POST /agents/:agent_id/duplicate":          mw.Teacher,
 
 	"GET /admin/classes/:class_id/tasks":         mw.Admin,
 	"POST /admin/classes/:class_id/tasks":        mw.Admin,
@@ -115,13 +123,9 @@ var access = map[string]mw.Access{
 
 	"POST /chat/sessions/task/:task_id":              mw.StudentGuard,
 	"GET /chat/sessions/my":                          mw.StudentGuard,
-	"GET /chat/sessions/task/:task_id":               mw.StudentGuard,
 	"GET /chat/sessions/:session_id":                 mw.StudentGuard,
 	"POST /chat/sessions/:session_id/stream":         mw.StudentGuard,
-	"POST /chat/sessions/:session_id/end":            mw.StudentGuard,
-	"POST /chat/sessions/:session_id/resume":         mw.StudentGuard,
-	"POST /chat/sessions/:session_id/auto-end":       mw.StudentGuard,
-	"DELETE /chat/sessions/:session_id":              mw.StudentGuard,
+	"POST /chat/sessions/:session_id/complete":       mw.StudentGuard,
 	"GET /chat/sessions/:session_id/history":         mw.StudentGuard,
 	"GET /chat/teacher/student/:student_id/sessions": mw.TeacherGuard,
 	"GET /chat/teacher/sessions/:session_id/history": mw.TeacherGuard,
@@ -143,6 +147,34 @@ var access = map[string]mw.Access{
 	"DELETE /literacy/attempts/:attempt_id/answers/:answer_id/revision": mw.Teacher,
 	"GET /admin/literacy/graders":                                       mw.Admin,
 	"PUT /admin/literacy/graders":                                       mw.Admin,
+	// The question bank and the Graders tab's teachers (A-7, A-8, D-026).
+	"GET /admin/literacy/questions":                 mw.Admin,
+	"POST /admin/literacy/questions":                mw.Admin,
+	"GET /admin/literacy/questions/:question_id":    mw.Admin,
+	"PUT /admin/literacy/questions/:question_id":    mw.Admin,
+	"DELETE /admin/literacy/questions/:question_id": mw.Admin,
+	"POST /admin/literacy/images":                   mw.Admin,
+	"GET /admin/literacy/teachers":                  mw.Admin,
+
+	// Admin Settings: the page's save and the AI provider connections
+	// (P-0..P-5, D-027).
+	"GET /admin/settings":                            mw.Admin,
+	"PUT /admin/settings":                            mw.Admin,
+	"GET /admin/ai-connections":                      mw.Admin,
+	"POST /admin/ai-connections":                     mw.Admin,
+	"PUT /admin/ai-connections/:connection_id":       mw.Admin,
+	"DELETE /admin/ai-connections/:connection_id":    mw.Admin,
+	"POST /admin/ai-connections/:connection_id/test": mw.Admin,
+
+	// The student's literacy test and Dashboard (D-019, D-020), and the
+	// P-0 setting.
+	"GET /literacy/test":                   mw.Student,
+	"POST /literacy/test/start":            mw.Student,
+	"PUT /literacy/test/answers/:position": mw.Student,
+	"POST /literacy/test/submit":           mw.Student,
+	"GET /student/dashboard":               mw.Student,
+	"GET /admin/settings/literacy":         mw.Admin,
+	"PUT /admin/settings/literacy":         mw.Admin,
 }
 
 // passwordChange lists the routes a user who must change their password
@@ -151,6 +183,20 @@ var access = map[string]mw.Access{
 var passwordChange = map[string]bool{
 	"GET /auth/me":               true,
 	"POST /auth/change-password": true,
+}
+
+// literacyTest lists the routes a student held at the literacy test may
+// still use (PRD p.21–22, G-2): who they are, their password, and the test
+// itself. Logout is public, so it needs no entry.
+var literacyTest = map[string]bool{
+	"GET /auth/me":                         true,
+	"POST /auth/change-password":           true,
+	"GET /literacy/test":                   true,
+	"POST /literacy/test/start":            true,
+	"PUT /literacy/test/answers/:position": true,
+	"POST /literacy/test/submit":           true,
+	// A question's images show in the test (D-026 Q-4).
+	"GET /literacy-images/:image_id": true,
 }
 
 // withBody lists the routes that take a JSON body. Their body is decoded
@@ -162,11 +208,19 @@ var withBody = map[string]bool{
 	"POST /setup/verify":                                             true,
 	"POST /setup/admin":                                              true,
 	"POST /admin/users":                                              true,
+	"POST /admin/users/:user_id/approve":                             true,
 	"PATCH /admin/users/:user_id/role":                               true,
 	"POST /admin/users/import/validate":                              true,
 	"POST /admin/users/import":                                       true,
 	"POST /admin/agents":                                             true,
 	"PUT /admin/agents/:agent_id":                                    true,
+	"POST /agents":                                                   true,
+	"PUT /agents/:agent_id":                                          true,
+	"POST /admin/literacy/questions":                                 true,
+	"PUT /admin/literacy/questions/:question_id":                     true,
+	"PUT /admin/settings":                                            true,
+	"POST /admin/ai-connections":                                     true,
+	"PUT /admin/ai-connections/:connection_id":                       true,
 	"POST /admin/classes/:class_id/tasks":                            true,
 	"PUT /admin/tasks/:task_id":                                      true,
 	"POST /admin/classes":                                            true,
@@ -181,10 +235,11 @@ var withBody = map[string]bool{
 	"PUT /tasks/:task_id":                                            true,
 	"POST /chat/direct/stream":                                       true,
 	"POST /chat/direct/generate":                                     true,
-	"POST /chat/sessions/task/:task_id":                              true,
 	"POST /chat/sessions/:session_id/stream":                         true,
 	"PUT /literacy/attempts/:attempt_id/answers/:answer_id/revision": true,
 	"PUT /admin/literacy/graders":                                    true,
+	"PUT /literacy/test/answers/:position":                           true,
+	"PUT /admin/settings/literacy":                                   true,
 }
 
 // routeDef is one entry of routes.json. Handler is "Field.Method": a field of
@@ -236,7 +291,7 @@ func SetupRoutes(e *echo.Echo, r *Router, auth *mw.Auth) (*mw.PathMatcher, error
 		if withBody[key] {
 			chain = append(chain, mw.ParseBody)
 		}
-		chain = append(chain, auth.Require(access[key], passwordChange[key]))
+		chain = append(chain, auth.Require(access[key], passwordChange[key], literacyTest[key]))
 		full := rf.Prefix + def.Path
 		// No HEAD for GET routes: FastAPI's routes answer HEAD with 405.
 		e.Add(method, full, h, chain...)

@@ -184,7 +184,7 @@ function StudentsTab({ klass, students, isLoading, isError }: {
                     ? <strong className="text-foreground">{s.literacy_score}%</strong>
                     : s.literacy_grading
                       ? <span className="font-semibold text-ink-subtle">Grading</span>
-                      : <span className="font-semibold text-ink-subtle">Not taken</span>}
+                      : <span className="font-semibold text-ink-subtle">Literacy test not taken</span>}
                 </TableCell>
                 <TableCell>
                   <Button variant="secondary" size="icon-sm" className="text-destructive" aria-label={`Remove ${s.full_name} from class`}

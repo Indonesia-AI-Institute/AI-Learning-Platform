@@ -35,6 +35,12 @@ var imageSrc = regexp.MustCompile(`^/task-images/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-
 // before cleaning.
 var imageSrcAnywhere = regexp.MustCompile(`/task-images/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})`)
 
+// altText is what an image's alt may hold: any text up to 500 characters
+// (the renderer escapes it). bluemonday.Paragraph, used before, has no
+// colon, so "Chart: sites with fish" lost its alt without a word (found by
+// the D-026 E2E run).
+var altText = regexp.MustCompile(`^[^<>]{0,500}$`)
+
 // instructionsPolicy is the allowlist (D-009): paragraphs, headings 2–4,
 // bold, italic, lists, links (http, https, mailto), images with captions.
 // Everything else (scripts, styles, classes, events, other URLs) is
@@ -44,7 +50,7 @@ var instructionsPolicy = func() *bluemonday.Policy {
 	p.AllowElements("p", "h2", "h3", "h4", "strong", "b", "em", "i", "ul", "ol", "li", "br", "figure", "figcaption")
 	p.AllowAttrs("href").Matching(regexp.MustCompile(`^(?i)(https?://|mailto:)`)).OnElements("a")
 	p.AllowAttrs("src").Matching(imageSrc).OnElements("img")
-	p.AllowAttrs("alt").Matching(bluemonday.Paragraph).OnElements("img")
+	p.AllowAttrs("alt").Matching(altText).OnElements("img")
 	// Image sources are relative (/task-images/…); links are held to
 	// absolute URLs by their own pattern above.
 	p.AllowRelativeURLs(true)
@@ -66,10 +72,10 @@ func parseFragment(s string) []*html.Node {
 	return nodes
 }
 
-func imageID(n *html.Node) (uuid.UUID, bool) {
+func imageID(n *html.Node, src *regexp.Regexp) (uuid.UUID, bool) {
 	for _, a := range n.Attr {
 		if a.Key == "src" {
-			if m := imageSrc.FindStringSubmatch(a.Val); m != nil {
+			if m := src.FindStringSubmatch(a.Val); m != nil {
 				id, err := uuid.Parse(m[1])
 				return id, err == nil
 			}
@@ -84,17 +90,47 @@ func imageID(n *html.Node) (uuid.UUID, bool) {
 // order. Instructions with no text and no image are refused, as are more
 // than MaxTaskImages images.
 func CleanInstructions(raw string, allowed func(uuid.UUID) bool) (string, []uuid.UUID, error) {
-	nodes := parseFragment(instructionsPolicy.Sanitize(raw))
+	r, err := cleanRich(raw, instructionsPolicy, imageSrc, allowed)
+	if err != nil {
+		return "", nil, err
+	}
+	if !r.hasText && len(r.ids) == 0 {
+		return "", nil, valueErr(MsgNoInstructions)
+	}
+	if len(r.ids) > MaxTaskImages {
+		return "", nil, valueErr(MsgTooManyImages)
+	}
+	return r.html, r.ids, nil
+}
+
+// richClean is a sanitised editor fragment: its HTML, the images it keeps
+// in order, whether it has any text, and whether a kept image lacks alt
+// text.
+type richClean struct {
+	html    string
+	ids     []uuid.UUID
+	hasText bool
+	noAlt   bool
+}
+
+// cleanRich runs policy over raw, then drops each image whose src (by the
+// src pattern) allowed refuses, and any figure left without an image or a
+// table.
+func cleanRich(raw string, policy *bluemonday.Policy, src *regexp.Regexp, allowed func(uuid.UUID) bool) (richClean, error) {
+	nodes := parseFragment(policy.Sanitize(raw))
 	var ids []uuid.UUID
-	hasText := false
+	hasText, noAlt := false, false
 	var walk func(n *html.Node)
 	walk = func(n *html.Node) {
 		for c := n.FirstChild; c != nil; {
 			next := c.NextSibling
 			switch {
 			case c.Type == html.ElementNode && c.DataAtom == atom.Img:
-				if id, ok := imageID(c); ok && allowed(id) {
+				if id, ok := imageID(c, src); ok && allowed(id) {
 					ids = append(ids, id)
+					if strings.TrimSpace(attr(c, "alt")) == "" {
+						noAlt = true
+					}
 				} else {
 					n.RemoveChild(c)
 				}
@@ -104,7 +140,9 @@ func CleanInstructions(raw string, allowed func(uuid.UUID) bool) (string, []uuid
 				}
 			default:
 				walk(c)
-				if c.Type == html.ElementNode && c.DataAtom == atom.Figure && !hasChild(c, atom.Img) {
+				// CKEditor wraps an image or a table in a figure; one holding
+				// neither (its image refused) goes.
+				if c.Type == html.ElementNode && c.DataAtom == atom.Figure && !hasChild(c, atom.Img) && !hasChild(c, atom.Table) {
 					n.RemoveChild(c)
 				}
 			}
@@ -116,19 +154,22 @@ func CleanInstructions(raw string, allowed func(uuid.UUID) bool) (string, []uuid
 		root.AppendChild(n)
 	}
 	walk(root)
-	if !hasText && len(ids) == 0 {
-		return "", nil, valueErr(MsgNoInstructions)
-	}
-	if len(ids) > MaxTaskImages {
-		return "", nil, valueErr(MsgTooManyImages)
-	}
 	var b strings.Builder
 	for c := root.FirstChild; c != nil; c = c.NextSibling {
 		if err := html.Render(&b, c); err != nil {
-			return "", nil, err
+			return richClean{}, err
 		}
 	}
-	return b.String(), ids, nil
+	return richClean{html: b.String(), ids: ids, hasText: hasText, noAlt: noAlt}, nil
+}
+
+func attr(n *html.Node, key string) string {
+	for _, a := range n.Attr {
+		if a.Key == key {
+			return a.Val
+		}
+	}
+	return ""
 }
 
 func hasChild(n *html.Node, a atom.Atom) bool {
@@ -170,7 +211,7 @@ func (t *textWriter) add(s string) {
 }
 
 func (t *textWriter) image(n *html.Node, caption string) string {
-	id, ok := imageID(n)
+	id, ok := imageID(n, imageSrc)
 	if !ok {
 		return ""
 	}

@@ -40,7 +40,7 @@ type ConversationService struct {
 	analytics  *AnalyticsService
 	tutors     *TutorAgentService
 	images     TutorImageLoader
-	multimodal bool
+	multimodal func(context.Context) bool
 }
 
 // TutorImageLoader reads task images for the tutor (TaskImageService).
@@ -48,17 +48,18 @@ type TutorImageLoader interface {
 	Load(ctx context.Context, ids []uuid.UUID) []TutorImage
 }
 
-// SetTaskImages lets the tutor see the task's images when the chat model
-// is multimodal (DEFAULT_LLM_MULTIMODAL, D-012). Off, the tutor still gets
-// the instructions' text, with each image named by its caption.
-func (c *ConversationService) SetTaskImages(loader TutorImageLoader, multimodal bool) {
+// SetTaskImages lets the tutor see the task's images when the Chat model
+// accepts images (Admin Settings, PRD P-4; D-012, D-027), read on every
+// message. Off, the tutor still gets the instructions' text, with each
+// image named by its caption.
+func (c *ConversationService) SetTaskImages(loader TutorImageLoader, multimodal func(context.Context) bool) {
 	c.images, c.multimodal = loader, multimodal
 }
 
 // tutorImages is the task's images as the model receives them, or nil when
 // the model cannot take images.
 func (c *ConversationService) tutorImages(ctx context.Context, ids []uuid.UUID) []llm.Image {
-	if !c.multimodal || c.images == nil || len(ids) == 0 {
+	if c.images == nil || len(ids) == 0 || c.multimodal == nil || !c.multimodal(ctx) {
 		return nil
 	}
 	var out []llm.Image
@@ -187,20 +188,8 @@ func (c *ConversationService) StartSessionStream(ctx context.Context, user *mode
 	if err != nil {
 		return nil, err
 	}
-	if !sess.IsActive {
-		return nil, valueErr(MsgSessionInactive)
-	}
-	if user.Role == model.RoleStudent {
-		task, err := c.sessions.tasks.Get(ctx, sess.TaskID)
-		if err != nil {
-			return nil, err
-		}
-		if task == nil {
-			return nil, valueErr(msgNoTask)
-		}
-		if _, err := c.sessions.ChatOpen(ctx, user.ID, task); err != nil {
-			return nil, err
-		}
+	if err := c.sessions.CanSend(ctx, user, sess); err != nil {
+		return nil, err
 	}
 	ag, err := c.agents.Get(agentType)
 	if err != nil {

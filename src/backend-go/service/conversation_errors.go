@@ -1,6 +1,5 @@
 package service
 
-// MsgSessionInactive is the ValueError for chatting in an ended session;
-// the HTTP layer answers it with 400 rather than the 404 of other
-// ValueErrors on that route.
-const MsgSessionInactive = "Session is not active."
+// MsgOnlyStudentWrites refuses a message from anyone but the chat's
+// student: teachers and admins read a student's chat, never write in it.
+const MsgOnlyStudentWrites = "Only the student can send messages in this chat."

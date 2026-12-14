@@ -110,5 +110,8 @@ func (h *AuthHandler) Logout(c echo.Context) error {
 }
 
 func (h *AuthHandler) Me(c echo.Context) error {
-	return c.JSON(http.StatusOK, model.NewUserResponse(middleware.CurrentUser(c)))
+	return c.JSON(http.StatusOK, model.MeResponse{
+		UserResponse:         model.NewUserResponse(middleware.CurrentUser(c)),
+		LiteracyTestRequired: middleware.LiteracyGated(c),
+	})
 }

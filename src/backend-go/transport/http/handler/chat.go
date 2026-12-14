@@ -34,9 +34,6 @@ func llmError(err error) error {
 		return utils.NewHTTPError(http.StatusBadRequest, b.Error())
 	}
 	if ve, ok := service.IsValueError(err); ok {
-		if ve.Msg == service.MsgSessionInactive {
-			return utils.NewHTTPError(http.StatusBadRequest, ve.Msg)
-		}
 		return utils.NewHTTPError(http.StatusNotFound, ve.Msg)
 	}
 	if pe, ok := service.IsPermissionError(err); ok {
@@ -154,94 +151,76 @@ func (h *ChatHandler) DirectGenerate(c echo.Context) error {
 	return c.JSON(http.StatusOK, model.ChatResponse{ResponseText: text})
 }
 
+func chatViewResponse(v *service.ChatView) model.ChatSessionResponse {
+	return model.NewChatSessionResponse(v.Chat, v.Task, v.Status, v.ReadOnlyReason, v.ReadOnlyNote, &v.EndsAt)
+}
+
+// CreateSession is Start chat (SS-2): the student's one chat on the task,
+// 201 when it was just created, 200 when it already existed.
 func (h *ChatHandler) CreateSession(c echo.Context) error {
 	var errs utils.Errors
 	taskID := pathUUID(c, &errs, "task_id")
-	title := parseSessionCreate(&errs, middleware.Body(c))
 	if err := errs.Err(); err != nil {
 		return err
 	}
-	s, err := h.sessions.Create(c.Request().Context(), middleware.CurrentUser(c), taskID, title)
+	v, created, err := h.sessions.Start(c.Request().Context(), middleware.CurrentUser(c), taskID)
 	if err != nil {
 		return serviceError(err, http.StatusNotFound)
 	}
-	return c.JSON(http.StatusOK, model.NewChatSessionResponse(s))
-}
-
-func sessionList(ss []model.ChatSession) []model.ChatSessionResponse {
-	out := make([]model.ChatSessionResponse, len(ss))
-	for i := range ss {
-		out[i] = model.NewChatSessionResponse(&ss[i])
+	status := http.StatusOK
+	if created {
+		status = http.StatusCreated
 	}
-	return out
+	return c.JSON(status, chatViewResponse(v))
 }
 
+// MySessions is the student's chats, newest first.
 func (h *ChatHandler) MySessions(c echo.Context) error {
 	var errs utils.Errors
 	skip, limit := skipLimit(c, &errs, 100, false)
 	if err := errs.Err(); err != nil {
 		return err
 	}
-	ss, err := h.sessions.ListMine(c.Request().Context(), middleware.CurrentUser(c), skip, limit)
+	vs, err := h.sessions.MyChats(c.Request().Context(), middleware.CurrentUser(c), skip, limit)
 	if err != nil {
 		return serviceError(err, http.StatusNotFound)
 	}
-	return c.JSON(http.StatusOK, sessionList(ss))
-}
-
-func (h *ChatHandler) SessionsByTask(c echo.Context) error {
-	var errs utils.Errors
-	taskID := pathUUID(c, &errs, "task_id")
-	skip, limit := skipLimit(c, &errs, 100, false)
-	if err := errs.Err(); err != nil {
-		return err
+	out := make([]model.ChatSessionResponse, len(vs))
+	for i := range vs {
+		out[i] = chatViewResponse(&vs[i])
 	}
-	ss, err := h.sessions.ListByTask(c.Request().Context(), middleware.CurrentUser(c), taskID, skip, limit)
-	if err != nil {
-		return serviceError(err, http.StatusNotFound)
-	}
-	return c.JSON(http.StatusOK, sessionList(ss))
-}
-
-// sessionAction runs one of the single-session operations that answer
-// with the session.
-func (h *ChatHandler) sessionAction(c echo.Context, op func(context.Context, *model.User, uuid.UUID) (*model.ChatSession, error)) error {
-	var errs utils.Errors
-	id := pathUUID(c, &errs, "session_id")
-	if err := errs.Err(); err != nil {
-		return err
-	}
-	s, err := op(c.Request().Context(), middleware.CurrentUser(c), id)
-	if err != nil {
-		return serviceError(err, http.StatusNotFound)
-	}
-	return c.JSON(http.StatusOK, model.NewChatSessionResponse(s))
+	return c.JSON(http.StatusOK, out)
 }
 
 func (h *ChatHandler) SessionDetail(c echo.Context) error {
-	return h.sessionAction(c, h.sessions.Detail)
-}
-func (h *ChatHandler) EndSession(c echo.Context) error { return h.sessionAction(c, h.sessions.End) }
-func (h *ChatHandler) ResumeSession(c echo.Context) error {
-	return h.sessionAction(c, h.sessions.Resume)
-}
-
-// AutoEndSession is called by the frontend whenever a student leaves a
-// chat, so an already-ended session is not an error.
-func (h *ChatHandler) AutoEndSession(c echo.Context) error {
-	return h.sessionAction(c, h.sessions.AutoEnd)
-}
-
-func (h *ChatHandler) DeleteSession(c echo.Context) error {
 	var errs utils.Errors
 	id := pathUUID(c, &errs, "session_id")
 	if err := errs.Err(); err != nil {
 		return err
 	}
-	if err := h.sessions.Delete(c.Request().Context(), middleware.CurrentUser(c), id); err != nil {
+	v, err := h.sessions.View(c.Request().Context(), middleware.CurrentUser(c), id)
+	if err != nil {
 		return serviceError(err, http.StatusNotFound)
 	}
-	return noContent(c)
+	return c.JSON(http.StatusOK, chatViewResponse(v))
+}
+
+// CompleteSession is Complete task (S-6, SS-4): 404 for a missing chat,
+// 400 when the task is Not started or already Completed.
+func (h *ChatHandler) CompleteSession(c echo.Context) error {
+	var errs utils.Errors
+	id := pathUUID(c, &errs, "session_id")
+	if err := errs.Err(); err != nil {
+		return err
+	}
+	v, err := h.sessions.Complete(c.Request().Context(), middleware.CurrentUser(c), id)
+	if ve, ok := service.IsValueError(err); ok && ve.Msg != service.MsgNoChat {
+		return utils.NewHTTPError(http.StatusBadRequest, ve.Msg)
+	}
+	if err != nil {
+		return serviceError(err, http.StatusNotFound)
+	}
+	return c.JSON(http.StatusOK, chatViewResponse(v))
 }
 
 // StreamSession sends the last message of the request to the session's
@@ -299,7 +278,12 @@ func (h *ChatHandler) TeacherStudentSessions(c echo.Context) error {
 	if err := errs.Err(); err != nil {
 		return err
 	}
-	ss, err := h.sessions.ListForTeacher(c.Request().Context(), middleware.CurrentUser(c), studentID, taskID, skip, limit)
+	ctx := c.Request().Context()
+	ss, err := h.sessions.ListForTeacher(ctx, middleware.CurrentUser(c), studentID, taskID, skip, limit)
+	if err != nil {
+		return err
+	}
+	statuses, err := h.sessions.Statuses(ctx, ss)
 	if err != nil {
 		return err
 	}
@@ -311,8 +295,8 @@ func (h *ChatHandler) TeacherStudentSessions(c echo.Context) error {
 		}
 		out[i] = model.TeacherSessionItem{
 			ID: s.ID.String(), StudentID: s.StudentID.String(), TaskID: s.TaskID.String(),
-			TaskTitle: taskTitle, Title: s.Title, IsActive: s.IsActive,
-			CreatedAt: utils.IsoTime{Time: s.CreatedAt}, EndedAt: utils.IsoTimePtr(s.EndedAt),
+			TaskTitle: taskTitle, Status: statuses[s.ID],
+			CreatedAt: utils.IsoTime{Time: s.CreatedAt}, CompletedAt: utils.IsoTimePtr(s.CompletedAt),
 		}
 	}
 	return c.JSON(http.StatusOK, out)

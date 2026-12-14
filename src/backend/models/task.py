@@ -39,6 +39,10 @@ class Task(BaseModel):
         index=True,
     )
 
+    # Set by the ended-task check's job once the task's chats are locked
+    # (E-2..E-4); cleared when its end moves into the future (E-5).
+    ended_processed_at = Column(DateTime(timezone=True), nullable=True)
+
     # Newest first in every list (PRD: no manual ordering).
     __table_args__ = (Index("ix_tasks_class_created", "class_id", "created_at"),)
 

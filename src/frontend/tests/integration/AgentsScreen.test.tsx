@@ -14,7 +14,7 @@ mock.module("@/components/layout/Sidebar", () => ({
   Sidebar: () => null,
 }));
 
-const { AdminAgentsScreen } = await import("@/components/admin/AdminAgentsScreen");
+const { AgentsScreen } = await import("@/components/agents/AgentsScreen");
 
 const API = "http://localhost:8000/api/v1";
 const AGENTS_URL = `${API}/admin/agents`;
@@ -47,22 +47,22 @@ function renderScreen(rows = [DEFAULT, SOCRATIC, PRIVATE]) {
     http.get(AGENTS_URL, () => HttpResponse.json(rows)),
   );
   const Wrapper = withQueryClient();
-  return render(<Wrapper><AdminAgentsScreen /></Wrapper>);
+  return render(<Wrapper><AgentsScreen scope="admin" /></Wrapper>);
 }
 
-describe("AdminAgentsScreen", () => {
+describe("AgentsScreen, admin", () => {
   it("shows each agent's ID, badges, owner and task count", async () => {
     renderScreen();
     const card = await screen.findByRole("article", { name: "Socratic tutor" });
     expect(within(card).getByText("ID AGT-0002")).toBeInTheDocument();
     expect(within(card).getByText("Shared")).toBeInTheDocument();
-    expect(within(card).getByText("Ada Admin · Admin")).toBeInTheDocument();
-    expect(within(card).getByText("2 tasks use this agent")).toBeInTheDocument();
+    expect(card).toHaveTextContent("Ada Admin · Admin");
+    expect(card).toHaveTextContent("2 tasks use this agent");
     expect(within(card).getByRole("button", { name: "Make default" })).toBeInTheDocument();
 
     const def = screen.getByRole("article", { name: "Default assistant" });
     expect(within(def).getByText("Default")).toBeInTheDocument();
-    expect(within(def).getByText("Platform · Built in")).toBeInTheDocument();
+    expect(def).toHaveTextContent("Platform · Built in");
     // The default can be neither made default again nor deleted.
     expect(within(def).queryByRole("button", { name: "Make default" })).toBeNull();
     expect(within(def).getByRole("button", { name: "Delete Default assistant" })).toBeDisabled();
@@ -77,14 +77,14 @@ describe("AdminAgentsScreen", () => {
     renderScreen();
     await screen.findByRole("article", { name: "Socratic tutor" });
 
-    await user.type(screen.getByRole("textbox", { name: "Search agents" }), "final answer");
+    await user.type(screen.getByRole("searchbox", { name: "Search agents" }), "final answer");
     // Nothing filters until the search is run.
     expect(screen.getAllByRole("article")).toHaveLength(3);
     await user.keyboard("{Enter}");
     expect(screen.getAllByRole("article").map((a) => a.getAttribute("aria-label"))).toEqual(["Socratic tutor"]);
 
-    await user.clear(screen.getByRole("textbox", { name: "Search agents" }));
-    await user.type(screen.getByRole("textbox", { name: "Search agents" }), "chemistry");
+    await user.clear(screen.getByRole("searchbox", { name: "Search agents" }));
+    await user.type(screen.getByRole("searchbox", { name: "Search agents" }), "chemistry");
     await user.click(screen.getByRole("button", { name: "Search" }));
     expect(screen.getByText("No agents match")).toBeInTheDocument();
 
@@ -100,18 +100,29 @@ describe("AdminAgentsScreen", () => {
       return new HttpResponse(null, { status: 204 });
     }));
     renderScreen();
-    await user.click(await screen.findByRole("button", { name: "Delete Socratic tutor" }));
+    await user.click(await screen.findByRole("button", { name: "Delete English buddy" }));
 
     const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByText(/2 tasks use it and will switch to the default agent/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/English buddy will be removed\. No task uses it\./)).toBeInTheDocument();
     const confirm = within(dialog).getByRole("button", { name: "Delete agent" });
     expect(confirm).toBeDisabled();
-    await user.type(within(dialog).getByLabelText(/to confirm/), "AGT-0003");
+    await user.type(within(dialog).getByLabelText(/to confirm/), "AGT-0002");
     expect(confirm).toBeDisabled();
     await user.clear(within(dialog).getByLabelText(/to confirm/));
-    await user.type(within(dialog).getByLabelText(/to confirm/), "AGT-0002");
+    await user.type(within(dialog).getByLabelText(/to confirm/), "AGT-0003");
     await user.click(confirm);
-    await waitFor(() => expect(deleted).toBe("a-2"));
+    await waitFor(() => expect(deleted).toBe("a-3"));
+  });
+
+  // PRD p.8: an agent a task uses cannot be deleted (the API answers 409).
+  it("keeps Delete off for an agent a task uses", async () => {
+    const user = userEvent.setup();
+    renderScreen();
+    await user.click(await screen.findByRole("button", { name: "Delete Socratic tutor" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(/Socratic tutor cannot be deleted yet\. 2 tasks use it/)).toBeInTheDocument();
+    await user.type(within(dialog).getByLabelText(/to confirm/), "AGT-0002");
+    expect(within(dialog).getByRole("button", { name: "Delete agent" })).toBeDisabled();
   });
 
   it("warns that making a private agent the default shares it", async () => {

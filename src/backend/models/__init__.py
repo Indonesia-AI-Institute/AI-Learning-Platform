@@ -1,11 +1,19 @@
+from .ai_settings import AIConnection, AIPrompt, SettingsAudit
 from .chat_history import ChatHistory
 from .chat_session import ChatSession
 from .class_material import ClassMaterial
 from .class_model import Class
 from .enrollment import Enrollment
-from .literacy import LiteracyAnswer, LiteracyAttempt, LiteracyGrader, LiteracyQuestion
+from .literacy import (
+    LiteracyAnswer,
+    LiteracyAttempt,
+    LiteracyGrader,
+    LiteracyImage,
+    LiteracyQuestion,
+)
 from .prompt_classification import PromptClassification
 from .scheduler_run import SchedulerRun
+from .school_settings import SchoolSettings
 from .session_analytics import SessionAnalytics
 from .task import Task
 from .task_image import TaskImage

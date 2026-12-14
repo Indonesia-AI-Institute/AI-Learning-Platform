@@ -4,11 +4,6 @@ agent:
   version: "1.0.0"
   description: "Guides learners using structured Socratic questioning and multi-turn reasoning."
 
-model_config:
-  temperature: 0.7
-  top_p: 0.95
-  max_tokens: 1024
-
 behavior:
   mode: "multi_turn"
   max_iterations: 3

@@ -4,8 +4,13 @@ import { useEffect, useId, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Check, Search } from "lucide-react";
 
+import Link from "next/link";
+
+import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
+import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { includesTerm } from "@/lib/catalog";
+import { isAdmin } from "@/lib/roles";
 import { cn } from "@/lib/utils";
 import { agentService } from "@/services/agent.service";
 
@@ -22,11 +27,13 @@ interface AgentPickerProps {
 }
 
 // The task editor's searchable tutor-agent picker (PRD T-8): the agents the
-// user may attach, default first, filtered by name or description.
+// user may attach, default first, filtered by name or description. Each is
+// tagged Shared or Private (the user's own, PRD T-15, D-025).
 export function AgentPicker({ value, onChange, preselectDefault = false, onPreselect, currentName, labelId }: AgentPickerProps) {
   const searchId = useId();
   const [term, setTerm] = useState("");
   const { data: agents, isLoading, isError } = useQuery({ queryKey: ["usableAgents"], queryFn: agentService.usable });
+  const { user } = useCurrentUser();
   const fallback = agents?.find((a) => a.is_default);
 
   useEffect(() => {
@@ -62,18 +69,24 @@ export function AgentPicker({ value, onChange, preselectDefault = false, onPrese
             key={a.id}
             checked={a.id === value}
             name={`${a.name}${a.is_default ? " (default)" : ""}`}
+            tag={a.is_shared ? "Shared" : "Private"}
             description={a.description}
             onSelect={() => onChange(a.id)}
           />
         ))}
         {shown.length === 0 && <p className="px-3 py-2.5 text-sm text-muted-foreground">No agents match “{term}”.</p>}
       </div>
+      {user && (
+        <Link href={isAdmin(user) ? "/admin/agents" : "/agents"} className="text-xs font-semibold text-primary hover:underline">
+          Manage tutor agents
+        </Link>
+      )}
     </div>
   );
 }
 
-function AgentOption({ checked, name, description, onSelect }: {
-  checked: boolean; name: string; description: string | null; onSelect: () => void;
+function AgentOption({ checked, name, tag, description, onSelect }: {
+  checked: boolean; name: string; tag?: "Shared" | "Private"; description: string | null; onSelect: () => void;
 }) {
   return (
     <button
@@ -90,7 +103,12 @@ function AgentOption({ checked, name, description, onSelect }: {
         {checked && <Check className="size-3" aria-hidden />}
       </span>
       <span className="min-w-0">
-        <span className="block text-sm font-medium text-foreground">{name}</span>
+        <span className="flex items-center gap-1.5 text-sm font-medium text-foreground">
+          {name}
+          {tag && (
+            <Badge variant={tag === "Shared" ? "success" : "neutral"} className="px-1.5 py-px text-2xs">{tag}</Badge>
+          )}
+        </span>
         {description && <span className="block truncate text-xs text-muted-foreground">{description}</span>}
       </span>
     </button>

@@ -1,5 +1,5 @@
 import { describe, it, expect, mock } from "bun:test";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { server } from "../mocks/server";
@@ -21,6 +21,7 @@ mock.module("@/components/layout/Sidebar", () => ({
 }));
 
 const { AdminUsersScreen } = await import("@/components/admin/AdminUsersScreen");
+const { whenLabel } = await import("@/lib/adminUsers");
 
 const API = "http://localhost:8000/api/v1";
 const USERS_URL = `${API}/admin/users`;
@@ -52,7 +53,7 @@ function makeRow(overrides: Record<string, unknown>) {
 }
 
 // The screen is admin-gated by useRequireAdmin, which reads /auth/me.
-function renderScreen(rows: Record<string, unknown>[]) {
+function renderScreen(rows: Record<string, unknown>[], initialStatus: string | null = "all") {
   server.use(
     http.get(`${API}/auth/me`, () => HttpResponse.json(TEST_ADMIN)),
     http.get(`${API}/admin/users/summary`, () => HttpResponse.json(SUMMARY)),
@@ -61,7 +62,7 @@ function renderScreen(rows: Record<string, unknown>[]) {
   const Wrapper = withQueryClient();
   return render(
     <Wrapper>
-      <AdminUsersScreen initialStatus="all" />
+      <AdminUsersScreen initialStatus={initialStatus} />
     </Wrapper>
   );
 }
@@ -116,8 +117,7 @@ describe("AdminUsersScreen classes and activity columns", () => {
       makeRow({ id: "s-1", full_name: "Busy Student", role: "student", last_active: lastActive }),
     ]);
 
-    const expected = new Date(lastActive).toLocaleDateString();
-    expect(await screen.findByText(expected)).toBeInTheDocument();
+    expect(await screen.findByText(whenLabel(lastActive))).toBeInTheDocument();
   });
 
   it("links each row to its user detail page", async () => {
@@ -139,9 +139,10 @@ describe("AdminUsersScreen row actions menu", () => {
     return { user, menu: await screen.findByRole("menu") };
   }
 
+  // Pending accounts are on their own tab (AS-2), with Approve and Reject
+  // buttons; PRD p.4 calls suspending Deactivate.
   const cases: [string, string[]][] = [
-    ["pending", ["Approve", "Reject"]],
-    ["active", ["Suspend", "Reset password"]],
+    ["active", ["Deactivate", "Reset password"]],
     ["suspended", ["Reactivate", "Reset password"]],
     ["rejected", ["Approve"]],
   ];
@@ -158,27 +159,28 @@ describe("AdminUsersScreen row actions menu", () => {
   it("keeps the status actions out of the row itself", async () => {
     renderScreen([makeRow({ full_name: "Row User", status: "active" })]);
     await screen.findByRole("button", { name: "Actions for Row User" });
-    expect(screen.queryByRole("button", { name: /suspend/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /deactivate/i })).toBeNull();
     expect(screen.queryByRole("button", { name: /reset password/i })).toBeNull();
   });
 
-  it("approves straight from the menu", async () => {
-    let called = "";
+  it("approves a rejected account through the role dialog (AS-2)", async () => {
+    let body: unknown = "none";
     server.use(
-      http.post(`${USERS_URL}/user-7/approve`, ({ request }) => {
-        called = new URL(request.url).pathname;
+      http.post(`${USERS_URL}/user-7/approve`, async ({ request }) => {
+        body = await request.json();
         return HttpResponse.json(makeRow({ id: "user-7", status: "active" }));
       })
     );
-    renderScreen([makeRow({ id: "user-7", full_name: "Pending Pat", status: "pending" })]);
-    const { user, menu } = await openMenu("Pending Pat");
+    renderScreen([makeRow({ id: "user-7", full_name: "Rejected Rex", status: "rejected" })]);
+    const { user, menu } = await openMenu("Rejected Rex");
     await user.click(within(menu).getByRole("menuitem", { name: "Approve" }));
-    await screen.findByText("Pending Pat");
-    await new Promise((r) => setTimeout(r, 50));
-    expect(called).toBe("/api/v1/admin/users/user-7/approve");
+    const dialog = await screen.findByRole("dialog");
+    expect(body).toBe("none");
+    await user.click(within(dialog).getByRole("button", { name: "Approve as student" }));
+    await waitFor(() => expect(body).toEqual({ role: "student" }));
   });
 
-  it("asks before suspending, then suspends", async () => {
+  it("asks before deactivating, then deactivates (AS-3)", async () => {
     let calls = 0;
     server.use(
       http.post(`${USERS_URL}/user-8/suspend`, () => {
@@ -188,12 +190,14 @@ describe("AdminUsersScreen row actions menu", () => {
     );
     renderScreen([makeRow({ id: "user-8", full_name: "Active Ann", status: "active" })]);
     const { user, menu } = await openMenu("Active Ann");
-    await user.click(within(menu).getByRole("menuitem", { name: "Suspend" }));
+    await user.click(within(menu).getByRole("menuitem", { name: "Deactivate" }));
     const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent("Deactivate Active Ann?");
+    expect(dialog).toHaveTextContent(/signed out/i);
+    expect(dialog).toHaveTextContent(/data is kept/i);
     expect(calls).toBe(0);
-    await user.click(within(dialog).getByRole("button", { name: "Suspend" }));
-    await new Promise((r) => setTimeout(r, 50));
-    expect(calls).toBe(1);
+    await user.click(within(dialog).getByRole("button", { name: "Deactivate" }));
+    await waitFor(() => expect(calls).toBe(1));
   });
 
   it("offers no actions on the admin's own row", async () => {
@@ -201,5 +205,94 @@ describe("AdminUsersScreen row actions menu", () => {
     expect(await screen.findByText("You")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: `Actions for ${TEST_ADMIN.full_name}` })).toBeNull();
     expect(screen.getByRole("link", { name: /manage/i })).toBeInTheDocument();
+  });
+});
+
+// D-021 points 2–4: two tabs, role chips, the status filter, Deactivated
+// and the must-change tag, the pending cards with the personal-email hint.
+describe("AdminUsersScreen tabs and filters", () => {
+  const ROWS = [
+    makeRow({ id: "a-1", full_name: "Active Teacher", role: "teacher", status: "active", must_change_password: true }),
+    makeRow({ id: "s-1", full_name: "Gone Student", role: "student", status: "suspended" }),
+    makeRow({ id: "p-1", full_name: "Waiting Wati", role: "teacher", status: "pending", email: "wati@gmail.com" }),
+    makeRow({ id: "p-2", full_name: "Waiting Wira", role: "student", status: "pending", email: "wira@school.sch.id" }),
+  ];
+
+  it("counts decided accounts on All users and pending ones on the other tab", async () => {
+    renderScreen(ROWS);
+    expect(await screen.findByText("Active Teacher")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /all users/i })).toHaveTextContent("All users2");
+    expect(screen.getByRole("button", { name: /waiting for approval/i })).toHaveTextContent("Waiting for approval2");
+    expect(screen.queryByText("Waiting Wati")).toBeNull();
+  });
+
+  it("labels suspended Deactivated and tags must change password", async () => {
+    renderScreen(ROWS);
+    expect(await screen.findByText("Deactivated")).toBeInTheDocument();
+    expect(screen.getByText("Must change password")).toBeInTheDocument();
+    expect(screen.queryByText("Suspended")).toBeNull();
+  });
+
+  const chipCases: { name: string; chip: RegExp; shows: string; hides: string }[] = [
+    { name: "teachers", chip: /^Teachers 1$/, shows: "Active Teacher", hides: "Gone Student" },
+    { name: "students", chip: /^Students 1$/, shows: "Gone Student", hides: "Active Teacher" },
+  ];
+  for (const c of chipCases) {
+    it(`filters by the ${c.name} chip`, async () => {
+      renderScreen(ROWS);
+      const user = userEvent.setup();
+      await screen.findByText("Active Teacher");
+      const chip = within(screen.getByRole("group", { name: "Filter by role" })).getByRole("button", { name: c.chip });
+      await user.click(chip);
+      expect(chip).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getByText(c.shows)).toBeInTheDocument();
+      expect(screen.queryByText(c.hides)).toBeNull();
+    });
+  }
+
+  it("opens on Waiting for approval from ?status=pending, with cards and the hint", async () => {
+    renderScreen(ROWS, "pending");
+    const list = await screen.findByRole("list", { name: "Waiting for approval" });
+    expect(within(list).getByText("Waiting Wati")).toBeInTheDocument();
+    expect(within(list).getByText("Waiting Wira")).toBeInTheDocument();
+    expect(within(list).getAllByText("Personal email, verify the ID")).toHaveLength(1);
+    expect(within(list).getByRole("button", { name: "Approve Waiting Wati" })).toBeInTheDocument();
+    expect(within(list).getByRole("button", { name: "Reject Waiting Wati" })).toBeInTheDocument();
+  });
+
+  it("approves a pending teacher as a student when the admin changes the role (R-7)", async () => {
+    let body: unknown = null;
+    server.use(
+      http.post(`${USERS_URL}/p-1/approve`, async ({ request }) => {
+        body = await request.json();
+        return HttpResponse.json(makeRow({ id: "p-1", status: "active", role: "student" }));
+      })
+    );
+    renderScreen(ROWS, "pending");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Approve Waiting Wati" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByRole("button", { name: "Teacher" })).toHaveAttribute("aria-pressed", "true");
+    await user.click(within(dialog).getByRole("button", { name: "Student" }));
+    await user.click(within(dialog).getByRole("button", { name: "Approve as student" }));
+    await waitFor(() => expect(body).toEqual({ role: "student" }));
+  });
+
+  it("keeps the dialog open with the API's reason when approval is refused", async () => {
+    const message = "Cannot approve a user who is active.";
+    server.use(
+      http.post(`${USERS_URL}/p-2/approve`, () => HttpResponse.json({ detail: message }, { status: 409 }))
+    );
+    renderScreen(ROWS, "pending");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Approve Waiting Wira" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Approve as student" }));
+    expect(await within(dialog).findByText(message)).toBeInTheDocument();
+  });
+
+  it("says nothing is waiting when the pending tab is empty", async () => {
+    renderScreen([ROWS[0]], "pending");
+    expect(await screen.findByText("Nothing waiting for approval")).toBeInTheDocument();
   });
 });

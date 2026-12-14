@@ -73,7 +73,7 @@ export function ClassCard({ klass, manageable, manageHref, onCopy, onEdit, onDel
         <div className="flex flex-col gap-px"><dt className={FIELD_LABEL}>Start</dt><dd>{formatDay(klass.start_date)}</dd></div>
         <div className="flex flex-col gap-px"><dt className={FIELD_LABEL}>End</dt><dd>{formatDay(klass.end_date)}</dd></div>
       </dl>
-      <dl className={cn("grid grid-cols-2 gap-2 border-t border-border pt-2 tabular-nums", manageable && "border-b pb-2")}>
+      <dl className="grid grid-cols-2 gap-2 border-t border-border pt-2 tabular-nums">
         <div className="flex flex-col-reverse">
           <dt className="text-2xs text-ink-subtle">tasks</dt>
           <dd className="font-display text-lg leading-[1.1] font-bold text-foreground">{klass.task_count}</dd>
@@ -84,7 +84,7 @@ export function ClassCard({ klass, manageable, manageHref, onCopy, onEdit, onDel
         </div>
       </dl>
       {manageable && (
-        <div className="flex gap-1.5 pt-1">
+        <div className="flex gap-1.5 border-t border-border pt-3">
           <Button asChild variant="soft" size="sm" className="flex-1">
             <Link href={manageHref}>Manage class</Link>
           </Button>
@@ -130,7 +130,7 @@ export function ClassesBoard<C extends AdminClass>({
       <div className="space-y-3.5">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div className="flex flex-col gap-1">
-            <h2 className="type-page-title text-primary">Classes</h2>
+            <h2 className="type-page-title text-[26px]">Classes</h2>
             <p className="text-sm text-ink-subtle">{intro}</p>
           </div>
           <Button onClick={() => setForm("new")}><Plus />New class</Button>

@@ -1,27 +1,37 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useParams, useRouter } from "next/navigation";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { managesClasses } from "@/lib/roles";
 import { classService } from "@/services/class.service";
 import { taskService } from "@/services/task.service";
-import { enrollmentService } from "@/services/enrollment.service";
 import { Button } from "@/components/ui/button";
 import { ClassStateBadge } from "@/components/classes/ClassStateBadge";
 import { formatDay } from "@/lib/catalog";
-import { ArrowLeft, ClipboardList, Plus, LogOut } from "lucide-react";
-import { useState } from "react";
+import { ArrowLeft, ClipboardList, Plus } from "lucide-react";
 import { instructionsText } from "@/lib/richText";
+import { StudentClassDetailScreen } from "@/components/classes/StudentClassDetailScreen";
 
+// Students get their class page (PRD S-4..S-8); teachers keep this view
+// until WP-8 brings the Teacher-ClassDetail design.
 export default function ClassDetailPage() {
   const { classId } = useParams<{ classId: string }>();
-  const router = useRouter();
-  const queryClient = useQueryClient();
   const { user } = useCurrentUser();
-  const isTeacher = managesClasses(user);
-  const [showUnenrollConfirm, setShowUnenrollConfirm] = useState(false);
+  if (!user) {
+    return (
+      <DashboardLayout title="Class">
+        <p className="text-sm text-muted-foreground">Loading...</p>
+      </DashboardLayout>
+    );
+  }
+  if (!managesClasses(user)) return <StudentClassDetailScreen classId={classId} />;
+  return <TeacherClassDetail classId={classId} />;
+}
+
+function TeacherClassDetail({ classId }: { classId: string }) {
+  const router = useRouter();
 
   const { data: cls, isLoading: loadingClass } = useQuery({
     queryKey: ["class", classId],
@@ -31,24 +41,6 @@ export default function ClassDetailPage() {
   const { data: tasks, isLoading: loadingTasks } = useQuery({
     queryKey: ["tasksByClass", classId],
     queryFn: () => taskService.getTasksByClass(classId),
-  });
-
-  // Student: get enrollment id for unenroll
-  const { data: enrollments } = useQuery({
-    queryKey: ["myEnrollments"],
-    queryFn: () => enrollmentService.getMyEnrollments(),
-    enabled: !isTeacher,
-  });
-
-  const enrollment = enrollments?.find((e) => e.class_id === classId);
-
-  const unenrollMutation = useMutation({
-    mutationFn: () => enrollmentService.unenroll(enrollment!.id),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["myEnrollments"] });
-      queryClient.invalidateQueries({ queryKey: ["enrolledClasses"] });
-      router.push("/classes");
-    },
   });
 
   const isLoading = loadingClass || loadingTasks;
@@ -83,14 +75,12 @@ export default function ClassDetailPage() {
               {cls && (
                 <p className="text-xs text-muted-foreground">
                   {formatDay(cls.start_date)} to {formatDay(cls.end_date)}
-                  {isTeacher && <span className="font-mono"> · ID {cls.code}</span>}
+                  <span className="font-mono"> · ID {cls.code}</span>
                 </p>
               )}
             </div>
 
-            {/* Teacher actions */}
-            {isTeacher && (
-              <div className="flex gap-2">
+            <div className="flex gap-2">
                 <Button
                   size="sm"
                   variant="secondary"
@@ -105,8 +95,7 @@ export default function ClassDetailPage() {
                   <Plus className="w-4 h-4" />
                   Add task
                 </Button>
-              </div>
-            )}
+            </div>
 
             {/* Tasks */}
             <div className="space-y-3">
@@ -125,64 +114,27 @@ export default function ClassDetailPage() {
                       className="flex items-center justify-between border rounded-lg p-3 hover:bg-muted/50 cursor-pointer transition-colors"
                       onClick={() => router.push(`/tasks/${task.id}`)}
                     >
-                      <div>
-                        <p className="text-sm font-medium">{task.title}</p>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <p className="text-sm font-medium">{task.title}</p>
+                        </div>
                         {task.description && (
                           <p className="text-xs text-muted-foreground mt-0.5 line-clamp-1">
                             {instructionsText(task.description)}
                           </p>
                         )}
+                        {task.due_date && (
+                          <p className="text-xs text-muted-foreground mt-0.5">
+                            Due {new Date(task.due_date).toLocaleDateString()}
+                          </p>
+                        )}
                       </div>
-                      {task.due_date && (
-                        <span className="text-xs text-muted-foreground shrink-0 ml-4">
-                          Due {new Date(task.due_date).toLocaleDateString()}
-                        </span>
-                      )}
                     </div>
                   ))}
                 </div>
               )}
             </div>
 
-            {/* Student: unenroll */}
-            {!isTeacher && enrollment && (
-              <div className="border border-destructive/30 rounded-lg p-4 space-y-3">
-                <p className="text-sm font-medium text-destructive">Leave class</p>
-                {!showUnenrollConfirm ? (
-                  <Button
-                    variant="destructive"
-                    size="sm"
-                    onClick={() => setShowUnenrollConfirm(true)}
-                  >
-                    <LogOut className="w-4 h-4" />
-                    Unenroll from this class
-                  </Button>
-                ) : (
-                  <div className="space-y-2">
-                    <p className="text-sm text-muted-foreground">
-                      Are you sure you want to leave this class?
-                    </p>
-                    <div className="flex gap-2">
-                      <Button
-                        size="sm"
-                        variant="destructive"
-                        onClick={() => unenrollMutation.mutate()}
-                        disabled={unenrollMutation.isPending}
-                      >
-                        {unenrollMutation.isPending ? "Leaving..." : "Yes, leave"}
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => setShowUnenrollConfirm(false)}
-                      >
-                        Cancel
-                      </Button>
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
           </>
         )}
       </div>

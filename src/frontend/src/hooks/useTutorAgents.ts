@@ -1,28 +1,33 @@
 "use client";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import type { AgentScope } from "@/lib/agents";
 import { agentService } from "@/services/agent.service";
 import type { AgentInput } from "@/types/agent.types";
 
-// The admin's tutor-agent actions. Each changes the list (and the task
-// form's picker, which reads the same agents), so all refresh both.
-export function useTutorAgents() {
+// Tutor-agent actions for the admin's page (Shared agents, /admin/agents)
+// or a teacher's (their own Private agents, /agents). Each changes the
+// lists and the task form's picker, which read the same agents, so all
+// refresh both.
+export function useTutorAgents(scope: AgentScope = "admin") {
   const queryClient = useQueryClient();
   const refresh = () => {
     queryClient.invalidateQueries({ queryKey: ["adminAgents"] });
     queryClient.invalidateQueries({ queryKey: ["usableAgents"] });
   };
+  const teacher = scope === "teacher";
 
   const create = useMutation({
-    mutationFn: (data: AgentInput) => agentService.create(data),
+    mutationFn: (data: AgentInput) => (teacher ? agentService.createMine(data) : agentService.create(data)),
     onSuccess: refresh,
   });
   const update = useMutation({
-    mutationFn: ({ id, data }: { id: string; data: AgentInput }) => agentService.update(id, data),
+    mutationFn: ({ id, data }: { id: string; data: AgentInput }) =>
+      teacher ? agentService.updateMine(id, data) : agentService.update(id, data),
     onSuccess: refresh,
   });
   const remove = useMutation({
-    mutationFn: (id: string) => agentService.remove(id),
+    mutationFn: (id: string) => (teacher ? agentService.removeMine(id) : agentService.remove(id)),
     onSettled: refresh,
   });
   const makeDefault = useMutation({
@@ -30,7 +35,7 @@ export function useTutorAgents() {
     onSettled: refresh,
   });
   const duplicate = useMutation({
-    mutationFn: (id: string) => agentService.duplicate(id),
+    mutationFn: (id: string) => (teacher ? agentService.duplicateMine(id) : agentService.duplicate(id)),
     onSuccess: refresh,
   });
 

@@ -1,8 +1,13 @@
 package routes
 
 import (
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
+	"reflect"
 	"sort"
 	"strings"
 	"testing"
@@ -52,6 +57,7 @@ func TestAccessTableNamesRealRoutes(t *testing.T) {
 		{"access rules", sortedKeys(access)},
 		{"body flags", sortedKeys(withBody)},
 		{"password-change routes", sortedKeys(passwordChange)},
+		{"literacy-test routes", sortedKeys(literacyTest)},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -165,6 +171,49 @@ func TestPasswordChangeRoutes(t *testing.T) {
 	})
 }
 
+// A student held at the literacy test can only see who they are, set their
+// password and take the test (PRD p.21–22, G-2): no classes, joining,
+// tasks, chats or Dashboard.
+func TestLiteracyTestRoutes(t *testing.T) {
+	cases := []struct {
+		route string
+		want  bool
+	}{
+		{"GET /auth/me", true},
+		{"POST /auth/change-password", true},
+		{"GET /literacy/test", true},
+		{"POST /literacy/test/start", true},
+		{"PUT /literacy/test/answers/:position", true},
+		{"POST /literacy/test/submit", true},
+		{"GET /literacy-images/:image_id", true},
+		{"GET /student/dashboard", false},
+		{"GET /enrollments/me", false},
+		{"POST /enrollments/join", false},
+		{"GET /classes/:class_id", false},
+		{"POST /chat/sessions/task/:task_id", false},
+		{"GET /tasks/:task_id", false},
+	}
+	for _, c := range cases {
+		t.Run(c.route, func(t *testing.T) {
+			if literacyTest[c.route] != c.want {
+				t.Fatalf("allowed = %v, want %v", literacyTest[c.route], c.want)
+			}
+		})
+	}
+	t.Run("no other route", func(t *testing.T) {
+		if got := len(literacyTest); got != 7 {
+			t.Fatalf("literacy-test routes: %v", sortedKeys(literacyTest))
+		}
+	})
+	t.Run("the test routes are for students", func(t *testing.T) {
+		for k := range literacyTest {
+			if strings.HasPrefix(k[strings.Index(k, " ")+1:], "/literacy/test") && access[k] != mw.Student {
+				t.Errorf("%s is not student-only", k)
+			}
+		}
+	})
+}
+
 // testRouter is every handler routes.json names, with nil services: the
 // route table is registered and matched here, never served, so the
 // services are never touched.
@@ -178,11 +227,14 @@ func testRouter() *Router {
 		Chat:       handler.NewChatHandler(nil, nil),
 		Analytics:  handler.NewAnalyticsHandler(nil, nil),
 		Setup:      handler.NewSetupHandler(nil),
-		Admin:      handler.NewAdminHandler(nil),
+		Admin:      handler.NewAdminHandler(nil, nil),
 		Agent:      handler.NewAgentHandler(nil),
 		Catalog:    handler.NewCatalogHandler(nil, nil, nil),
 		TaskImage:  handler.NewTaskImageHandler(nil),
 		Literacy:   handler.NewLiteracyHandler(nil, nil),
+		Student:    handler.NewStudentHandler(nil, nil),
+		Bank:       handler.NewLiteracyBankHandler(nil),
+		AISettings: handler.NewAISettingsHandler(nil),
 	}
 }
 
@@ -295,6 +347,213 @@ func TestJoiningNeedsAnInvitationCode(t *testing.T) {
 		t.Run(k, func(t *testing.T) {
 			if path != "/enrollments/join" {
 				t.Fatalf("POST %s enrolls without a code", path)
+			}
+		})
+	}
+}
+
+// A handler that reads middleware.Body gets utils.Missing unless its route
+// is in withBody: the approve route's optional role (PRD R-7) was silently
+// dropped that way, and only the E2E run caught it. Every route whose
+// handler method reads the body directly must be flagged.
+func TestBodyReadersAreFlagged(t *testing.T) {
+	// Handler type name -> Router field, e.g. "AdminHandler" -> "Admin".
+	field := map[string]string{}
+	rt := reflect.TypeOf(Router{})
+	for i := 0; i < rt.NumField(); i++ {
+		field[rt.Field(i).Type.Elem().Name()] = rt.Field(i).Name
+	}
+	files, err := filepath.Glob("../handler/*.go")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("handler sources: %v", err)
+	}
+	readers := map[string]bool{} // "Admin.Approve"
+	fset := token.NewFileSet()
+	for _, f := range files {
+		if strings.HasSuffix(f, "_test.go") {
+			continue
+		}
+		file, err := parser.ParseFile(fset, f, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, d := range file.Decls {
+			fn, ok := d.(*ast.FuncDecl)
+			if !ok || fn.Recv == nil || fn.Body == nil {
+				continue
+			}
+			star, ok := fn.Recv.List[0].Type.(*ast.StarExpr)
+			if !ok {
+				continue
+			}
+			recv, ok := star.X.(*ast.Ident)
+			if !ok || field[recv.Name] == "" {
+				continue
+			}
+			ast.Inspect(fn.Body, func(n ast.Node) bool {
+				if sel, ok := n.(*ast.SelectorExpr); ok && sel.Sel.Name == "Body" {
+					if x, ok := sel.X.(*ast.Ident); ok && x.Name == "middleware" {
+						readers[field[recv.Name]+"."+fn.Name.Name] = true
+					}
+				}
+				return true
+			})
+		}
+	}
+	rf, err := loadRoutes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []routeDef
+	for _, r := range rf.Routes {
+		if readers[r.Handler] {
+			cases = append(cases, r)
+		}
+	}
+	if len(cases) < 20 {
+		t.Fatalf("found only %d body-reading routes; the scan is broken", len(cases))
+	}
+	for _, r := range cases {
+		key := r.Method + " " + r.Path
+		t.Run(key, func(t *testing.T) {
+			if !withBody[key] {
+				t.Errorf("%s (%s) reads the body but is not in withBody", key, r.Handler)
+			}
+		})
+	}
+}
+
+// PRD p.6, D-024 Q-4: one chat per student per task. The retired session
+// routes (list per task, end, resume, auto-end, delete) are gone, and
+// Complete task is there, for students.
+func TestOneChatPerTaskRoutes(t *testing.T) {
+	keys := map[string]bool{}
+	for _, k := range routeKeys(t) {
+		keys[k] = true
+	}
+	cases := []struct {
+		route string
+		want  bool
+	}{
+		{"POST /chat/sessions/task/:task_id", true},
+		{"POST /chat/sessions/:session_id/complete", true},
+		{"POST /chat/sessions/:session_id/stream", true},
+		{"GET /chat/sessions/task/:task_id", false},
+		{"POST /chat/sessions/:session_id/end", false},
+		{"POST /chat/sessions/:session_id/resume", false},
+		{"POST /chat/sessions/:session_id/auto-end", false},
+		{"DELETE /chat/sessions/:session_id", false},
+	}
+	for _, c := range cases {
+		t.Run(c.route, func(t *testing.T) {
+			if keys[c.route] != c.want {
+				t.Fatalf("route present = %v, want %v", keys[c.route], c.want)
+			}
+			if _, guarded := access[c.route]; guarded != c.want {
+				t.Fatalf("access entry present = %v, want %v", guarded, c.want)
+			}
+		})
+	}
+}
+
+// PRD T-15, D-025: a teacher's own Private agents live under /agents, for
+// teachers (and admins, whom the service sends to /admin/agents); the
+// writes that read a body are flagged.
+func TestTeacherAgentRoutes(t *testing.T) {
+	keys := map[string]bool{}
+	for _, k := range routeKeys(t) {
+		keys[k] = true
+	}
+	cases := []struct {
+		route string
+		body  bool
+	}{
+		{"GET /agents", false},
+		{"POST /agents", true},
+		{"PUT /agents/:agent_id", true},
+		{"DELETE /agents/:agent_id", false},
+		{"POST /agents/:agent_id/duplicate", false},
+	}
+	for _, c := range cases {
+		t.Run(c.route, func(t *testing.T) {
+			if !keys[c.route] {
+				t.Fatal("route missing")
+			}
+			if access[c.route] != mw.Teacher {
+				t.Fatalf("access = %v, want Teacher", access[c.route])
+			}
+			if withBody[c.route] != c.body {
+				t.Fatalf("withBody = %v, want %v", withBody[c.route], c.body)
+			}
+		})
+	}
+}
+
+// The question bank is the admin's alone (PRD p.6: Admin authors the
+// literacy test; A-7, A-8, D-026); its images load for any signed-in user.
+func TestLiteracyBankRoutes(t *testing.T) {
+	keys := map[string]bool{}
+	for _, k := range routeKeys(t) {
+		keys[k] = true
+	}
+	cases := []struct {
+		route  string
+		access mw.Access
+		body   bool
+	}{
+		{"GET /admin/literacy/questions", mw.Admin, false},
+		{"POST /admin/literacy/questions", mw.Admin, true},
+		{"GET /admin/literacy/questions/:question_id", mw.Admin, false},
+		{"PUT /admin/literacy/questions/:question_id", mw.Admin, true},
+		{"DELETE /admin/literacy/questions/:question_id", mw.Admin, false},
+		{"POST /admin/literacy/images", mw.Admin, false},
+		{"GET /admin/literacy/teachers", mw.Admin, false},
+		{"GET /literacy-images/:image_id", mw.Authenticated, false},
+	}
+	for _, c := range cases {
+		t.Run(c.route, func(t *testing.T) {
+			if !keys[c.route] {
+				t.Fatal("route missing")
+			}
+			if access[c.route] != c.access {
+				t.Fatalf("access = %v, want %v", access[c.route], c.access)
+			}
+			if withBody[c.route] != c.body {
+				t.Fatalf("withBody = %v, want %v", withBody[c.route], c.body)
+			}
+		})
+	}
+}
+
+// Admin Settings and the provider connections are the admin's alone
+// (PRD p.3: platform settings, AI providers; D-027).
+func TestAISettingsRoutes(t *testing.T) {
+	keys := map[string]bool{}
+	for _, k := range routeKeys(t) {
+		keys[k] = true
+	}
+	cases := []struct {
+		route string
+		body  bool
+	}{
+		{"GET /admin/settings", false},
+		{"PUT /admin/settings", true},
+		{"GET /admin/ai-connections", false},
+		{"POST /admin/ai-connections", true},
+		{"PUT /admin/ai-connections/:connection_id", true},
+		{"DELETE /admin/ai-connections/:connection_id", false},
+		{"POST /admin/ai-connections/:connection_id/test", false},
+	}
+	for _, c := range cases {
+		t.Run(c.route, func(t *testing.T) {
+			if !keys[c.route] {
+				t.Fatal("route missing")
+			}
+			if access[c.route] != mw.Admin {
+				t.Fatalf("access = %v, want admin", access[c.route])
+			}
+			if withBody[c.route] != c.body {
+				t.Fatalf("withBody = %v, want %v", withBody[c.route], c.body)
 			}
 		})
 	}

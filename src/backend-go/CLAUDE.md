@@ -70,8 +70,15 @@ admins.
 `end_date` are plain dates; `model.ClassState` makes Upcoming, Active or
 Ended from them on the school day (`model.SchoolDay`, UTC+7). Never store
 a state, and never compare a date with `time.Now()` directly. Chats open
-only while Active (`SessionService.ChatOpen`, checked on start and on
-every message); students join with a code while Upcoming or Active.
+only while Active and until the task ends (`SessionService.ChatOpen`,
+checked on start and on every message); students join with a code while
+Upcoming or Active. A task ends at its due date, else at the class end
+day's 23:59 WIB (`model.TaskEnd`). A student has one chat per task
+(D-024, unique `uq_chat_sessions_student_task`): `SessionService.Start`
+returns the existing one. Only the chat's student writes, and a chat is
+read-only once completed by the student or locked by the task end
+(`model.ReadOnly`, `SessionService.CanSend`); extending the due date or
+the class end reopens TASK_END chats (`TaskEndService.Reopen`).
 
 **9. File bytes live in object storage, never in Postgres (D-010).**
 `repository/storage.Store` is the bucket (MinIO over S3, `storage.Memory`
@@ -94,9 +101,9 @@ strong/b, em/i, lists, br, http(s)/mailto links, figure/figcaption, and
 task's). Never store or return description text that skipped it. The
 web app renders it through its own allowlist (`lib/richText.ts`), never
 as raw HTML. The tutor gets `InstructionsText` (plain text, images as
-`[Image n: caption]`), and the images themselves only when
-`DEFAULT_LLM_MULTIMODAL` is on (`llm.Message.Images`, base64 parts in
-each provider's format). Unattached images older than a day are swept
+`[Image n: caption]`), and the images themselves only when the
+Chat model accepts images (Admin Settings, D-027; `llm.Message.Images`,
+base64 parts in each provider's format). Unattached images older than a day are swept
 hourly by the scheduler's `task_image_sweep` job, run in the worker
 (`TaskImageService.Sweep`, rule 12).
 
@@ -112,6 +119,25 @@ for their own classes only. A revision is a whole number from 0 to the
 question's maximum and a reason of 10–500 characters. There is no
 "Reviewed" status.
 
+The bank (A-7, D-026) is the admin's alone. A question's text goes
+through `service.CleanQuestion`: the instructions allowlist plus block
+quotes and tables, and `img` only as `/literacy-images/<uuid>`, unattached
+or this question's, with alt text. A question's type never changes, a
+delete is soft, and a literacy image is never detached (snapshots may
+still show it); unattached ones go in the same hourly sweep as task
+images (`service.ImageSweepers`).
+
+The student side (D-019, D-020): a student who has not submitted is held
+at the test by `Auth.Require` itself (`admit`: status, then the password
+change, then the literacy gate, then the role), read on every request
+(G-3), so the only routes open to them are the `literacyTest` set in
+`routes.go`; anything else is `403 literacy_test_required`. The gate holds
+only while `school_settings.require_literacy_test` is on **and** the bank
+has a live question, so an empty bank never locks students out. Start
+snapshots the bank (choice questions first), answers save one at a time,
+and submit scores the choices and leaves every essay Pending, blank ones
+too. A student sees the essay score and the total only once final.
+
 **12. Background work goes through the queue, and the scheduler only
 enqueues (D-016).** One binary, three commands: `api`, `worker`,
 `scheduler`. Every task needs an ID derived from its item or tick
@@ -122,7 +148,9 @@ Only the lease holder schedules (`scheduler:leader`); a run claims its
 tick before starting, is recorded in `scheduler_runs`, and is never
 retried by Asynq (the next tick is the retry). Do not start goroutine
 tickers in the API for periodic work: register a job in
-`scheduler.Jobs` and a handler in `worker.NewMux`. Today's per-prompt
+`scheduler.Jobs` and a handler in `worker.NewMux` (e.g. `ended_task_check`
+enqueues one `task:end` per ended task, `task_end:<id>:<end unix>`, and
+the worker completes its open chats). Today's per-prompt
 classifier goroutine is the known exception until WP-6 (D-003).
 
 **13. Unit tests are table-driven.** A slice of named cases looped with
@@ -131,3 +159,16 @@ per scenario; a multi-step flow is a table of steps over a fresh fixture
 each. Helpers for tables live in `service/fakes_test.go` (`valueIs`,
 `noErr`, `addUser`). Tests against a real Redis or MinIO
 (`REDIS_TEST_URL`, `S3_TEST_ENDPOINT`) may stay scenario-style.
+
+**14. AI providers come from Admin Settings, read on every call (D-027).**
+A connection's key is sealed with `ENCRYPTION_KEY` (`utils.SecretBox`,
+AES-256-GCM) and never returned or logged: responses carry only
+`key_mask`. The tutor's provider, model, temperature and max tokens are
+`AISettingsService.ChatTarget`, handed to `llm.NewService`; the agent
+YAMLs carry no `model_config`. ICAP and essay jobs take theirs from
+`JobTarget` with the current prompt and its version. The `.env.be`
+provider is imported once (`AISettingsService.Start`, an advisory lock,
+only into an empty table). Every save and connection change writes a
+`settings_audit` row with field names only. A connection a job uses
+cannot be removed (409 with `used_by`); http:// is allowed only for
+`LLM_INTERNAL_HOSTS`.

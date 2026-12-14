@@ -23,6 +23,8 @@ const MAX_ROWS = 500;
 
 /** The four columns the API requires, in its own spelling. */
 const COLUMNS = "full_name,email,id,role";
+/** D-021: optional; a row without one gets a generated password. */
+const PASSWORD_COLUMN = "password";
 
 // Enough RFC 4180 to be safe: a name, and especially a server's problem
 // message, can hold a comma or a quote.
@@ -35,11 +37,13 @@ function toCsv(header: string[], rows: (string | number)[][]): string {
   return [header, ...rows].map((row) => row.map(csvCell).join(",")).join("\n") + "\n";
 }
 
+// One row with its own password and one without, so the template shows
+// that the column may be left empty.
 const TEMPLATE_CSV = toCsv(
-  ["full_name", "email", "id", "role"],
+  ["full_name", "email", "id", "role", "password"],
   [
-    ["Budi Santoso", "budi.santoso@school.sch.id", "2024-0001", "student"],
-    ["Siti Rahayu", "siti.rahayu@school.sch.id", "T-0014", "teacher"],
+    ["Budi Santoso", "budi.santoso@school.sch.id", "2024-0001", "student", "Kelas7a2026"],
+    ["Siti Rahayu", "siti.rahayu@school.sch.id", "T-0014", "teacher", ""],
   ]
 );
 
@@ -227,6 +231,10 @@ function CsvImportWizard({ validateImport, importUsers, onDone }: CsvImportWizar
                 A header row with the columns <code className="font-mono">{COLUMNS}</code>.
               </li>
               <li>
+                Optionally a <code className="font-mono">{PASSWORD_COLUMN}</code> column: at least 8
+                characters, with letters and digits. A row without one gets a generated password.
+              </li>
+              <li>
                 A <code className="font-mono">role</code> of{" "}
                 <code className="font-mono">teacher</code> or{" "}
                 <code className="font-mono">student</code> on every row.
@@ -298,6 +306,7 @@ function CsvImportWizard({ validateImport, importUsers, onDone }: CsvImportWizar
                     <TableHead>Email</TableHead>
                     <TableHead>School ID</TableHead>
                     <TableHead>Role</TableHead>
+                    <TableHead>Password</TableHead>
                     <TableHead>Verdict</TableHead>
                   </TableRow>
                 </TableHeader>
@@ -315,6 +324,9 @@ function CsvImportWizard({ validateImport, importUsers, onDone }: CsvImportWizar
                       <TableCell>{row.email || "—"}</TableCell>
                       <TableCell className="font-mono text-xs">{row.id_number || "—"}</TableCell>
                       <TableCell>{row.role || "—"}</TableCell>
+                      <TableCell className="whitespace-nowrap text-muted-foreground">
+                        {row.password_from_file ? "From file" : "Generated"}
+                      </TableCell>
                       <TableCell>
                         {row.problem ? (
                           <span className="font-medium text-destructive">{row.problem}</span>
@@ -374,9 +386,9 @@ function CsvImportWizard({ validateImport, importUsers, onDone }: CsvImportWizar
           </Alert>
 
           <Alert variant="error">
-            These temporary passwords are shown once. They are not stored anywhere and no one can
-            look them up again — download them now, then hand each one to its owner. Everybody must
-            set their own password at first sign-in.
+            These passwords, from the file or generated, are shown once. They are not stored
+            anywhere and no one can look them up again — download them now, then hand each one to
+            its owner. Everybody must set their own password at first sign-in.
           </Alert>
 
           {result.passwords.length > 0 && (

@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { Info } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -16,7 +16,9 @@ import {
   Form, FormControl, FormDescription, FormField, FormItem, FormLabel, FormMessage,
 } from "@/components/ui/form";
 import { useTutorAgents } from "@/hooks/useTutorAgents";
-import { AGENT_SECTIONS, AGENT_VARIABLES, insertAt, previewPrompt, type AgentSection } from "@/lib/agents";
+import {
+  AGENT_SECTIONS, AGENT_VARIABLES, insertAt, previewPrompt, visibilityNote, type AgentScope, type AgentSection,
+} from "@/lib/agents";
 import { getErrorMessage } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import type { TutorAgent } from "@/types/agent.types";
@@ -38,10 +40,14 @@ const EMPTY: Values = { name: "", description: "", persona: "", approach: "", gu
 const TEXTAREA =
   "w-full min-w-0 resize-y rounded-md border border-input bg-card px-3 py-2 text-sm leading-relaxed text-foreground transition-colors placeholder:text-muted-foreground read-only:bg-muted/40 aria-invalid:border-destructive-dot";
 
+const ROWS: Record<AgentSection, number> = { persona: 3, approach: 4, guardrails: 3, response_style: 2 };
+
 export type AgentFormMode = "create" | "edit" | "view";
 
 interface AgentFormDialogProps {
   mode: AgentFormMode | null;
+  /** Whose page: the admin's Shared agents or a teacher's Private ones. */
+  scope?: AgentScope;
   agent: TutorAgent | null;
   onOpenChange: (open: boolean) => void;
 }
@@ -56,12 +62,12 @@ function valuesOf(agent: TutorAgent | null): Values {
 
 // Create, edit or view one agent. The body is keyed by mode and agent, so
 // each opening starts from fresh values without a reset effect.
-export function AgentFormDialog({ mode, agent, onOpenChange }: AgentFormDialogProps) {
+export function AgentFormDialog({ mode, agent, onOpenChange, scope = "admin" }: AgentFormDialogProps) {
   return (
     <Dialog open={mode !== null} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-[640px] p-5">
+      <DialogContent className="max-w-[720px] p-5">
         {mode && (
-          <AgentFormBody key={`${mode}-${agent?.id ?? "new"}`} mode={mode} agent={agent} close={() => onOpenChange(false)} />
+          <AgentFormBody key={`${mode}-${agent?.id ?? "new"}`} mode={mode} agent={agent} scope={scope} close={() => onOpenChange(false)} />
         )}
       </DialogContent>
     </Dialog>
@@ -70,8 +76,10 @@ export function AgentFormDialog({ mode, agent, onOpenChange }: AgentFormDialogPr
 
 // The variable chips insert into the section that last had focus, at its
 // caret, so an admin never has to type the braces by hand.
-function AgentFormBody({ mode, agent, close }: { mode: AgentFormMode; agent: TutorAgent | null; close: () => void }) {
-  const { create, update } = useTutorAgents();
+function AgentFormBody({ mode, agent, scope, close }: {
+  mode: AgentFormMode; agent: TutorAgent | null; scope: AgentScope; close: () => void;
+}) {
+  const { create, update } = useTutorAgents(scope);
   const readOnly = mode === "view";
   const form = useForm<Values>({ resolver: zodResolver(schema), defaultValues: valuesOf(agent) });
   const [showPrompt, setShowPrompt] = useState(false);
@@ -99,25 +107,24 @@ function AgentFormBody({ mode, agent, close }: { mode: AgentFormMode; agent: Tut
 
   const title = mode === "create" ? "New tutor agent" : mode === "edit" ? "Edit tutor agent" : "View tutor agent";
   const sections = useWatch({ control: form.control, name: ["persona", "approach", "guardrails", "response_style"] });
-  const visibility = !agent || agent.is_shared
-    ? "Agents you create are shared: all teachers can see and use them, but only admins can edit them."
-    : `Created by ${agent.owner_name ?? "a teacher"} and private to them. As an admin you can edit or delete it, or make it the default from its card to share it with all teachers.`;
+  const visibility = visibilityNote(agent, scope);
 
   return (
     <Form {...form}>
       <form onSubmit={form.handleSubmit(onSubmit)} className="flex flex-col gap-4" noValidate>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
-          <DialogDescription>
-            {agent ? `${agent.code} · ${visibility}` : visibility}
+          <DialogDescription className={agent ? undefined : "sr-only"}>
+            {agent ? `ID ${agent.code}` : "Write the instructions the tutor follows."}
           </DialogDescription>
         </DialogHeader>
 
+        <div className="flex flex-wrap gap-2.5">
         <FormField
           control={form.control}
           name="name"
           render={({ field }) => (
-            <FormItem>
+            <FormItem className="min-w-0 flex-[1_1_220px]">
               <FormLabel>Agent name</FormLabel>
               <FormControl><Input placeholder="For example: Socratic tutor" readOnly={readOnly} {...field} /></FormControl>
               <FormMessage />
@@ -128,21 +135,19 @@ function AgentFormBody({ mode, agent, close }: { mode: AgentFormMode; agent: Tut
           control={form.control}
           name="description"
           render={({ field }) => (
-            <FormItem>
+            <FormItem className="min-w-0 flex-[2_1_320px]">
               <FormLabel>Short description</FormLabel>
               <FormControl><Input placeholder="Shown to teachers when they pick this agent" readOnly={readOnly} {...field} /></FormControl>
               <FormMessage />
             </FormItem>
           )}
         />
-
-        <div className="flex gap-2.5 rounded-lg border border-border bg-muted/40 p-3 text-ink-subtle">
-          <Info className="mt-0.5 size-4 shrink-0" aria-hidden />
-          <p>
-            <span className="font-semibold text-foreground">Added automatically. </span>
-            The class name, task title and task instructions are given to the tutor in every chat. You do not need to write them.
-          </p>
         </div>
+
+        <p className="flex items-center gap-2 rounded-md border border-dashed border-input bg-background px-2.5 py-2 text-xs text-muted-foreground">
+          <span className="shrink-0 font-mono text-[10px] tracking-[0.06em] uppercase">Added automatically</span>
+          The class name, task title and task instructions are given to the tutor in every chat. You do not need to write them.
+        </p>
 
         {AGENT_SECTIONS.map((s) => (
           <FormField
@@ -151,11 +156,13 @@ function AgentFormBody({ mode, agent, close }: { mode: AgentFormMode; agent: Tut
             name={s.key}
             render={({ field }) => (
               <FormItem>
-                <FormLabel>
-                  {s.title}
-                  {s.key === "persona" && !readOnly && <span className="text-destructive"> *</span>}
-                </FormLabel>
-                <FormDescription>{s.hint}</FormDescription>
+                <div className="flex items-baseline justify-between gap-2">
+                  <FormLabel>
+                    {s.title}
+                    {s.key === "persona" && !readOnly && <span className="text-destructive"> *</span>}
+                  </FormLabel>
+                  <FormDescription className="text-xs">{s.hint}</FormDescription>
+                </div>
                 <FormControl>
                   <textarea
                     {...field}
@@ -163,7 +170,7 @@ function AgentFormBody({ mode, agent, close }: { mode: AgentFormMode; agent: Tut
                       field.ref(el);
                       areas.current[s.key] = el;
                     }}
-                    rows={s.key === "persona" ? 4 : 3}
+                    rows={ROWS[s.key]}
                     readOnly={readOnly}
                     onFocus={() => setFocused(s.key)}
                     className={cn(TEXTAREA, !readOnly && focused === s.key && "border-primary")}
@@ -177,14 +184,14 @@ function AgentFormBody({ mode, agent, close }: { mode: AgentFormMode; agent: Tut
 
         {!readOnly && (
           <div className="flex flex-wrap items-center gap-1.5 text-ink-subtle">
-            <span>Insert into the section you are editing:</span>
+            <span className="text-xs text-muted-foreground">Insert into the section you are editing:</span>
             {AGENT_VARIABLES.map((v) => (
               <button
                 key={v}
                 type="button"
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => insertVariable(v)}
-                className="rounded-sm bg-neutral-soft px-2 py-0.5 font-mono text-2xs text-foreground transition-colors hover:bg-accent"
+                className="rounded-sm bg-accent px-[7px] py-px font-mono text-2xs text-accent-foreground transition-colors hover:bg-accent-strong"
               >
                 {v}
               </button>
@@ -193,18 +200,21 @@ function AgentFormBody({ mode, agent, close }: { mode: AgentFormMode; agent: Tut
         )}
 
         <div>
-          <Button type="button" variant="link" className="h-auto px-0" onClick={() => setShowPrompt((v) => !v)} aria-expanded={showPrompt}>
+          <Button type="button" variant="link" className="h-auto gap-1.5 px-0 hover:no-underline" onClick={() => setShowPrompt((v) => !v)} aria-expanded={showPrompt}>
+            <ChevronRight className={cn("size-3.5 transition-transform", showPrompt && "rotate-90")} aria-hidden />
             {showPrompt ? "Hide the full prompt" : "Preview the full prompt the tutor receives"}
           </Button>
           {showPrompt && (
             <pre
               data-testid="agent-prompt-preview"
-              className="mt-2 max-h-72 overflow-auto rounded-lg border border-border bg-muted/40 p-3 font-mono text-2xs whitespace-pre-wrap text-ink-body"
+              className="mt-1.5 max-h-[220px] overflow-auto rounded-md bg-code p-2.5 font-mono text-2xs leading-[1.55] wrap-anywhere whitespace-pre-wrap text-code-foreground"
             >
               {previewPrompt({ persona: sections[0], approach: sections[1], guardrails: sections[2], response_style: sections[3] })}
             </pre>
           )}
         </div>
+
+        <p className="rounded-md bg-accent px-2.5 py-2 text-xs leading-normal text-accent-foreground">{visibility}</p>
 
         {mutation.error && (
           <Alert variant="error">{getErrorMessage(mutation.error, "The agent could not be saved.")}</Alert>

@@ -8,6 +8,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { ApproveDialog } from "@/components/admin/ApproveDialog";
 import { TemporaryPasswordDialog } from "@/components/admin/TemporaryPasswordDialog";
 import { useUserAdmin } from "@/hooks/useUserAdmin";
 import { getErrorMessage } from "@/lib/errors";
@@ -35,7 +36,7 @@ export function actionsFor(user: User): UserAction[] {
 const LABELS: Record<UserAction, string> = {
   approve: "Approve",
   reject: "Reject",
-  suspend: "Suspend",
+  suspend: "Deactivate",
   reactivate: "Reactivate",
   "reset-password": "Reset password",
 };
@@ -57,10 +58,12 @@ function confirmation(user: User, action: UserAction) {
         description: `${user.full_name} will not be able to sign in. You can still approve the request later.`,
         destructive: true,
       };
+    // PRD AS-3: the modal names the user, says they are signed out and
+    // that their data is kept.
     case "suspend":
       return {
-        title: `Suspend ${user.full_name}?`,
-        description: "They lose access at once, in every open session, until an admin reactivates the account.",
+        title: `Deactivate ${user.full_name}?`,
+        description: "They are signed out at once and cannot sign in until an admin reactivates the account. Their data is kept.",
         destructive: true,
       };
     case "reset-password":
@@ -79,6 +82,7 @@ function confirmation(user: User, action: UserAction) {
 export function useUserActionFlow() {
   const { changeStatus, resetPassword } = useUserAdmin();
   const [confirming, setConfirming] = useState<{ user: User; action: UserAction } | null>(null);
+  const [approving, setApproving] = useState<User | null>(null);
   const [reset, setReset] = useState<UserWithPassword | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -95,8 +99,11 @@ export function useUserActionFlow() {
     }
   };
 
+  // Approval always goes through the role picker (PRD AS-2, R-7).
   const run = (user: User, action: UserAction) => {
-    if (confirmation(user, action)) setConfirming({ user, action });
+    setError(null);
+    if (action === "approve") setApproving(user);
+    else if (confirmation(user, action)) setConfirming({ user, action });
     else perform(user, action);
   };
 
@@ -117,6 +124,7 @@ export function useUserActionFlow() {
           onConfirm={() => perform(confirming.user, confirming.action)}
         />
       )}
+      <ApproveDialog user={approving} onClose={() => setApproving(null)} />
       <TemporaryPasswordDialog result={reset} reason="reset" onClose={() => setReset(null)} />
     </>
   );

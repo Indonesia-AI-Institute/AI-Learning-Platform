@@ -5,9 +5,9 @@ import { MarkdownContent } from "@/components/chat/MarkdownContent";
 
 export function StreamingMessage({ content }: { content: string }) {
   return (
-    <div className="flex items-start gap-2.5">
+    <div className="flex max-w-[min(620px,92%)] items-start gap-2">
       <TutorAvatar />
-      <div className="min-w-0 flex-1 rounded-[4px_16px_16px_16px] border border-border bg-card px-3.5 py-2.5">
+      <div className="min-w-0 rounded-[4px_16px_16px_16px] border border-border bg-card px-3 py-2">
         <span className="sr-only">Tutor is replying: </span>
         <MarkdownContent content={content} />
         <span

@@ -35,10 +35,10 @@ export function StudentDashboard({ fullName }: { fullName: string }) {
 
       {isError && <Alert variant="error">The dashboard could not be loaded. Please try again.</Alert>}
 
-      <div className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(200px,1fr))]">
-        <StatCard title="Active classes" value={dash(data?.active_classes)} description="Classes you have joined that are running" />
-        <StatCard title="Ongoing tasks" value={dash(data?.ongoing_tasks)} description="Tasks you are working on" />
-        <StatCard title="Literacy test" value={isLoading ? "—" : tile.value} description={tile.note || undefined} />
+      <div className="grid grid-cols-3 gap-3 max-md:grid-cols-1">
+        <StatCard title="Active classes" valueClassName="text-[28px]" value={dash(data?.active_classes)} description="Classes you have joined that are running" />
+        <StatCard title="Ongoing tasks" valueClassName="text-[28px]" value={dash(data?.ongoing_tasks)} description="Tasks you are working on" />
+        <StatCard title="Literacy test" valueClassName="text-[28px] text-primary" value={isLoading ? "—" : tile.value} description={tile.note || undefined} />
       </div>
 
       {data && (

@@ -32,12 +32,12 @@ export function TaskChatActions({ task }: { task: Task }) {
     <div className="flex flex-col items-end gap-1" onClick={(e) => e.stopPropagation()}>
       <div className="flex items-center gap-2">
         {canComplete(status) && task.my_chat_id && (
-          <Button variant="secondary" size="sm" onClick={() => setConfirming(true)}>
+          <Button variant="secondary" className="border-[#BFCCA6] text-success hover:bg-success-soft" onClick={() => setConfirming(true)}>
             Complete task
           </Button>
         )}
         {openable ? (
-          <Button size="sm" disabled={open.isPending} onClick={() => open.mutate()}>
+          <Button variant={status === "not_started" ? "default" : "secondary"} disabled={open.isPending} onClick={() => open.mutate()}>
             {open.isPending ? "Opening..." : CHAT_ACTION[status]}
           </Button>
         ) : (

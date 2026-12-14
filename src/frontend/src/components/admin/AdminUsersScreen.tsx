@@ -4,9 +4,9 @@ import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { Search } from "lucide-react";
 
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
+import { Chips } from "@/components/ui/chips";
 import { CreateUserDialog } from "@/components/admin/CreateUserDialog";
 import { CsvImportDialog } from "@/components/admin/CsvImportDialog";
 import { TemporaryPasswordDialog } from "@/components/admin/TemporaryPasswordDialog";
@@ -72,37 +72,6 @@ function Initial({ name, className }: { name: string; className?: string }) {
       )}
     >
       {name.charAt(0).toUpperCase()}
-    </div>
-  );
-}
-
-function Chips<T extends string>({ label, value, options, onChange }: {
-  label: string;
-  value: T;
-  options: { value: T; label: string; count: number }[];
-  onChange: (v: T) => void;
-}) {
-  return (
-    <div role="group" aria-label={label} className="flex flex-wrap gap-1.5">
-      {options.map((o) => {
-        const on = o.value === value;
-        return (
-          <button
-            key={o.value}
-            type="button"
-            aria-pressed={on}
-            onClick={() => onChange(o.value)}
-            className={cn(
-              "h-8 rounded-full border px-3 text-sm font-semibold transition-colors",
-              on
-                ? "border-primary bg-primary text-primary-foreground"
-                : "border-input bg-card text-ink-body hover:bg-background"
-            )}
-          >
-            {o.label} <span className="tabular-nums">{o.count}</span>
-          </button>
-        );
-      })}
     </div>
   );
 }
@@ -213,13 +182,11 @@ export function AdminUsersScreen({ initialStatus }: { initialStatus: string | nu
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative min-w-[220px] flex-[1_1_280px]">
-            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+          <div className="min-w-[220px] flex-[1_1_280px]">
             <Input
               type="search"
               aria-label="Search users"
               placeholder="Search by name, email or ID"
-              className="pl-9"
               value={search}
               onChange={(e) => { setSearch(e.target.value); setPage(1); }}
             />

@@ -13,7 +13,7 @@ describe("ChatInput", () => {
   });
 
   function textarea() {
-    return screen.getByPlaceholderText(/type your message/i);
+    return screen.getByRole("textbox", { name: "Your message" });
   }
 
   it("sends the trimmed message and clears the input on button click", async () => {

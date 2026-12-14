@@ -33,7 +33,7 @@ describe("JoinClassPage", () => {
     expect(asked).toBe(false);
   });
 
-  it("sends the code in the API's form and opens the classes page", async () => {
+  it("sends the code in the API's form and opens the class (PRD SS-1)", async () => {
     const user = userEvent.setup();
     let body: unknown = null;
     server.use(http.post(`${API}/enrollments/join`, async ({ request }) => {
@@ -43,7 +43,7 @@ describe("JoinClassPage", () => {
     renderPage();
     await user.type(screen.getByLabelText("Invitation code"), "abcd 2345");
     await user.click(screen.getByRole("button", { name: "Join class" }));
-    await waitFor(() => expect(push).toHaveBeenCalledWith("/classes"));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/classes/k-1"));
     expect(body).toEqual({ code: "ABCD2345" });
   });
 

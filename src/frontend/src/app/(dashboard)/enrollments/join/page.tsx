@@ -23,10 +23,11 @@ export default function JoinClassPage() {
 
   const enrollMutation = useMutation({
     mutationFn: (value: string) => catalogService.joinWithCode(value),
-    onSuccess: () => {
+    // PRD SS-1: a valid code opens the class, also one already joined.
+    onSuccess: (enrollment) => {
       queryClient.invalidateQueries({ queryKey: ["myEnrollments"] });
       queryClient.invalidateQueries({ queryKey: ["enrolledClasses"] });
-      router.push("/classes");
+      router.push(`/classes/${enrollment.class_id}`);
     },
     onError: (err: unknown) => {
       setError(getErrorMessage(err, BAD_CODE));

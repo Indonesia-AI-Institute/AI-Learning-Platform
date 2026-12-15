@@ -44,11 +44,25 @@ func (f *fakeClassifier) Classify(_ context.Context, id uuid.UUID, lastTry bool)
 	return f.err
 }
 
+type fakeGrader struct {
+	answers  []uuid.UUID
+	lastTrys []bool
+	err      error
+}
+
+func (f *fakeGrader) Grade(_ context.Context, id uuid.UUID, lastTry bool) error {
+	f.answers = append(f.answers, id)
+	f.lastTrys = append(f.lastTrys, lastTry)
+	return f.err
+}
+
 func TestMux(t *testing.T) {
 	taskID := uuid.New()
 	endBody, _ := json.Marshal(queue.TaskEnd{TaskID: taskID})
 	chatID := uuid.New()
 	chatBody, _ := json.Marshal(queue.ClassifyChat{ChatID: chatID})
+	answerID := uuid.New()
+	essayBody, _ := json.Marshal(queue.GradeEssay{AnswerID: answerID})
 	for _, tc := range []struct {
 		name       string
 		taskType   string
@@ -56,12 +70,14 @@ func TestMux(t *testing.T) {
 		sweepErr   error
 		endErr     error
 		icapErr    error
+		essayErr   error
 		lastTry    bool
 		wantErr    bool
 		wantSkip   bool // not retried
 		wantSweeps int
 		wantEnds   int
 		wantICAP   int
+		wantEssays int
 	}{
 		{name: "ping", taskType: queue.TypePing},
 		{name: "sweep", taskType: queue.TypeTaskImageSweep, wantSweeps: 1},
@@ -74,19 +90,27 @@ func TestMux(t *testing.T) {
 		{name: "classify chat on its last try", taskType: queue.TypeClassifyChat, payload: chatBody, lastTry: true, wantICAP: 1},
 		{name: "classify chat error is retried", taskType: queue.TypeClassifyChat, payload: chatBody, icapErr: errors.New("invalid output"), wantErr: true, wantICAP: 1},
 		{name: "bad classify payload is not retried", taskType: queue.TypeClassifyChat, payload: []byte("{"), wantErr: true, wantSkip: true},
+		{name: "grade essay", taskType: queue.TypeGradeEssay, payload: essayBody, wantEssays: 1},
+		{name: "grade essay on its last try", taskType: queue.TypeGradeEssay, payload: essayBody, lastTry: true, wantEssays: 1},
+		{name: "grade essay error is retried", taskType: queue.TypeGradeEssay, payload: essayBody, essayErr: errors.New("invalid output"), wantErr: true, wantEssays: 1},
+		{name: "bad essay payload is not retried", taskType: queue.TypeGradeEssay, payload: []byte("{"), wantErr: true, wantSkip: true},
 		{name: "unknown type", taskType: "nobody:handles", wantErr: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			images := &fakeSweeper{err: tc.sweepErr}
 			ends := &fakeEnder{err: tc.endErr}
 			icap := &fakeClassifier{err: tc.icapErr}
+			essays := &fakeGrader{err: tc.essayErr}
 			was := isLastTry
 			isLastTry = func(context.Context) bool { return tc.lastTry }
 			defer func() { isLastTry = was }()
-			err := NewMux(images, ends, icap).ProcessTask(context.Background(), asynq.NewTask(tc.taskType, tc.payload))
+			err := NewMux(images, ends, icap, essays).ProcessTask(context.Background(), asynq.NewTask(tc.taskType, tc.payload))
 			if (err != nil) != tc.wantErr || images.calls != tc.wantSweeps || len(ends.tasks) != tc.wantEnds ||
-				len(icap.chats) != tc.wantICAP {
-				t.Fatalf("err = %v, sweeps = %d, ends = %v, icap = %v", err, images.calls, ends.tasks, icap.chats)
+				len(icap.chats) != tc.wantICAP || len(essays.answers) != tc.wantEssays {
+				t.Fatalf("err = %v, sweeps = %d, ends = %v, icap = %v, essays = %v", err, images.calls, ends.tasks, icap.chats, essays.answers)
+			}
+			if tc.wantEssays == 1 && (essays.answers[0] != answerID || essays.lastTrys[0] != tc.lastTry) {
+				t.Errorf("graded %v last try %v, want %v %v", essays.answers[0], essays.lastTrys[0], answerID, tc.lastTry)
 			}
 			if tc.wantICAP == 1 && (icap.chats[0] != chatID || icap.lastTrys[0] != tc.lastTry) {
 				t.Errorf("classified %v last try %v, want %v %v", icap.chats[0], icap.lastTrys[0], chatID, tc.lastTry)

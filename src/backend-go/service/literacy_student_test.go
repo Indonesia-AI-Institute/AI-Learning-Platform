@@ -480,3 +480,67 @@ func TestSubmitAttempt(t *testing.T) {
 		}
 	})
 }
+
+type fakeEssayQueuer struct {
+	ids   []uuid.UUID
+	calls int
+	err   error
+}
+
+func (q *fakeEssayQueuer) QueueEssays(_ context.Context, ids []uuid.UUID) error {
+	q.calls++
+	q.ids = append(q.ids, ids...)
+	return q.err
+}
+
+// PRD p.17 Trigger (WP-7): Submit queues one grading job per essay, blank
+// ones too (D-029 Q-2), none for choices; a queue that is down does not
+// fail the submit (essay_grading_check queues it later).
+func TestSubmitQueuesEssays(t *testing.T) {
+	twoEssays := func() []model.LiteracyQuestion {
+		return append(bank(), question(1004, model.LiteracyEssay, "<p>Another</p>", 0, 4))
+	}
+	for _, tc := range []struct {
+		name      string
+		bank      func() []model.LiteracyQuestion
+		queueErr  error
+		wantCount int
+	}{
+		{"one essay", bank, nil, 1},
+		{"two essays, one left blank", twoEssays, nil, 2},
+		{"choices only", func() []model.LiteracyQuestion { return bank()[1:] }, nil, 0},
+		{"queue down: the submit still succeeds", bank, errors.New("redis down"), 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFakeTest()
+			f.questions = tc.bank()
+			u := testStudent()
+			s := newTestService(f)
+			q := &fakeEssayQueuer{err: tc.queueErr}
+			s.SetEssayQueuer(q)
+			ctx := context.Background()
+			_, err := s.Start(ctx, u)
+			must(t, err)
+			if len(f.questions) > 2 { // the first essay comes after the two choices
+				must(t, s.Save(ctx, u, 3, TestAnswer{EssayText: ref("Check the author.")}))
+			}
+			v, err := s.Submit(ctx, u)
+			must(t, err)
+			if v.State != TestSubmitted || q.calls != 1 || len(q.ids) != tc.wantCount {
+				t.Fatalf("state %s, calls %d, queued %v", v.State, q.calls, q.ids)
+			}
+			a := f.attempts[u.ID]
+			essays := map[uuid.UUID]bool{}
+			for _, ans := range f.answers[a.ID] {
+				if ans.QType == model.LiteracyEssay {
+					essays[ans.ID] = true
+				}
+			}
+			for _, id := range q.ids {
+				if !essays[id] {
+					t.Errorf("queued %v, which is not an essay of the attempt", id)
+				}
+			}
+		})
+	}
+}

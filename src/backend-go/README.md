@@ -115,6 +115,7 @@ container, so the image's `HEALTHCHECK` works for all three.
 | Job | Cron | Does |
 |---|---|---|
 | `ended_task_check` | `*/15 * * * *` | E-1..E-6 (D-024): enqueues `task:end` (ID `task_end:<task>:<end unix>`) for each task whose end (due date, else class end 23:59 WIB) has passed and is not processed; the worker completes its open chats as `TASK_END` and marks the task (each completed chat is queued for ICAP). Then it re-queues stuck ICAP chats: Pending for over 1 h, and Failed for over 1 h with fewer than 3 re-runs (WP-6) |
+| `essay_grading_check` | `*/15 * * * *` | WP-7 (D-029): re-queues `grade_essay` for essays of submitted attempts still Pending with no AI grade an hour after they were queued (a lost enqueue, Redis down at submit, no essay model yet); Failed essays wait for a grader |
 | `task_image_sweep` | `0 * * * *` | enqueues `task_images:sweep` (ID per tick); the worker deletes task images no save used within 24 h (D-012 E-4) |
 
 Adding a job: add it to `scheduler.Jobs`; adding a task type: a constant
@@ -485,9 +486,29 @@ here.
 
 ## Literacy test and teacher dashboard (D-013, D-014)
 
-Students take the test in the app (D-019 = A, D-020); question
-authoring and AI grading come later in WP-7, so the bank is seeded and
-essays stay Pending until a grader revises them.
+Students take the test in the app (D-019 = A, D-020); an admin writes
+the bank (A-7, D-026), and each essay is graded by AI in the background
+(WP-7, D-029).
+
+- **The job.** Submit scores the choices and, after its transaction,
+  queues every essay as `grade_essay` (ID `grade_essay:<answer>`, queue
+  `critical`, 3 retries, 2 min; `EssayQueue`, which sets `ai_queued_at`).
+  A queue that is down does not fail the submit. The worker
+  (`EssayGradingService.Grade`) sends the Essay grader prompt from Admin
+  Settings (`JobTarget("essay")`) with the question as text, its rubric,
+  the maximum score and the answer, and expects `{"score", "feedback"}`:
+  a number from 0 to the maximum, rounded to a whole number with halves
+  up (Q-1), and non-empty feedback (cut at 1,000 characters). Anything
+  else is retried.
+- **Outcome.** Saved through `UpdateAnswer`, so the attempt's score and
+  final flag move in the same transaction: `AI_GRADED` with `ai_score`,
+  `ai_feedback`, `ai_model`, `ai_prompt_version`; a grader's revision
+  made while Pending stays `REVISED` and the AI grade fills in beside it.
+  After the last retry: `FAILED` ("Needs manual grading", `ai_error`
+  `invalid_output` or `provider_error`). With no essay model set it stays
+  Pending (`ai_error = no_model`) and `essay_grading_check` tries again.
+  A blank essay gets no AI call: score 0, feedback "No answer was given."
+  (Q-2). A Failed or already graded essay is never graded again.
 
 | Route | Access | Does |
 |---|---|---|
@@ -505,7 +526,7 @@ essays stay Pending until a grader revises them.
 | `GET /literacy/test` | student | `state` (`not_started`, `in_progress`, `submitted`), `ready` (the bank has a question), the questions with the saved answers while in progress, and after submit the result: the choice score, and the essay score and total only once final |
 | `POST /literacy/test/start` | student | starts the one attempt, or returns the one in progress; `409` if submitted or the bank is empty |
 | `PUT /literacy/test/answers/{position}` | student | exactly one of `chosen_index` (0..options−1) or `essay_text` (at most 5000 characters, `null` or blank clears); `422` for the wrong kind |
-| `POST /literacy/test/submit` | student | scores the choices, essays go Pending; `409` if not started or already submitted |
+| `POST /literacy/test/submit` | student | scores the choices, essays go Pending and are queued for AI grading; `409` if not started or already submitted |
 | `GET /student/dashboard` | student | active classes, ongoing tasks, upcoming tasks (top 5 by due date), recent chats (5) and the literacy view |
 | `GET/PUT /admin/settings/literacy` | admin | `require_literacy_test` (body, boolean), `gate_active`, `reason` (`off`, `no_questions` or `null`); the Settings page now uses `/admin/settings` |
 

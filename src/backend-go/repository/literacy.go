@@ -358,6 +358,9 @@ func (r *literacyRepository) UpdateAnswer(ctx context.Context, attemptID, answer
 			"grading_status": ans.GradingStatus, "revised_score": ans.RevisedScore,
 			"revision_reason": ans.RevisionReason, "revised_by": ans.RevisedBy,
 			"revised_at": ans.RevisedAt, "updated_at": now,
+			// The grade_essay job saves its grade through here too (WP-7).
+			"ai_score": ans.AIScore, "ai_feedback": ans.AIFeedback, "ai_prompt_version": ans.AIPromptVersion,
+			"ai_graded_at": ans.AIGradedAt, "ai_model": ans.AIModel, "ai_error": ans.AIError,
 		}).Error; err != nil {
 			return err
 		}

@@ -137,8 +137,9 @@ change, then the literacy gate, then the role), read on every request
 only while `school_settings.require_literacy_test` is on **and** the bank
 has a live question, so an empty bank never locks students out. Start
 snapshots the bank (choice questions first), answers save one at a time,
-and submit scores the choices and leaves every essay Pending, blank ones
-too. A student sees the essay score and the total only once final.
+and submit scores the choices, leaves every essay Pending, blank ones
+too, and queues each for AI grading (rule 12). A student sees the essay
+score and the total only once final, never feedback or revisions.
 
 **12. Background work goes through the queue, and the scheduler only
 enqueues (D-016).** One binary, three commands: `api`, `worker`,
@@ -155,7 +156,10 @@ enqueues one `task:end` per ended task, `task_end:<id>:<end unix>`, and
 the worker completes its open chats). ICAP runs the same way: a
 completed chat is queued as `classify_chat:<chat>` (`ICAPQueue`), the
 worker classifies it (`ICAPService`), and `ended_task_check` re-queues
-stuck ones. A job that fails for good saves Failed and returns nil, so
+stuck ones. Essays the same: Submit queues `grade_essay:<answer>`
+(`EssayQueue`), the worker grades it (`EssayGradingService`, saved
+through `UpdateAnswer`), and `essay_grading_check` re-queues Pending
+ones. A job that fails for good saves Failed and returns nil, so
 Asynq never archives it: an archived task keeps its ID and would block
 the next enqueue. There is no per-prompt classifier any more (D-028).
 

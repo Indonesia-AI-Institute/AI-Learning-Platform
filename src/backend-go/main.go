@@ -241,6 +241,8 @@ func newServer(bg context.Context, cfg *utils.Config, db *gorm.DB, rdb redis.Uni
 		return nil, err
 	}
 	literacyTestService := service.NewLiteracyTestService(literacyTestRepo)
+	// Submit queues each essay for AI grading (PRD p.17, WP-7).
+	literacyTestService.SetEssayQueuer(service.NewEssayQueue(repository.NewEssayRepository(db), queue.NewClient(rdb), queue.SourceAPI))
 	llmOpts := llm.OptionsFromConfig(cfg)
 	aiSettingsService := service.NewAISettingsService(repository.NewAISettingsRepository(db), box, cfg.LLMInternalHosts,
 		func(ctx context.Context, t llm.Target) (time.Duration, error) { return llm.ListModels(ctx, t, llmOpts) },
@@ -442,13 +444,14 @@ func runWorker(cfg *utils.Config) error {
 	if err != nil {
 		return err
 	}
-	// The ICAP job's connection, model and prompt come from Admin
+	// The ICAP and essay jobs' connection, model and prompt come from Admin
 	// Settings on every run (D-027); the worker never tests or imports
 	// connections.
 	aiSettings := service.NewAISettingsService(repository.NewAISettingsRepository(db), box, cfg.LLMInternalHosts, nil, nil)
 	caller := service.NewJobCaller(llm.OptionsFromConfig(cfg))
 	icap := service.NewICAPService(icapRepo, aiSettings.JobTarget, caller)
-	return worker.Run(ctx, srv, worker.NewMux(sweep, ends, icap))
+	essays := service.NewEssayGradingService(repository.NewEssayRepository(db), aiSettings.JobTarget, caller)
+	return worker.Run(ctx, srv, worker.NewMux(sweep, ends, icap, essays))
 }
 
 func runScheduler(cfg *utils.Config) error {
@@ -471,10 +474,11 @@ func runScheduler(cfg *utils.Config) error {
 	taskRepo, classRepo := repository.NewTaskRepository(db), repository.NewClassRepository(db)
 	ends := service.NewTaskEndService(taskRepo, classRepo, repository.NewSessionRepository(db), nil)
 	q := queue.NewClient(rdb)
-	// Only reads (rule 12): the sweep finds stuck chats, the worker runs
-	// them.
+	// Only reads (rule 12): the sweeps find stuck chats and essays, the
+	// worker runs them.
 	stuck := service.NewICAPQueue(repository.NewICAPRepository(db), q, queue.SourceScheduler)
-	jobs, err := scheduler.ApplyOverrides(scheduler.Jobs(q, ends, stuck), overrides)
+	essays := service.NewEssayQueue(repository.NewEssayRepository(db), q, queue.SourceScheduler)
+	jobs, err := scheduler.ApplyOverrides(scheduler.Jobs(q, ends, stuck, essays), overrides)
 	if err != nil {
 		return err
 	}

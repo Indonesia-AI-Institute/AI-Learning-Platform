@@ -222,8 +222,9 @@ don't "fix" them without a product decision:
   (D-022). The ICAP job classifies completed chats with the ICAP
   classifier model (WP-6, D-028); teachers and admins read and revise
   it on the class detail's Chats tab (WP-8, D-030). Students take the
-  literacy test (D-019) from the bank an admin writes (A-7, D-026), but
-  essays stay Pending until AI grading (WP-7). The tutor sees a task's images only when the
+  literacy test (D-019) from the bank an admin writes (A-7, D-026); the
+  grade_essay job grades each essay with the Essay grader model (WP-7,
+  D-029), and graders revise it. The tutor sees a task's images only when the
   Chat model's "Accepts images" is on in Admin Settings (D-012, D-027);
   otherwise it gets their captions.
 - **No rate limiting anywhere** (login, register, chat streaming). Needs a

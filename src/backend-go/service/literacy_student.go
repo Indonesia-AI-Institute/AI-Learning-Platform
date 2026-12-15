@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"github.com/rs/zerolog/log"
 
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/model"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/repository"
@@ -47,13 +48,27 @@ const (
 // gate that holds a student at it until they submit (S-1, A-9, G-1..G-3,
 // P-0).
 type LiteracyTestService struct {
-	repo repository.LiteracyTestRepository
-	now  func() time.Time
+	repo   repository.LiteracyTestRepository
+	essays EssayQueuer
+	now    func() time.Time
 }
 
-func NewLiteracyTestService(repo repository.LiteracyTestRepository) *LiteracyTestService {
-	return &LiteracyTestService{repo: repo, now: time.Now}
+// EssayQueuer queues a submitted attempt's essays for AI grading (PRD p.17,
+// WP-7); EssayQueue.
+type EssayQueuer interface {
+	QueueEssays(ctx context.Context, answerIDs []uuid.UUID) error
 }
+
+type noEssayQueue struct{}
+
+func (noEssayQueue) QueueEssays(context.Context, []uuid.UUID) error { return nil }
+
+func NewLiteracyTestService(repo repository.LiteracyTestRepository) *LiteracyTestService {
+	return &LiteracyTestService{repo: repo, essays: noEssayQueue{}, now: time.Now}
+}
+
+// SetEssayQueuer sets what queues essays after a submit.
+func (s *LiteracyTestService) SetEssayQueuer(q EssayQueuer) { s.essays = q }
 
 // Gated reports whether the user may use only the literacy test. Only
 // students are ever held (G-2), and only when the setting is on, the bank
@@ -305,13 +320,16 @@ func (s *LiteracyTestService) Save(ctx context.Context, u *model.User, position 
 }
 
 // Submit ends the attempt (flow 8): choices are scored now, every essay
-// waits for grading as Pending, and the gate opens at once (G-1).
-// Unanswered questions score zero.
+// waits for grading as Pending and is queued for the AI grader once the
+// attempt is saved (WP-7), and the gate opens at once (G-1). Unanswered
+// questions score zero.
 func (s *LiteracyTestService) Submit(ctx context.Context, u *model.User) (*TestView, error) {
+	var essays []uuid.UUID
 	err := s.repo.UpdateStudentAttempt(ctx, u.ID, func(a *model.LiteracyAttempt, answers []model.LiteracyAnswer) ([]int, error) {
 		if a.Status == model.AttemptSubmitted {
 			return nil, conflictErr(MsgAlreadyTaken)
 		}
+		essays = essays[:0]
 		touched := make([]int, len(answers))
 		for i := range answers {
 			touched[i] = i
@@ -324,10 +342,11 @@ func (s *LiteracyTestService) Submit(ctx context.Context, u *model.User) (*TestV
 				ans.AutoScore = &score
 				continue
 			}
-			// A blank essay is graded too: the PRD has no "blank" status,
-			// and the grader has the final say.
+			// A blank essay is queued too: the job scores it 0 without an
+			// AI call (D-029 Q-2), and the grader has the final say.
 			st := model.EssayPending
 			ans.GradingStatus = &st
+			essays = append(essays, ans.ID)
 		}
 		now := s.now().UTC()
 		score := model.ScoreAnswers(answers)
@@ -341,6 +360,11 @@ func (s *LiteracyTestService) Submit(ctx context.Context, u *model.User) (*TestV
 	})
 	if err := testError(err); err != nil {
 		return nil, err
+	}
+	// After the commit, so the job reads the submitted attempt. A failure
+	// does not fail the submit: essay_grading_check queues it later.
+	if err := s.essays.QueueEssays(ctx, essays); err != nil {
+		log.Warn().Err(err).Str("student_id", u.ID.String()).Int("essays", len(essays)).Msg("essay.enqueue_failed")
 	}
 	return s.Test(ctx, u)
 }

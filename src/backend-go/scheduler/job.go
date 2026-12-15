@@ -31,8 +31,9 @@ type Job struct {
 
 // Job names.
 const (
-	EndedTaskCheck = "ended_task_check"
-	TaskImageSweep = "task_image_sweep"
+	EndedTaskCheck    = "ended_task_check"
+	TaskImageSweep    = "task_image_sweep"
+	EssayGradingCheck = "essay_grading_check"
 )
 
 // DueTaskEnds finds the ended tasks whose chats are not locked yet (E-2);
@@ -45,6 +46,12 @@ type DueTaskEnds interface {
 // an hour, or Failed under the re-run limit (PRD p.28, D-028 Q-3);
 // service.ICAPQueue.
 type DueChats interface {
+	Due(ctx context.Context, now time.Time) ([]queue.Task, error)
+}
+
+// DueEssays finds the essays to grade again: Pending with no AI grade for
+// over an hour (PRD p.17, D-029); service.EssayQueue.
+type DueEssays interface {
 	Due(ctx context.Context, now time.Time) ([]queue.Task, error)
 }
 
@@ -66,7 +73,7 @@ func enqueueAll(ctx context.Context, q queue.Enqueuer, tasks []queue.Task) (int,
 }
 
 // Jobs is every registered job.
-func Jobs(q queue.Enqueuer, ends DueTaskEnds, chats DueChats) []Job {
+func Jobs(q queue.Enqueuer, ends DueTaskEnds, chats DueChats, essays DueEssays) []Job {
 	return []Job{
 		{
 			// E-1..E-5: one task:end job per ended, unprocessed task; the
@@ -94,6 +101,22 @@ func Jobs(q queue.Enqueuer, ends DueTaskEnds, chats DueChats) []Job {
 				}
 				n, err := enqueueAll(ctx, q, stuck)
 				return len(tasks) + len(stuck), enqueued + n, err
+			},
+		},
+		{
+			// WP-7, D-029: essays still Pending with no AI grade an hour
+			// after they were queued (a lost enqueue, Redis down at submit,
+			// no essay model yet) are queued again. Failed ones wait for a
+			// grader (PRD p.17).
+			Name: EssayGradingCheck,
+			Cron: "*/15 * * * *",
+			Find: func(ctx context.Context, tick time.Time) (int, int, error) {
+				due, err := essays.Due(ctx, tick)
+				if err != nil {
+					return 0, 0, err
+				}
+				n, err := enqueueAll(ctx, q, due)
+				return len(due), n, err
 			},
 		},
 		{

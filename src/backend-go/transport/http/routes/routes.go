@@ -38,6 +38,7 @@ type Router struct {
 	Bank       *handler.LiteracyBankHandler
 	Student    *handler.StudentHandler
 	AISettings *handler.AISettingsHandler
+	ChatReview *handler.ChatReviewHandler
 	// [HANDLER-FIELDS-EXPORTED]
 }
 
@@ -94,17 +95,15 @@ var access = map[string]mw.Access{
 	// Task images (D-009): the class's managers upload them (teacher
 	// routes admit admins); reading is any signed-in user, and the service
 	// answers 404 unless they manage or are enrolled in the class.
-	"POST /classes/:class_id/task-images":                     mw.Teacher,
-	"GET /admin/classes":                                      mw.Admin,
-	"POST /admin/classes":                                     mw.Admin,
-	"GET /admin/classes/:class_id":                            mw.Admin,
-	"PUT /admin/classes/:class_id":                            mw.Admin,
-	"DELETE /admin/classes/:class_id":                         mw.Admin,
-	"POST /admin/classes/:class_id/invite-code":               mw.Admin,
-	"GET /admin/classes/:class_id/students":                   mw.Admin,
-	"DELETE /admin/classes/:class_id/students/:student_id":    mw.Admin,
-	"GET /admin/classes/:class_id/chats":                      mw.Admin,
-	"GET /admin/classes/:class_id/chats/:student_id/:task_id": mw.Admin,
+	"POST /classes/:class_id/task-images":                  mw.Teacher,
+	"GET /admin/classes":                                   mw.Admin,
+	"POST /admin/classes":                                  mw.Admin,
+	"GET /admin/classes/:class_id":                         mw.Admin,
+	"PUT /admin/classes/:class_id":                         mw.Admin,
+	"DELETE /admin/classes/:class_id":                      mw.Admin,
+	"POST /admin/classes/:class_id/invite-code":            mw.Admin,
+	"GET /admin/classes/:class_id/students":                mw.Admin,
+	"DELETE /admin/classes/:class_id/students/:student_id": mw.Admin,
 
 	"GET /classes/school":                 mw.Teacher,
 	"POST /classes/:class_id/copy":        mw.Teacher,
@@ -130,12 +129,27 @@ var access = map[string]mw.Access{
 	"GET /chat/teacher/student/:student_id/sessions": mw.TeacherGuard,
 	"GET /chat/teacher/sessions/:session_id/history": mw.TeacherGuard,
 
-	"GET /analytics/class/:class_id":                     mw.TeacherGuard,
-	"GET /analytics/class/:class_id/classifications":     mw.TeacherGuard,
-	"GET /analytics/task/:task_id":                       mw.TeacherGuard,
-	"GET /analytics/task/:task_id/classifications":       mw.TeacherGuard,
-	"GET /analytics/student/:student_id/classifications": mw.TeacherGuard,
-	"GET /analytics/sessions/:session_id":                mw.TeacherGuard,
+	// The Chats tab, review modal and revision (WP-6): teachers and admins;
+	// the service allows only the class owner or an Admin (REV).
+	"GET /classes/:class_id/chats": mw.Teacher,
+
+	// The class detail's owner routes (WP-8): teachers and admins; the
+	// handler admits only the class owner or an Admin (D-030).
+	"GET /classes/:class_id/card":                    mw.Teacher,
+	"GET /classes/:class_id/students":                mw.Teacher,
+	"DELETE /classes/:class_id/students/:student_id": mw.Teacher,
+	"GET /classes/:class_id/tasks":                   mw.Teacher,
+	"POST /classes/:class_id/tasks":                  mw.Teacher,
+	"GET /classes/:class_id/materials":               mw.Teacher,
+	"POST /classes/:class_id/materials":              mw.Teacher,
+	"GET /materials/:material_id/download":           mw.Teacher,
+	"DELETE /materials/:material_id":                 mw.Teacher,
+	"GET /chats/:chat_id/review":                     mw.Teacher,
+	"PUT /chats/:chat_id/revision":                   mw.Teacher,
+
+	"GET /analytics/class/:class_id":      mw.TeacherGuard,
+	"GET /analytics/task/:task_id":        mw.TeacherGuard,
+	"GET /analytics/sessions/:session_id": mw.TeacherGuard,
 
 	// Teacher dashboard and literacy results (D-013): teachers and admins.
 	// The attempt page and revisions also need a grader, which the
@@ -219,6 +233,8 @@ var withBody = map[string]bool{
 	"POST /admin/literacy/questions":                                 true,
 	"PUT /admin/literacy/questions/:question_id":                     true,
 	"PUT /admin/settings":                                            true,
+	"PUT /chats/:chat_id/revision":                                   true,
+	"POST /classes/:class_id/tasks":                                  true,
 	"POST /admin/ai-connections":                                     true,
 	"PUT /admin/ai-connections/:connection_id":                       true,
 	"POST /admin/classes/:class_id/tasks":                            true,

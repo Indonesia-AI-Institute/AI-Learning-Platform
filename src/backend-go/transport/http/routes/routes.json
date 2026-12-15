@@ -173,13 +173,68 @@
     },
     {
       "method": "GET",
-      "path": "/analytics/me",
-      "handler": "Analytics.Me"
+      "path": "/classes/:class_id/card",
+      "handler": "Catalog.OwnClass"
     },
     {
       "method": "GET",
-      "path": "/analytics/me/classifications",
-      "handler": "Analytics.MyClassifications"
+      "path": "/classes/:class_id/students",
+      "handler": "Catalog.OwnStudents"
+    },
+    {
+      "method": "DELETE",
+      "path": "/classes/:class_id/students/:student_id",
+      "handler": "Catalog.OwnRemoveStudent"
+    },
+    {
+      "method": "GET",
+      "path": "/classes/:class_id/tasks",
+      "handler": "Catalog.OwnTasks"
+    },
+    {
+      "method": "POST",
+      "path": "/classes/:class_id/tasks",
+      "handler": "Catalog.OwnCreateTask"
+    },
+    {
+      "method": "GET",
+      "path": "/classes/:class_id/materials",
+      "handler": "Catalog.ListMaterials"
+    },
+    {
+      "method": "POST",
+      "path": "/classes/:class_id/materials",
+      "handler": "Catalog.UploadMaterial"
+    },
+    {
+      "method": "GET",
+      "path": "/materials/:material_id/download",
+      "handler": "Catalog.DownloadMaterial"
+    },
+    {
+      "method": "DELETE",
+      "path": "/materials/:material_id",
+      "handler": "Catalog.DeleteMaterial"
+    },
+    {
+      "method": "GET",
+      "path": "/classes/:class_id/chats",
+      "handler": "ChatReview.List"
+    },
+    {
+      "method": "GET",
+      "path": "/chats/:chat_id/review",
+      "handler": "ChatReview.Review"
+    },
+    {
+      "method": "PUT",
+      "path": "/chats/:chat_id/revision",
+      "handler": "ChatReview.Revise"
+    },
+    {
+      "method": "GET",
+      "path": "/analytics/me",
+      "handler": "Analytics.Me"
     },
     {
       "method": "GET",
@@ -188,23 +243,8 @@
     },
     {
       "method": "GET",
-      "path": "/analytics/class/:class_id/classifications",
-      "handler": "Analytics.ClassClassifications"
-    },
-    {
-      "method": "GET",
       "path": "/analytics/task/:task_id",
       "handler": "Analytics.Task"
-    },
-    {
-      "method": "GET",
-      "path": "/analytics/task/:task_id/classifications",
-      "handler": "Analytics.TaskClassifications"
-    },
-    {
-      "method": "GET",
-      "path": "/analytics/student/:student_id/classifications",
-      "handler": "Analytics.StudentClassifications"
     },
     {
       "method": "GET",
@@ -435,16 +475,6 @@
       "method": "DELETE",
       "path": "/admin/classes/:class_id/students/:student_id",
       "handler": "Catalog.RemoveStudent"
-    },
-    {
-      "method": "GET",
-      "path": "/admin/classes/:class_id/chats",
-      "handler": "Catalog.ListChats"
-    },
-    {
-      "method": "GET",
-      "path": "/admin/classes/:class_id/chats/:student_id/:task_id",
-      "handler": "Catalog.ChatTranscript"
     },
     {
       "method": "POST",

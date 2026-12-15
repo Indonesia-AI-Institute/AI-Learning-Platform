@@ -81,10 +81,9 @@ func (h *AdminHandler) Summary(c echo.Context) error {
 }
 
 // GetUser is the admin user-detail screen's header. The screen's session
-// list and prompt-category breakdown are fetched from their own routes
-// (/chat/teacher/student/:student_id/sessions and
-// /analytics/student/:student_id/classifications), which an admin may
-// call, so they are not repeated here.
+// list is fetched from its own route
+// (/chat/teacher/student/:student_id/sessions), which an admin may call,
+// so it is not repeated here.
 func (h *AdminHandler) GetUser(c echo.Context) error {
 	var errs utils.Errors
 	id := pathUUID(c, &errs, "user_id")

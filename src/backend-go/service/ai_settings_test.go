@@ -530,6 +530,8 @@ func TestSettingsSave(t *testing.T) {
 			f.repo.prompts = []model.AIPrompt{{Kind: model.PromptICAP, Version: 1, Text: "old icap"}, {Kind: model.PromptICAP, Version: 2, Text: "saved icap"}}
 			f.repo.audits = nil
 			s := state{f: f, conn: conn.ID}
+			requeued := 0
+			f.svc.OnICAPChange(func(context.Context) (int, error) { requeued++; return 0, nil })
 			v, err := f.svc.Save(context.Background(), f.admin, c.in(s))
 			if c.wantErr != "" {
 				if !isValue(err, c.wantErr) {
@@ -552,6 +554,17 @@ func TestSettingsSave(t *testing.T) {
 			}
 			if !reflect.DeepEqual(got, c.wantFields) {
 				t.Fatalf("audited %v, want %v", got, c.wantFields)
+			}
+			// D-028 Q-3: a changed ICAP connection, model or prompt queues
+			// the Failed classifications again; nothing else does.
+			wantRequeue := 0
+			for _, f := range c.wantFields {
+				if strings.HasPrefix(f, "icap.") {
+					wantRequeue = 1
+				}
+			}
+			if requeued != wantRequeue {
+				t.Errorf("failed classifications re-queued %d times, want %d", requeued, wantRequeue)
 			}
 			if c.check != nil {
 				c.check(t, s, v)

@@ -2,9 +2,9 @@
 
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { useParams, useRouter } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
-import { analyticsService, PromptClassificationRow } from "@/services/analytics.service";
+import { analyticsService } from "@/services/analytics.service";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { STATUS_LABEL, STATUS_VARIANT } from "@/lib/taskStatus";
@@ -192,20 +192,6 @@ function SessionCard({ session }: { session: ChatSession }) {
   );
 }
 
-type PromptColKey = Exclude<keyof PromptClassificationRow, "student_id" | "student_name" | "total_prompts">;
-
-const PROMPT_COLS: { key: PromptColKey; label: string }[] = [
-  { key: "direct_answer_pct", label: "Direct Answer" },
-  { key: "explanation_pct", label: "Explanation" },
-  { key: "step_by_step_pct", label: "Step-by-Step" },
-  { key: "example_pct", label: "Example" },
-  { key: "rewrite_pct", label: "Rewrite" },
-  { key: "feedback_pct", label: "Feedback" },
-  { key: "summary_pct", label: "Summary" },
-  { key: "translation_pct", label: "Translation" },
-  { key: "brainstorm_pct", label: "Brainstorm" },
-];
-
 export default function StudentAnalyticsDetailPage() {
   const { studentId } = useParams<{ studentId: string }>();
   const router = useRouter();
@@ -216,10 +202,7 @@ export default function StudentAnalyticsDetailPage() {
     queryFn: () => analyticsService.getStudentSessions(studentId),
   });
 
-  const { data: classifications } = useQuery({
-    queryKey: ["studentClassifications", studentId],
-    queryFn: () => analyticsService.getStudentClassifications(studentId),
-  });
+  const studentName = useSearchParams().get("name");
 
   const filteredSessions = sessions?.filter((s) =>
     taskFilter ? s.task_id === taskFilter : true
@@ -246,43 +229,9 @@ export default function StudentAnalyticsDetailPage() {
 
         <div>
           <h2 className="text-2xl font-semibold">Student Activity</h2>
-          {classifications?.[0]?.student_name && (
-            <p className="text-sm font-medium mt-1">{classifications[0].student_name}</p>
-          )}
+          {studentName && <p className="text-sm font-medium mt-1">{studentName}</p>}
           <p className="text-xs text-muted-foreground font-mono mt-1">ID: {studentId}</p>
         </div>
-
-        {classifications && classifications.length > 0 && (
-          <div className="space-y-2">
-            <h3 className="font-medium text-sm">Prompt Type Summary</h3>
-            <div className="border rounded-lg overflow-x-auto">
-              <table className="w-full text-xs">
-                <thead className="bg-muted/50">
-                  <tr>
-                    <th className="text-right px-3 py-2.5 font-medium text-muted-foreground">Total</th>
-                    {PROMPT_COLS.map((col) => (
-                      <th key={col.key} className="text-right px-3 py-2.5 font-medium text-muted-foreground whitespace-nowrap">
-                        {col.label}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {classifications.map((row, idx) => (
-                    <tr key={idx}>
-                      <td className="px-3 py-2.5 text-right font-medium">{row.total_prompts}</td>
-                      {PROMPT_COLS.map((col) => (
-                        <td key={col.key} className="px-3 py-2.5 text-right">
-                          {(row[col.key] ?? 0).toFixed(1)}%
-                        </td>
-                      ))}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
 
         <div className="space-y-3">
           <div className="flex items-center justify-between">

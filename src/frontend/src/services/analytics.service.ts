@@ -1,21 +1,6 @@
 import api from "@/lib/api";
-import { StudentAnalytics } from "@/types/analytics.types";
+import { ClassAnalyticsResponse, StudentAnalytics, StudentAnalyticsSummary } from "@/types/analytics.types";
 import { ChatSession, ChatHistoryResponse } from "@/types/chat.types";
-
-export interface PromptClassificationRow {
-  student_id?: string;
-  student_name?: string;
-  total_prompts: number;
-  direct_answer_pct: number;
-  explanation_pct: number;
-  step_by_step_pct: number;
-  example_pct: number;
-  rewrite_pct: number;
-  feedback_pct: number;
-  summary_pct: number;
-  translation_pct: number;
-  brainstorm_pct: number;
-}
 
 export const analyticsService = {
   getMyAnalytics: async (): Promise<StudentAnalytics> => {
@@ -23,24 +8,15 @@ export const analyticsService = {
     return response.data;
   },
 
-  getMyClassifications: async (): Promise<PromptClassificationRow | null> => {
-    const response = await api.get<{ data: PromptClassificationRow | null }>("/analytics/me/classifications");
-    return response.data.data;
-  },
-
-  getClassClassifications: async (classId: string): Promise<PromptClassificationRow[]> => {
-    const response = await api.get<{ students: PromptClassificationRow[] }>(`/analytics/class/${classId}/classifications`);
+  /** Per-student activity in a class or one task (teacher or admin). */
+  getClassActivity: async (classId: string): Promise<StudentAnalyticsSummary[]> => {
+    const response = await api.get<ClassAnalyticsResponse>(`/analytics/class/${classId}`);
     return response.data.students;
   },
 
-  getTaskClassifications: async (taskId: string): Promise<PromptClassificationRow[]> => {
-    const response = await api.get<{ students: PromptClassificationRow[] }>(`/analytics/task/${taskId}/classifications`);
+  getTaskActivity: async (taskId: string): Promise<StudentAnalyticsSummary[]> => {
+    const response = await api.get<{ task_id: string; students: StudentAnalyticsSummary[] }>(`/analytics/task/${taskId}`);
     return response.data.students;
-  },
-
-  getStudentClassifications: async (studentId: string): Promise<PromptClassificationRow[]> => {
-    const response = await api.get<{ data: PromptClassificationRow[] }>(`/analytics/student/${studentId}/classifications`);
-    return response.data.data;
   },
 
   getStudentSessions: async (studentId: string, taskId?: string): Promise<ChatSession[]> => {

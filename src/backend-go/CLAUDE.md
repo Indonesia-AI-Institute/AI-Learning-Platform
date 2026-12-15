@@ -27,7 +27,9 @@ and `utils.SchemaRevision` together.
 (`hexa-go add` rewrites that file). `routes_test.go` pins the public set.
 Ownership is checked in services: a role check alone never decides
 whose data a user may read (six analytics routes once leaked another
-teacher's students that way).
+teacher's students that way). The teacher class detail reuses the
+admin catalog handlers behind `asOwner` (`AdminCatalogService.ManagedClass`),
+never a second copy of their queries.
 
 **4. The tutor's system prompt is added only by `agent.injectSystemPrompt`,
 always first.** Don't add prompts per agent: a copied prompt hook once let
@@ -150,8 +152,12 @@ retried by Asynq (the next tick is the retry). Do not start goroutine
 tickers in the API for periodic work: register a job in
 `scheduler.Jobs` and a handler in `worker.NewMux` (e.g. `ended_task_check`
 enqueues one `task:end` per ended task, `task_end:<id>:<end unix>`, and
-the worker completes its open chats). Today's per-prompt
-classifier goroutine is the known exception until WP-6 (D-003).
+the worker completes its open chats). ICAP runs the same way: a
+completed chat is queued as `classify_chat:<chat>` (`ICAPQueue`), the
+worker classifies it (`ICAPService`), and `ended_task_check` re-queues
+stuck ones. A job that fails for good saves Failed and returns nil, so
+Asynq never archives it: an archived task keeps its ID and would block
+the next enqueue. There is no per-prompt classifier any more (D-028).
 
 **13. Unit tests are table-driven.** A slice of named cases looped with
 `t.Run(c.name, ...)`, one subtest per case, never one hand-written test

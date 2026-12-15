@@ -13,18 +13,20 @@ import { useMaterialMutations } from "@/hooks/useCatalog";
 import { formatBytes, MATERIAL_ACCEPT, plural, stageFiles, type StagedFile } from "@/lib/catalog";
 import { getErrorMessage } from "@/lib/errors";
 import { cn } from "@/lib/utils";
+import type { ClassScope } from "@/types/catalog.types";
 
 interface MaterialUploadDialogProps {
+  scope?: ClassScope;
   classId: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }
 
-export function MaterialUploadDialog({ classId, open, onOpenChange }: MaterialUploadDialogProps) {
+export function MaterialUploadDialog({ scope = "admin", classId, open, onOpenChange }: MaterialUploadDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-[520px] p-5">
-        {open && <UploadBody classId={classId} close={() => onOpenChange(false)} />}
+        {open && <UploadBody scope={scope} classId={classId} close={() => onOpenChange(false)} />}
       </DialogContent>
     </Dialog>
   );
@@ -33,9 +35,9 @@ export function MaterialUploadDialog({ classId, open, onOpenChange }: MaterialUp
 // Files are checked here the way the API checks them, so a file that would
 // be refused is shown as skipped before anything is sent. The API checks
 // again; one it still refuses is listed after the upload.
-function UploadBody({ classId, close }: { classId: string; close: () => void }) {
+function UploadBody({ scope, classId, close }: { scope: ClassScope; classId: string; close: () => void }) {
   const input = useRef<HTMLInputElement>(null);
-  const { upload } = useMaterialMutations(classId);
+  const { upload } = useMaterialMutations(classId, scope);
   const [staged, setStaged] = useState<StagedFile[]>([]);
   const [dragging, setDragging] = useState(false);
   const [failed, setFailed] = useState<{ name: string; error: unknown }[]>([]);

@@ -67,27 +67,6 @@ type ClassStudentRow struct {
 	LiteracyGrading bool
 }
 
-// ClassChatRow is one (student, task) pair with every session the student
-// had on the task taken together.
-type ClassChatRow struct {
-	StudentID   uuid.UUID
-	StudentName string
-	IDNumber    *string
-	TaskID      uuid.UUID
-	TaskTitle   string
-	Sessions    int64
-	Prompts     int64
-	LastAt      *time.Time
-}
-
-type TranscriptMessage struct {
-	SessionID uuid.UUID
-	Role      model.MessageRole
-	Content   string
-	Status    model.MessageStatus
-	CreatedAt time.Time
-}
-
 type AdminCatalogRepository interface {
 	Classes(ctx context.Context, f ClassFilter) ([]ClassRow, error)
 	Class(ctx context.Context, id uuid.UUID) (*ClassRow, error)
@@ -100,10 +79,6 @@ type AdminCatalogRepository interface {
 
 	Students(ctx context.Context, classID uuid.UUID) ([]ClassStudentRow, error)
 	RemoveStudent(ctx context.Context, classID, studentID uuid.UUID) (bool, error)
-	Chats(ctx context.Context, classID uuid.UUID) ([]ClassChatRow, error)
-	// Transcript is every user and assistant message of a student's
-	// sessions on a task, sessions in order, messages in order.
-	Transcript(ctx context.Context, studentID, taskID uuid.UUID) ([]TranscriptMessage, error)
 }
 
 type adminCatalogRepository struct{ db *gorm.DB }
@@ -160,7 +135,9 @@ func (r *adminCatalogRepository) Tasks(ctx context.Context, classID uuid.UUID) (
 	err := r.db.WithContext(ctx).Table("tasks AS t").
 		Select(`t.id, t.class_id, t.title, t.description, t.due_date, t.agent_id, t.created_at,
 			a.name AS agent_name,
-			(SELECT count(*) FROM chat_sessions s WHERE s.task_id = t.id) AS chats_count`).
+			(SELECT count(*) FROM chat_sessions s JOIN enrollments e
+				ON e.student_id = s.student_id AND e.class_id = t.class_id
+				WHERE s.task_id = t.id) AS chats_count`).
 		Joins("JOIN tutor_agents a ON a.id = t.agent_id").
 		Where("t.class_id = ?", classID).Order("t.created_at DESC, t.id DESC").Scan(&out).Error
 	return out, err
@@ -198,35 +175,4 @@ func (r *adminCatalogRepository) Students(ctx context.Context, classID uuid.UUID
 func (r *adminCatalogRepository) RemoveStudent(ctx context.Context, classID, studentID uuid.UUID) (bool, error) {
 	res := r.db.WithContext(ctx).Where("class_id = ? AND student_id = ?", classID, studentID).Delete(&model.Enrollment{})
 	return res.RowsAffected > 0, res.Error
-}
-
-func (r *adminCatalogRepository) Chats(ctx context.Context, classID uuid.UUID) ([]ClassChatRow, error) {
-	var out []ClassChatRow
-	err := r.db.WithContext(ctx).Table("chat_sessions AS s").
-		Select(`s.student_id, u.full_name AS student_name, u.id_number, s.task_id, t.title AS task_title,
-			count(DISTINCT s.id) AS sessions,
-			count(h.id) FILTER (WHERE h.role = 'USER') AS prompts,
-			max(COALESCE(h.created_at, s.created_at)) AS last_at`).
-		Joins("JOIN tasks t ON t.id = s.task_id").
-		Joins("JOIN users u ON u.id = s.student_id").
-		Joins("LEFT JOIN chat_histories h ON h.session_id = s.id").
-		Where("t.class_id = ?", classID).
-		Group("s.student_id, u.full_name, u.id_number, s.task_id, t.title, t.created_at").
-		Order("u.full_name ASC, s.student_id, t.created_at DESC, s.task_id").
-		Scan(&out).Error
-	return out, err
-}
-
-func (r *adminCatalogRepository) Transcript(ctx context.Context, studentID, taskID uuid.UUID) ([]TranscriptMessage, error) {
-	var out []TranscriptMessage
-	err := r.db.WithContext(ctx).Table("chat_histories AS h").
-		Select("h.session_id, h.role, h.content, h.status, h.created_at").
-		Joins("JOIN chat_sessions s ON s.id = h.session_id").
-		Where("s.student_id = ? AND s.task_id = ? AND h.role IN ('USER', 'ASSISTANT')", studentID, taskID).
-		// A reply that failed before any text arrived is an empty row: not
-		// something the admin should see as a message.
-		Where("h.role = 'USER' OR btrim(h.content) <> ''").
-		Order("s.created_at ASC, s.id, h.message_index ASC NULLS LAST, h.created_at ASC").
-		Scan(&out).Error
-	return out, err
 }

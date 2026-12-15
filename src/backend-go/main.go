@@ -262,11 +262,16 @@ func newServer(bg context.Context, cfg *utils.Config, db *gorm.DB, rdb redis.Uni
 	analyticsService := service.NewAnalyticsService(db)
 	sessionService := service.NewSessionService(sessionRepo, taskRepo, classRepo, enrollmentRepo, analyticsService)
 	taskEndService := service.NewTaskEndService(taskRepo, classRepo, sessionRepo, sessionService)
+	// Complete task queues the chat for ICAP classification (I-1, SS-4).
+	icapRepo := repository.NewICAPRepository(db)
+	icapQueue := service.NewICAPQueue(icapRepo, queue.NewClient(rdb), queue.SourceAPI)
+	sessionService.SetChatQueuer(icapQueue)
+	aiSettingsService.OnICAPChange(icapQueue.RequeueFailed)
 	taskService.SetChats(sessionService)
 	taskService.SetTaskEnds(taskEndService)
 	classService.SetTaskEnds(taskEndService)
 	conversationService := service.NewConversationService(sessionService, chatHistoryRepo, agents,
-		agent.NewClassifier(llmService), analyticsService, tutorAgentService)
+		analyticsService, tutorAgentService)
 	setupService, err := service.NewSetupService(userRepo, cfg.SetupCode)
 	if err != nil {
 		return nil, err
@@ -306,6 +311,8 @@ func newServer(bg context.Context, cfg *utils.Config, db *gorm.DB, rdb redis.Uni
 	studentHandler := handler.NewStudentHandler(literacyTestService, studentDashboardService)
 	bankHandler := handler.NewLiteracyBankHandler(literacyBankService)
 	aiSettingsHandler := handler.NewAISettingsHandler(aiSettingsService)
+	chatReviewHandler := handler.NewChatReviewHandler(service.NewChatReviewService(
+		repository.NewChatReviewRepository(db), classRepo))
 	// [HANDLERS-INIT]
 
 	router := routes.Router{
@@ -325,6 +332,7 @@ func newServer(bg context.Context, cfg *utils.Config, db *gorm.DB, rdb redis.Uni
 		Bank:       bankHandler,
 		Student:    studentHandler,
 		AISettings: aiSettingsHandler,
+		ChatReview: chatReviewHandler,
 	}
 	// [ROUTER-HANDLERS-INIT]
 
@@ -424,10 +432,23 @@ func runWorker(cfg *utils.Config) error {
 	taskRepo, classRepo := repository.NewTaskRepository(db), repository.NewClassRepository(db)
 	chats := service.NewSessionService(sessionRepo, taskRepo, classRepo, repository.NewEnrollmentRepository(db),
 		service.NewAnalyticsService(db))
+	// Chats locked by the task end are queued for ICAP classification (E-3).
+	icapRepo := repository.NewICAPRepository(db)
+	chats.SetChatQueuer(service.NewICAPQueue(icapRepo, queue.NewClient(rdb), queue.SourceScheduler))
 	ends := service.NewTaskEndService(taskRepo, classRepo, sessionRepo, chats)
 	// One sweep job removes both kinds of editor images nobody saved.
 	sweep := service.ImageSweepers{images, service.NewLiteracyBankService(repository.NewLiteracyBankRepository(db), store)}
-	return worker.Run(ctx, srv, worker.NewMux(sweep, ends))
+	box, err := utils.NewSecretBox(cfg.EncryptionKey)
+	if err != nil {
+		return err
+	}
+	// The ICAP job's connection, model and prompt come from Admin
+	// Settings on every run (D-027); the worker never tests or imports
+	// connections.
+	aiSettings := service.NewAISettingsService(repository.NewAISettingsRepository(db), box, cfg.LLMInternalHosts, nil, nil)
+	caller := service.NewJobCaller(llm.OptionsFromConfig(cfg))
+	icap := service.NewICAPService(icapRepo, aiSettings.JobTarget, caller)
+	return worker.Run(ctx, srv, worker.NewMux(sweep, ends, icap))
 }
 
 func runScheduler(cfg *utils.Config) error {
@@ -449,7 +470,11 @@ func runScheduler(cfg *utils.Config) error {
 
 	taskRepo, classRepo := repository.NewTaskRepository(db), repository.NewClassRepository(db)
 	ends := service.NewTaskEndService(taskRepo, classRepo, repository.NewSessionRepository(db), nil)
-	jobs, err := scheduler.ApplyOverrides(scheduler.Jobs(queue.NewClient(rdb), ends), overrides)
+	q := queue.NewClient(rdb)
+	// Only reads (rule 12): the sweep finds stuck chats, the worker runs
+	// them.
+	stuck := service.NewICAPQueue(repository.NewICAPRepository(db), q, queue.SourceScheduler)
+	jobs, err := scheduler.ApplyOverrides(scheduler.Jobs(q, ends, stuck), overrides)
 	if err != nil {
 		return err
 	}

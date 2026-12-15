@@ -4,8 +4,6 @@ import type {
   AdminClassInput,
   AdminTask,
   AdminTaskInput,
-  ClassChat,
-  ClassChatTranscript,
   ClassMaterial,
   ClassState,
   ClassStudent,
@@ -36,18 +34,8 @@ export const catalogService = {
   listMaterials: async (classId: string): Promise<ClassMaterial[]> =>
     (await api.get<ClassMaterial[]>(`/admin/classes/${classId}/materials`)).data,
 
-  // One file per request. The explicit multipart type stops axios from
-  // turning the FormData into JSON (the instance defaults to JSON); the
-  // browser then sets the boundary itself.
-  uploadMaterial: async (classId: string, file: File): Promise<ClassMaterial> => {
-    const form = new FormData();
-    form.append("file", file);
-    const response = await api.post<ClassMaterial>(`/admin/classes/${classId}/materials`, form, {
-      headers: { "Content-Type": "multipart/form-data" },
-      timeout: UPLOAD_TIMEOUT_MS,
-    });
-    return response.data;
-  },
+  uploadMaterial: (classId: string, file: File): Promise<ClassMaterial> =>
+    uploadTo(`/admin/classes/${classId}/materials`, file),
 
   downloadMaterial: async (id: string): Promise<Blob> =>
     (await api.get<Blob>(`/admin/materials/${id}/download`, { responseType: "blob" })).data,
@@ -83,14 +71,58 @@ export const catalogService = {
     await api.delete(`/admin/classes/${classId}/students/${studentId}`);
   },
 
-  listChats: async (classId: string): Promise<ClassChat[]> =>
-    (await api.get<ClassChat[]>(`/admin/classes/${classId}/chats`)).data,
-
-  getTranscript: async (classId: string, studentId: string, taskId: string): Promise<ClassChatTranscript> =>
-    (await api.get<ClassChatTranscript>(`/admin/classes/${classId}/chats/${studentId}/${taskId}`)).data,
-
   // Students: join the class an invitation code opens. Joining a class
   // again returns the same enrollment (PRD C-4).
   joinWithCode: async (code: string): Promise<Enrollment> =>
     (await api.post<Enrollment>("/enrollments/join", { code })).data,
+};
+
+// One file per request. The explicit multipart type stops axios from
+// turning the FormData into JSON (the instance defaults to JSON); the
+// browser then sets the boundary itself.
+function uploadTo(path: string, file: File): Promise<ClassMaterial> {
+  const form = new FormData();
+  form.append("file", file);
+  return api.post<ClassMaterial>(path, form, {
+    headers: { "Content-Type": "multipart/form-data" },
+    timeout: UPLOAD_TIMEOUT_MS,
+  }).then((r) => r.data);
+}
+
+// The class detail for its owner teacher (WP-8, D-030): the admin
+// screens' reads under `/classes/{id}`, which the API opens to the owner
+// and admins only. Task edit and delete are the teacher task routes.
+export const ownClassService = {
+  getClass: async (id: string): Promise<AdminClass> => (await api.get<AdminClass>(`/classes/${id}/card`)).data,
+
+  listStudents: async (classId: string): Promise<ClassStudent[]> =>
+    (await api.get<ClassStudent[]>(`/classes/${classId}/students`)).data,
+
+  removeStudent: async (classId: string, studentId: string): Promise<void> => {
+    await api.delete(`/classes/${classId}/students/${studentId}`);
+  },
+
+  listTasks: async (classId: string): Promise<AdminTask[]> =>
+    (await api.get<AdminTask[]>(`/classes/${classId}/tasks`)).data,
+
+  createTask: async (classId: string, data: AdminTaskInput): Promise<AdminTask> =>
+    (await api.post<AdminTask>(`/classes/${classId}/tasks`, data)).data,
+
+  updateTask: async (id: string, data: AdminTaskInput): Promise<unknown> => (await api.put(`/tasks/${id}`, data)).data,
+
+  deleteTask: async (id: string): Promise<void> => {
+    await api.delete(`/tasks/${id}`);
+  },
+
+  listMaterials: async (classId: string): Promise<ClassMaterial[]> =>
+    (await api.get<ClassMaterial[]>(`/classes/${classId}/materials`)).data,
+
+  uploadMaterial: (classId: string, file: File): Promise<ClassMaterial> => uploadTo(`/classes/${classId}/materials`, file),
+
+  downloadMaterial: async (id: string): Promise<Blob> =>
+    (await api.get<Blob>(`/materials/${id}/download`, { responseType: "blob" })).data,
+
+  deleteMaterial: async (id: string): Promise<void> => {
+    await api.delete(`/materials/${id}`);
+  },
 };

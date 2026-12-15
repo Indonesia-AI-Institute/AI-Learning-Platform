@@ -38,6 +38,9 @@ const (
 	TypeSchedulerRun   = "scheduler:run"
 	// TypeTaskEnd locks one ended task's chats (E-3, E-4); payload TaskEnd.
 	TypeTaskEnd = "task:end"
+	// TypeClassifyChat classifies one chat on the ICAP scale (PRD p.27,
+	// WP-6); payload ClassifyChat.
+	TypeClassifyChat = "classify_chat"
 )
 
 // Sources: who enqueued a task (PRD p.38, SC-8). Sent as the task's
@@ -78,6 +81,8 @@ var typeLimits = map[string]limits{
 	TypeTaskImageSweep: {3, 5 * time.Minute},
 	TypeSchedulerRun:   {0, 5 * time.Minute},
 	TypeTaskEnd:        {3, 5 * time.Minute},
+	// Invalid output is retried up to 3 times (PRD p.27, JOB).
+	TypeClassifyChat: {ClassifyChatRetries, 5 * time.Minute},
 }
 
 var defaultLimits = limits{3, 10 * time.Minute}

@@ -291,6 +291,7 @@ type dashInsights struct {
 	chats       int64
 	waiting     int64
 	unreachable int64
+	failing     int64
 	attempts    []repository.AdminAttemptRow
 	names       map[uuid.UUID][]string
 }
@@ -308,6 +309,10 @@ func (f *dashInsights) AttemptsWaitingGrading(context.Context) (int64, error) { 
 
 func (f *dashInsights) UnreachableProviders(context.Context) (int64, error) {
 	return f.unreachable, nil
+}
+
+func (f *dashInsights) FailingClassifications(context.Context) (int64, error) {
+	return f.failing, nil
 }
 
 func (f *dashInsights) RecentAttempts(_ context.Context, limit int) ([]repository.AdminAttemptRow, error) {
@@ -349,7 +354,7 @@ func TestAdminDashboard(t *testing.T) {
 			{StartDate: day("2026-12-12"), EndDate: day("2027-01-31")}, // upcoming
 			{StartDate: day("2026-11-01"), EndDate: day("2026-12-10")}, // ended
 		},
-		chats: 37, waiting: 2, unreachable: 1,
+		chats: 37, waiting: 2, unreachable: 1, failing: 3,
 		attempts: []repository.AdminAttemptRow{
 			{AttemptID: uuid.New(), StudentID: studentA, StudentName: "Rani", MCScore: 7, MCMax: 10, EssayScore: 8, EssayMax: 10, IsFinal: true},
 			{AttemptID: uuid.New(), StudentID: studentB, StudentName: "Andi", MCScore: 6, MCMax: 10, EssayMax: 10},
@@ -377,8 +382,9 @@ func TestAdminDashboard(t *testing.T) {
 		{"attempts waiting for grading", d.NeedsAttention.AttemptsWaitingGrading == 2},
 		{"unreachable provider connections", d.NeedsAttention.UnreachableProviders != nil && *d.NeedsAttention.UnreachableProviders == 1},
 		{"not available yet is null", strings.Contains(string(body), `"chats_completed_7d":null`) &&
-			strings.Contains(string(body), `"icap_mix":null`) &&
-			strings.Contains(string(body), `"failing_classification_jobs":null`)},
+			strings.Contains(string(body), `"icap_mix":null`)},
+		// The Admin alert for ICAP jobs that failed after retries (JOB, WP-6).
+		{"failing classification jobs", strings.Contains(string(body), `"failing_classification_jobs":3`)},
 		{"4 newest pending, pending only", len(d.PendingRegistrations) == 4 && users.asked != nil &&
 			users.asked.Status != nil && *users.asked.Status == model.StatusPending},
 		{"final attempt has score and percent", len(d.RecentAttempts) == 2 && d.RecentAttempts[0].Score != nil &&

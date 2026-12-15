@@ -29,7 +29,7 @@ repository/storage/          file bytes in an S3 bucket (MinIO); storage.Memory 
 repository/llm/              every AI call, over github.com/voocel/litellm (PRD p.9, D-023): Chat
                              Completions via its compat provider (openai, gemini, custom), openrouter,
                              anthropic; task images as inline image blocks (D-012)
-repository/agent/            direct and socratic tutors, prompt classifier; prompts/ embeds their YAML
+repository/agent/            direct and socratic tutors; prompts/ embeds their YAML
 model/                       entities (the Alembic schema) and response bodies
 utils/                       config, DB, JWT, passwords, pydantic-compatible validation and JSON
 utils/guardrail/             keyword banlist
@@ -114,7 +114,7 @@ container, so the image's `HEALTHCHECK` works for all three.
 
 | Job | Cron | Does |
 |---|---|---|
-| `ended_task_check` | `*/15 * * * *` | E-1..E-6 (D-024): enqueues `task:end` (ID `task_end:<task>:<end unix>`) for each task whose end (due date, else class end 23:59 WIB) has passed and is not processed; the worker completes its open chats as `TASK_END` and marks the task. Classifying them on the queue is WP-6 |
+| `ended_task_check` | `*/15 * * * *` | E-1..E-6 (D-024): enqueues `task:end` (ID `task_end:<task>:<end unix>`) for each task whose end (due date, else class end 23:59 WIB) has passed and is not processed; the worker completes its open chats as `TASK_END` and marks the task (each completed chat is queued for ICAP). Then it re-queues stuck ICAP chats: Pending for over 1 h, and Failed for over 1 h with fewer than 3 re-runs (WP-6) |
 | `task_image_sweep` | `0 * * * *` | enqueues `task_images:sweep` (ID per tick); the worker deletes task images no save used within 24 h (D-012 E-4) |
 
 Adding a job: add it to `scheduler.Jobs`; adding a task type: a constant
@@ -230,7 +230,7 @@ Alembic revision `0b4656e6c1bd`, which backfilled every existing account as
 | `POST /auth/change-password` | signed in | `current_password`, `new_password`; clears `must_change_password` |
 | `GET /admin/users` | admin | filters `status`, `role`, `q` (name, email, ID), `skip`, `limit` |
 | `GET /admin/users/summary` | admin | counts by status, active counts by role, classes |
-| `GET /admin/dashboard` | admin | PRD A-1/DASH (D-021): `people` (active by role, pending), `classes` (active, upcoming, ended from dates), `activity.chats_started_7d` (last 7 school days), `needs_attention` (pending registrations, attempts waiting for grading), the 4 newest `pending_registrations` and `recent_attempts` (score only when final); `chats_completed_7d`, `icap_mix`, `unreachable_providers` and `failing_classification_jobs` are `null` until their WPs |
+| `GET /admin/dashboard` | admin | PRD A-1/DASH (D-021): `people` (active by role, pending), `classes` (active, upcoming, ended from dates), `activity.chats_started_7d` (last 7 school days), `needs_attention` (pending registrations, attempts waiting for grading, `unreachable_providers`, `failing_classification_jobs`: chats whose ICAP job failed after its retries), the 4 newest `pending_registrations` and `recent_attempts` (score only when final); `chats_completed_7d` and `icap_mix` are `null` until their WPs |
 | `GET /admin/users/{id}` | admin | one account with its classes, last status change (and who made it), session and prompt totals; for students `literacy` (`status` not_taken, in_progress, grading or final; `score`, `max_score`, `percent` only when final) and the 3 newest `recent_chats`; for everyone `role_options` (each role `allowed` or blocked with the `reason` ChangeRole would give) |
 | `POST /admin/users` | admin | creates an active account of any role; `id_number` required, optional `password` (8+ characters, letters and digits) or a generated one; returns it once as `temporary_password` |
 | `POST /admin/users/{id}/approve` | admin | pending or rejected → active; optional body `role` (`teacher` or `student`) changes the requested role in the same transaction (PRD R-7) |
@@ -406,15 +406,52 @@ the copy in the student's class.
 | `GET/POST /admin/classes/{id}/materials` | admin | list; upload one multipart `file` (`201`) |
 | `GET /admin/materials/{id}/download`, `DELETE /admin/materials/{id}` | admin | the stored file; delete it |
 | `GET /admin/classes/{id}/students`, `DELETE …/students/{student_id}` | admin | enrolled students with `chats_count`; remove one |
-| `GET /admin/classes/{id}/chats`, `GET …/chats/{student_id}/{task_id}` | admin | one row per student and task; that chat's transcript (the web app hides this tab until WP-6) |
 | `POST /classes/`, `GET /classes/`, `GET/PUT/DELETE /classes/{id}` | teacher (own), admin | the same class fields; a teacher is the owner |
 | `GET /classes/school?state=&q=` | teacher, admin | every school class as a card (PRD T-1), with `mine` when the viewer manages it (T-2) |
 | `POST /classes/{id}/copy` | teacher, admin | copy any class (above); `201` with the new class's card; `404` unknown class, `409` name taken, `403` a teacher naming another owner |
 | `POST /classes/{id}/invite-code` | teacher (own), admin | the admin route's rules for a class the user manages (D-018) |
+| `GET /classes/{id}/card`, `GET /classes/{id}/students`, `DELETE …/students/{student_id}`, `GET/POST /classes/{id}/tasks` | teacher (own), admin | the teacher class detail (WP-8, D-030): the admin routes' handlers behind an owner check (`AdminCatalogService.ManagedClass`: `403` "Access denied." for another teacher, `404` "Class not found."); a teacher edits and deletes tasks with `PUT/DELETE /tasks/{id}` |
+| `GET/POST /classes/{id}/materials`, `GET /materials/{id}/download`, `DELETE /materials/{id}` | teacher (own), admin | the Materials tab; `MaterialService` checks `Manages` |
 | `POST /tasks/class/{class_id}`, `GET /tasks/class/{class_id}` | teacher (own) / enrolled student | create / list a class's tasks |
 | `POST /enrollments/join` | student | `{"code": "..."}`; the only way into a class (D-007: there is no enrol-by-class-ID route) |
 | `POST /classes/{class_id}/task-images` | teacher (own), admin | one multipart `file`; `201 {id, url}`. Under `/classes`, not `/admin`, so the owning teacher's editor can use it too |
 | `GET /task-images/{id}` | class admin, owner, enrolled student | the image, `Cache-Control: private, immutable`, `nosniff` |
+
+## ICAP classification (PRD I-1..I-10, JOB, REV; WP-6, D-028)
+
+One ICAP level per completed chat (Interactive, Constructive, Active,
+Passive; sent in lower case), never per prompt: the per-prompt
+classifier and its `/analytics/*/classifications` routes are gone
+(D-028 Q-2). Students never see a level, a reason or a revision.
+
+- **The job.** A chat that completes (the student's Complete task, or
+  the task end) is queued as `classify_chat` (ID `classify_chat:<chat>`,
+  queue `critical`, 3 retries; `ICAPQueue`). The worker
+  (`ICAPService.Classify`) sends the transcript (completed messages,
+  `[YYYY-MM-DD HH:MM] Student|Tutor: …` in WIB) with the task's title
+  and instructions to the ICAP classifier model and prompt from Admin
+  Settings (`JobTarget("icap")`) and expects `{"level", "reason"}`.
+  Over 60,000 characters it sends parts and keeps the level that covers
+  most student prompts (a tie goes to the higher level).
+- **States.** `ai_status` is `pending`, `ready` or `failed`; teachers see
+  Failed as Pending (p.27). A failed job keeps a Ready result. With no
+  model set, the chat stays Pending (`ai_error = no_model`). A re-run
+  replaces the AI level only if the transcript changed
+  (`ai_source_hash`).
+- **Re-runs.** `ended_task_check` re-queues chats Pending for over 1 h
+  and chats Failed for over 1 h with fewer than 3 re-runs
+  (`ai_requeues`); a Settings save that changes any `icap.*` field
+  re-queues every Failed chat.
+- **Revision.** The class owner or an Admin sets a level and a reason of
+  10–500 characters, while Pending too. The AI result is kept; the
+  teacher's level wins (`effective_level`, a generated column), and
+  every save is kept in `chat_classification_revisions`.
+
+| Route | Access | Does |
+|---|---|---|
+| `GET /classes/{class_id}/chats?search=&task_id=&classifier=&skip=&limit=` | class owner, admin | the Chats tab: one row per chat with student, ID, task, `prompts`, `level` (effective), `classifier` (`AI` or `Teacher`), `ai_status` (`Pending` or `Ready`), `last_active`; `classifier` is `all`, `ai` or `teacher`; 20 a page |
+| `GET /chats/{chat_id}/review` | class owner, admin | the review modal: student, task, messages, `ai` (status, level, reason, at), `revision` (level, reason, who, when) or `null`, `classifier` |
+| `PUT /chats/{chat_id}/revision` | class owner, admin | `level`, `reason` (10–500 characters); `400` "Choose a level." or "Enter a reason of 10 to 500 characters.", `403` another teacher, `404` "Chat not found."; returns the review |
 
 ## Admin Settings: AI providers (PRD P-1..P-5, D-027)
 

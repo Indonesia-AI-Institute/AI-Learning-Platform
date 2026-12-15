@@ -187,14 +187,15 @@ describe("AdminClassDetailScreen", () => {
     return renderWith(<AdminClassDetailScreen classId="k-1" />);
   }
 
-  it("shows the owner and dates, with Students, Tasks and Materials tabs and no Chats tab until WP-6", async () => {
+  it("shows the owner and dates, with Students, Tasks, Materials and Chats tabs (WP-6)", async () => {
     setup();
     expect(await screen.findByText("13 Jul 2026 to 20 Dec 2026")).toBeInTheDocument();
     expect(screen.getAllByText("Ratna Dewi").length).toBeGreaterThan(0);
     expect(screen.getByRole("tab", { name: /Students/ })).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: /Tasks/ })).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: /Materials/ })).toBeInTheDocument();
-    expect(screen.queryByRole("tab", { name: /Chats/ })).toBeNull();
+    // The Chats count is the tasks' chats_count summed (4 + 0).
+    expect(await screen.findByRole("tab", { name: "Chats 4" })).toBeInTheDocument();
     expect(screen.queryByRole("tab", { name: /Course/ })).toBeNull();
   });
 
@@ -225,8 +226,8 @@ describe("AdminClassDetailScreen", () => {
     expect(within(screen.getByText("Free fall").closest("tr")!).getByText("No due date")).toBeInTheDocument();
     // The excerpt is the instructions' text, never their HTML.
     expect(within(row).getByText("Ramps Work through the ramp problems.")).toBeInTheDocument();
-    // D-008: no "Chats (n)" until WP-6.
-    expect(screen.queryByRole("button", { name: /Chats \(/ })).toBeNull();
+    // PRD T-9: each task shows its chat count.
+    expect(within(row).getByRole("button", { name: "Show chats for Inclined planes" })).toHaveTextContent("Chats (4)");
 
     await user.click(within(row).getByRole("button", { name: "Delete Inclined planes" }));
     const dialog = await screen.findByRole("dialog");

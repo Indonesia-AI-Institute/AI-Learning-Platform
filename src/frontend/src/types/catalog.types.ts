@@ -110,32 +110,3 @@ export interface ClassStudent {
   literacy_grading: boolean;
   icap: IcapShares | null;
 }
-
-/** One student's chats on one task, every session taken together. */
-export interface ClassChat {
-  student_id: string;
-  student_name: string;
-  id_number: string | null;
-  task_id: string;
-  task_title: string;
-  sessions: number;
-  prompts: number;
-  last_at: string | null;
-  icap: IcapShares | null;
-}
-
-export interface TranscriptMessage {
-  session_id: string;
-  role: "user" | "assistant";
-  content: string;
-  created_at: string;
-  /** A reply cut off part way: the stream failed or the student left. */
-  interrupted: boolean;
-  icap_level: string | null;
-}
-
-export interface ClassChatTranscript {
-  chat: ClassChat;
-  class_name: string;
-  messages: TranscriptMessage[];
-}

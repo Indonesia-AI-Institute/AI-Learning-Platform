@@ -70,6 +70,20 @@ func (s *AdminCatalogService) Class(ctx context.Context, id uuid.UUID) (*reposit
 	return row, nil
 }
 
+// ManagedClass is a class the user may manage: its owner teacher or an
+// admin (the owner routes of the class detail, WP-8). Another teacher gets
+// "Access denied.", like every other class they do not own.
+func (s *AdminCatalogService) ManagedClass(ctx context.Context, user *model.User, id uuid.UUID) (*repository.ClassRow, error) {
+	row, err := s.Class(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if !user.Manages(&model.Class{ID: row.ID, OwnerID: row.OwnerID}) {
+		return nil, permissionErr("Access denied.")
+	}
+	return row, nil
+}
+
 func (s *AdminCatalogService) CreateClass(ctx context.Context, admin *model.User, in ClassInput) (*repository.ClassRow, error) {
 	c, err := s.classes.Create(ctx, admin, in)
 	if err != nil {
@@ -256,30 +270,4 @@ func (s *AdminCatalogService) RemoveStudent(ctx context.Context, classID, studen
 		return valueErr(msgNoStudent)
 	}
 	return nil
-}
-
-func (s *AdminCatalogService) Chats(ctx context.Context, classID uuid.UUID) ([]repository.ClassChatRow, error) {
-	if _, err := s.Class(ctx, classID); err != nil {
-		return nil, err
-	}
-	return s.catalog.Chats(ctx, classID)
-}
-
-// Transcript is one chat row's messages: the row must be in the class's
-// chats (a task of the class).
-func (s *AdminCatalogService) Transcript(ctx context.Context, classID, studentID, taskID uuid.UUID) (*repository.ClassChatRow, []repository.TranscriptMessage, error) {
-	rows, err := s.Chats(ctx, classID)
-	if err != nil {
-		return nil, nil, err
-	}
-	for i := range rows {
-		if rows[i].StudentID == studentID && rows[i].TaskID == taskID {
-			msgs, err := s.catalog.Transcript(ctx, studentID, taskID)
-			if err != nil {
-				return nil, nil, err
-			}
-			return &rows[i], msgs, nil
-		}
-	}
-	return nil, nil, valueErr("Chat not found.")
 }

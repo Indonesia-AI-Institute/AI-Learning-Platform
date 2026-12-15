@@ -41,13 +41,38 @@ type DueTaskEnds interface {
 	Due(ctx context.Context, now time.Time) ([]queue.TaskEnd, error)
 }
 
+// DueChats finds the completed chats to classify again: Pending for over
+// an hour, or Failed under the re-run limit (PRD p.28, D-028 Q-3);
+// service.ICAPQueue.
+type DueChats interface {
+	Due(ctx context.Context, now time.Time) ([]queue.Task, error)
+}
+
+// enqueueAll queues the tasks; an ID already queued counts as found, not
+// enqueued.
+func enqueueAll(ctx context.Context, q queue.Enqueuer, tasks []queue.Task) (int, error) {
+	enqueued := 0
+	for _, t := range tasks {
+		err := q.Enqueue(ctx, t)
+		switch {
+		case errors.Is(err, queue.ErrAlreadyQueued):
+		case err != nil:
+			return enqueued, err
+		default:
+			enqueued++
+		}
+	}
+	return enqueued, nil
+}
+
 // Jobs is every registered job.
-func Jobs(q queue.Enqueuer, ends DueTaskEnds) []Job {
+func Jobs(q queue.Enqueuer, ends DueTaskEnds, chats DueChats) []Job {
 	return []Job{
 		{
 			// E-1..E-5: one task:end job per ended, unprocessed task; the
-			// worker locks its chats. Re-queuing chats stuck in Pending
-			// comes with the ICAP pipeline (WP-6).
+			// worker locks its chats and queues each for classification.
+			// Then the chats stuck in Pending for over an hour, and Failed
+			// ones under the re-run limit, are queued again (PRD p.28).
 			Name: EndedTaskCheck,
 			Cron: "*/15 * * * *",
 			Find: func(ctx context.Context, tick time.Time) (int, int, error) {
@@ -55,18 +80,20 @@ func Jobs(q queue.Enqueuer, ends DueTaskEnds) []Job {
 				if err != nil {
 					return 0, 0, err
 				}
-				enqueued := 0
-				for _, d := range due {
-					err := q.Enqueue(ctx, d.Task(queue.SourceScheduler))
-					switch {
-					case errors.Is(err, queue.ErrAlreadyQueued):
-					case err != nil:
-						return len(due), enqueued, err
-					default:
-						enqueued++
-					}
+				tasks := make([]queue.Task, len(due))
+				for i, d := range due {
+					tasks[i] = d.Task(queue.SourceScheduler)
 				}
-				return len(due), enqueued, nil
+				enqueued, err := enqueueAll(ctx, q, tasks)
+				if err != nil {
+					return len(tasks), enqueued, err
+				}
+				stuck, err := chats.Due(ctx, tick)
+				if err != nil {
+					return len(tasks), enqueued, err
+				}
+				n, err := enqueueAll(ctx, q, stuck)
+				return len(tasks) + len(stuck), enqueued + n, err
 			},
 		},
 		{

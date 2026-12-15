@@ -74,10 +74,27 @@ func notFoundOr400(err error) error {
 	return serviceError(err, http.StatusBadRequest)
 }
 
-func chatResponse(r *repository.ClassChatRow) model.ClassChatResponse {
-	return model.ClassChatResponse{StudentID: r.StudentID, StudentName: r.StudentName, IDNumber: r.IDNumber,
-		TaskID: r.TaskID, TaskTitle: r.TaskTitle, Sessions: r.Sessions, Prompts: r.Prompts, LastAt: utils.PyTimePtr(r.LastAt)}
+// ---- the owner routes of the class detail (WP-8)
+
+// asOwner runs an admin handler for the class's owner teacher or an
+// admin; anyone else is refused before it runs.
+func (h *CatalogHandler) asOwner(c echo.Context, next echo.HandlerFunc) error {
+	var errs utils.Errors
+	id := pathUUID(c, &errs, "class_id")
+	if err := errs.Err(); err != nil {
+		return err
+	}
+	if _, err := h.svc.ManagedClass(c.Request().Context(), middleware.CurrentUser(c), id); err != nil {
+		return serviceError(err, http.StatusNotFound)
+	}
+	return next(c)
 }
+
+func (h *CatalogHandler) OwnClass(c echo.Context) error         { return h.asOwner(c, h.GetClass) }
+func (h *CatalogHandler) OwnStudents(c echo.Context) error      { return h.asOwner(c, h.ListStudents) }
+func (h *CatalogHandler) OwnRemoveStudent(c echo.Context) error { return h.asOwner(c, h.RemoveStudent) }
+func (h *CatalogHandler) OwnTasks(c echo.Context) error         { return h.asOwner(c, h.ListTasks) }
+func (h *CatalogHandler) OwnCreateTask(c echo.Context) error    { return h.asOwner(c, h.CreateTask) }
 
 // ---- tasks
 
@@ -409,48 +426,4 @@ func (h *CatalogHandler) RemoveStudent(c echo.Context) error {
 		return serviceError(err, http.StatusNotFound)
 	}
 	return c.NoContent(http.StatusNoContent)
-}
-
-func (h *CatalogHandler) ListChats(c echo.Context) error {
-	var errs utils.Errors
-	id := pathUUID(c, &errs, "class_id")
-	if err := errs.Err(); err != nil {
-		return err
-	}
-	rows, err := h.svc.Chats(c.Request().Context(), id)
-	if err != nil {
-		return serviceError(err, http.StatusNotFound)
-	}
-	out := make([]model.ClassChatResponse, len(rows))
-	for i := range rows {
-		out[i] = chatResponse(&rows[i])
-	}
-	return c.JSON(http.StatusOK, out)
-}
-
-func (h *CatalogHandler) ChatTranscript(c echo.Context) error {
-	var errs utils.Errors
-	classID := pathUUID(c, &errs, "class_id")
-	studentID := pathUUID(c, &errs, "student_id")
-	taskID := pathUUID(c, &errs, "task_id")
-	if err := errs.Err(); err != nil {
-		return err
-	}
-	ctx := c.Request().Context()
-	row, msgs, err := h.svc.Transcript(ctx, classID, studentID, taskID)
-	if err != nil {
-		return serviceError(err, http.StatusNotFound)
-	}
-	class, err := h.svc.Class(ctx, classID)
-	if err != nil {
-		return serviceError(err, http.StatusNotFound)
-	}
-	out := model.ClassChatTranscriptResponse{Chat: chatResponse(row), ClassName: class.Name,
-		Messages: make([]model.TranscriptMessageResponse, len(msgs))}
-	for i, m := range msgs {
-		out.Messages[i] = model.TranscriptMessageResponse{SessionID: m.SessionID, Role: m.Role.APIValue(),
-			Content: m.Content, CreatedAt: utils.PyTime{Time: m.CreatedAt},
-			Interrupted: m.Role == model.MessageRoleAssistant && m.Status != model.MessageCompleted}
-	}
-	return c.JSON(http.StatusOK, out)
 }

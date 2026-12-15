@@ -83,5 +83,6 @@ class User(BaseModel, SoftDeleteMixin):
     chat_sessions = relationship(
         "ChatSession",
         back_populates="student",
-        cascade="all, delete-orphan"
+        cascade="all, delete-orphan",
+        foreign_keys="ChatSession.student_id",
     )

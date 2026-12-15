@@ -1,6 +1,69 @@
 # CHANGELOG
 
 
+## v3.3.0 (2026-12-15)
+
+### Features
+
+- Ai essay grading for the literacy test (WP-7, PRD A-7..A-9, AS-6, P-5, D-029)
+  ([`4b3424e`](https://github.com/Indonesia-AI-Institute/AI-Learning-Platform/commit/4b3424ee9a5c710e0cf58f56de374416d56145a3))
+
+Schema f3c9a2d8e4b1: literacy_answers gains ai_model, ai_queued_at and ai_error, and an index for
+  the sweep.
+
+Submit queues every essay as grade_essay:<answer> (critical, 3 retries, 2 min) after its
+  transaction; a queue that is down does not fail the submit. The worker sends the Essay grader
+  prompt, model and connection from Admin Settings with the question as text, its rubric, the
+  maximum score and the answer, and expects {"score", "feedback"}: 0 to the maximum, rounded with
+  halves up, feedback non-empty and cut at 1,000 characters; anything else is retried. The grade is
+  saved through UpdateAnswer, so the attempt's score and final flag move in the same transaction.
+  After the last retry the essay is Failed (Needs manual grading); a grader's revision made while
+  Pending stays Revised; no model keeps it Pending. A blank essay scores 0 with "No answer was
+  given." and no AI call. essay_grading_check (every 15 min) re-queues essays still Pending an hour
+  after they were queued. The student's API never carries AI fields, feedback or revisions
+  (TestTestResponsePrivacy).
+
+Known: a question's literacy images are not sent to the grader, only its text.
+
+E2E: evidence/2026-12-15-essay-grading (16/16, one real grading on the free model; the grader's
+  revision moves the total and keeps the AI grade).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+- Icap classification per chat and the teacher class detail with the Chats tab (WP-6, WP-8, PRD
+  I-1..I-10, JOB, REV, TS-1..TS-7, D-028, D-030)
+  ([`cc7f36a`](https://github.com/Indonesia-AI-Institute/AI-Learning-Platform/commit/cc7f36a0bd70b8c5a18f054e94805c1db0675939))
+
+Schema e5b8c3d1f7a2: chat_sessions gains the ICAP record (ai_status, ai_level, ai_reason, ai_model,
+  ai_prompt_version, ai_source_hash, ai_queued_at, ai_failed_at, ai_requeues, ai_error), the
+  teacher's revision and effective_level (generated: the teacher's level, else the AI's);
+  chat_classification_revisions keeps every save.
+
+ICAP job (WP-6): a completed chat (Complete task or the task end) is queued as classify_chat:<chat>
+  on critical with 3 retries. The worker sends the transcript, task title and instructions to the
+  ICAP classifier model and prompt from Admin Settings and expects {"level", "reason"}; over 60,000
+  characters it sends parts and keeps the level covering most student prompts. A failed job saves
+  Failed and returns nil; no model keeps it Pending. ended_task_check re-queues chats Pending for
+  over 1 h and Failed ones under 3 re-runs; a Settings save that changes icap.* re-queues every
+  Failed chat. The per-prompt classifier, its goroutine and the /analytics/*/classifications routes
+  are gone (D-028 Q-2); the admin Dashboard counts failing classification jobs.
+
+Teacher class detail (WP-8): /classes/[classId] is one ClassDetailScreen for teachers and admins
+  (header with Edit, Delete and Get Invitation Code; tabs Students, Tasks, Materials and Chats with
+  counts). The owner routes (card, students, tasks, materials) reuse the admin catalog handlers
+  behind an owner check (AdminCatalogService.ManagedClass). The Chats tab lists one row per chat
+  (search, task picker, classifier filter, 10/20/50 a page); the review dialog shows the prompts,
+  the transcript, the AI result and the teacher's revision, revised with a level and a 10-500
+  character reason, while Pending too. Students never see ICAP. The old /tasks create and edit pages
+  and /classes/[id]/edit only redirect.
+
+E2E: evidence/2026-12-15-wp6-wp8 (27/27, real classifications) and
+  evidence/2026-12-15-wp8-teacher-crud (22/22, New task, Edit, Delete, material upload and download,
+  invitation code).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+
 ## v3.2.0 (2026-12-14)
 
 ### Bug Fixes

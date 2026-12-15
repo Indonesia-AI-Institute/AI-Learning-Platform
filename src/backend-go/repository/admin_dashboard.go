@@ -59,6 +59,9 @@ type AdminInsightsRepository interface {
 	// UnreachableProviders counts AI provider connections whose last test
 	// failed (DASH, P-1).
 	UnreachableProviders(ctx context.Context) (int64, error)
+	// FailingClassifications counts chats whose ICAP job failed after its
+	// retries (DASH, JOB: the Admin alert).
+	FailingClassifications(ctx context.Context) (int64, error)
 	// RecentAttempts is the newest submitted attempts, newest first.
 	RecentAttempts(ctx context.Context, limit int) ([]AdminAttemptRow, error)
 	// ClassNames is each student's class names, by name.
@@ -100,6 +103,12 @@ func (r *adminInsightsRepository) AttemptsWaitingGrading(ctx context.Context) (i
 func (r *adminInsightsRepository) UnreachableProviders(ctx context.Context) (int64, error) {
 	var n int64
 	err := r.db.WithContext(ctx).Table("ai_connections").Where("status = 'unreachable'").Count(&n).Error
+	return n, err
+}
+
+func (r *adminInsightsRepository) FailingClassifications(ctx context.Context) (int64, error) {
+	var n int64
+	err := r.db.WithContext(ctx).Table("chat_sessions").Where("ai_status = 'failed'").Count(&n).Error
 	return n, err
 }
 

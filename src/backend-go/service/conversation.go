@@ -28,15 +28,12 @@ const (
 	flushChars = 20
 	// historyLimit is how many messages the history endpoints return.
 	historyLimit = 50
-	// classifyTimeout bounds the background classification call.
-	classifyTimeout = 3 * time.Minute
 )
 
 type ConversationService struct {
 	sessions   *SessionService
 	history    repository.ChatHistoryRepository
 	agents     *agent.Registry
-	classifier *agent.Classifier
 	analytics  *AnalyticsService
 	tutors     *TutorAgentService
 	images     TutorImageLoader
@@ -87,8 +84,8 @@ func withImages(msgs []llm.Message, imgs []llm.Image) []llm.Message {
 }
 
 func NewConversationService(sessions *SessionService, history repository.ChatHistoryRepository, agents *agent.Registry,
-	classifier *agent.Classifier, analytics *AnalyticsService, tutors *TutorAgentService) *ConversationService {
-	return &ConversationService{sessions: sessions, history: history, agents: agents, classifier: classifier,
+	analytics *AnalyticsService, tutors *TutorAgentService) *ConversationService {
+	return &ConversationService{sessions: sessions, history: history, agents: agents,
 		analytics: analytics, tutors: tutors}
 }
 
@@ -178,8 +175,9 @@ type SessionStream struct {
 	started     time.Time
 }
 
-// StartSessionStream records the student's message, starts classifying it
-// in the background, and opens the tutor's reply stream. Everything that
+// StartSessionStream records the student's message and opens the tutor's
+// reply stream. The chat is classified once, as a whole, after it is
+// completed (ICAP, WP-6), never per message (D-003). Everything that
 // can fail before the first token fails here, so the caller can still
 // answer with an HTTP error instead of a broken stream.
 func (c *ConversationService) StartSessionStream(ctx context.Context, user *model.User, sessionID uuid.UUID,
@@ -217,8 +215,6 @@ func (c *ConversationService) StartSessionStream(ctx context.Context, user *mode
 		return nil, err
 	}
 
-	go c.classify(userMsg, sess, content)
-
 	started := time.Now()
 	stream, err := ag.OpenStream(ctx, msgs)
 	if err != nil {
@@ -226,17 +222,6 @@ func (c *ConversationService) StartSessionStream(ctx context.Context, user *mode
 		return nil, err
 	}
 	return &SessionStream{c: c, stream: stream, assistantID: assistant.ID, started: started}, nil
-}
-
-// classify never fails the chat; a failed classification is stored as
-// "no category", as in the Python backend.
-func (c *ConversationService) classify(msg *model.ChatHistory, sess *model.ChatSession, content string) {
-	ctx, cancel := context.WithTimeout(context.Background(), classifyTimeout)
-	defer cancel()
-	flags := c.classifier.Classify(ctx, content)
-	if err := c.analytics.SaveClassification(ctx, msg, sess, flags); err != nil {
-		log.Warn().Err(err).Msg("conversation.classification_failed")
-	}
 }
 
 func (c *ConversationService) abort(ctx context.Context, messageID uuid.UUID) {

@@ -3,6 +3,7 @@ package handler
 import (
 	"encoding/json"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/labstack/echo/v4"
@@ -137,6 +138,59 @@ func TestTestErrorStatus(t *testing.T) {
 			he, ok := testError(tc.err).(*utils.HTTPError)
 			if !ok || he.Status != tc.want {
 				t.Errorf("got %v, want %d", tc.err, tc.want)
+			}
+		})
+	}
+}
+
+// PRD p.17 Visibility (WP-7): the student's own test response carries the
+// status and, once final, the score; never the AI's feedback, its model or
+// prompt, nor a grader's revision.
+func TestTestResponsePrivacy(t *testing.T) {
+	essay := 3
+	total := 80
+	for _, tc := range []struct {
+		name string
+		view service.TestView
+	}{
+		{"submitted, still grading", service.TestView{State: service.TestSubmitted,
+			Result: &service.TestResult{MCScore: 1, MCMax: 1, EssayMax: 4}}},
+		{"final", service.TestView{State: service.TestSubmitted,
+			Result: &service.TestResult{MCScore: 1, MCMax: 1, EssayScore: &essay, EssayMax: 4, Final: true, Total: &total}}},
+		{"in progress", service.TestView{State: service.TestInProgress,
+			Questions: []service.TestQuestion{{Position: 1, Type: "ESSAY", Prompt: "<p>Why?</p>", MaxScore: 4}}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body, err := json.Marshal(testResponse(&tc.view))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var keys []string
+			var walk func(v any)
+			walk = func(v any) {
+				switch x := v.(type) {
+				case map[string]any:
+					for k, val := range x {
+						keys = append(keys, k)
+						walk(val)
+					}
+				case []any:
+					for _, val := range x {
+						walk(val)
+					}
+				}
+			}
+			var doc any
+			if err := json.Unmarshal(body, &doc); err != nil {
+				t.Fatal(err)
+			}
+			walk(doc)
+			for _, k := range keys {
+				for _, banned := range []string{"ai_", "feedback", "revis", "reason", "grading_status", "rubric"} {
+					if strings.Contains(k, banned) {
+						t.Errorf("key %q in the student's response: %s", k, body)
+					}
+				}
 			}
 		})
 	}

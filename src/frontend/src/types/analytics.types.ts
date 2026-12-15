@@ -11,6 +11,7 @@ export interface StudentAnalytics {
 
 export interface StudentAnalyticsSummary {
   student_id: string;
+  student_name: string;
   total_sessions: number;
   total_prompts: number;
   total_tokens: number;

@@ -91,13 +91,14 @@ export default function TaskDetailPage() {
               </div>
             )}
 
-            {isTeacher && (
+            {/* Tasks are edited on the class detail's Tasks tab (D-030 Q-4). */}
+            {isTeacher && task?.class_info && (
               <Button
                 variant="secondary"
                 size="sm"
-                onClick={() => router.push(`/tasks/${taskId}/edit`)}
+                onClick={() => router.push(`/classes/${task.class_info!.id}`)}
               >
-                Edit task
+                Edit in class
               </Button>
             )}
           </>

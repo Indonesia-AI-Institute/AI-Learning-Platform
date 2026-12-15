@@ -27,10 +27,44 @@ type TaskEnder interface {
 	Process(ctx context.Context, taskID uuid.UUID) (int, error)
 }
 
+// Classifier runs the classify_chat job (PRD p.27, WP-6); lastTry says
+// no retry is left, so a failure is stored rather than returned.
+type Classifier interface {
+	Classify(ctx context.Context, chatID uuid.UUID, lastTry bool) error
+}
+
+// EssayGrader runs the grade_essay job (PRD p.17, WP-7); lastTry as for
+// Classifier.
+type EssayGrader interface {
+	Grade(ctx context.Context, answerID uuid.UUID, lastTry bool) error
+}
+
+// isLastTry is whether Asynq will not retry this run: the retries done
+// have reached the task's maximum. Outside a worker it is false.
+var isLastTry = func(ctx context.Context) bool {
+	retried, ok := asynq.GetRetryCount(ctx)
+	max, ok2 := asynq.GetMaxRetry(ctx)
+	return ok && ok2 && retried >= max
+}
+
 // NewMux registers the handler of every task type the worker runs.
-func NewMux(images Sweeper, ends TaskEnder) *asynq.ServeMux {
+func NewMux(images Sweeper, ends TaskEnder, icap Classifier, essays EssayGrader) *asynq.ServeMux {
 	mux := asynq.NewServeMux()
 	mux.HandleFunc(queue.TypePing, handlePing)
+	mux.HandleFunc(queue.TypeClassifyChat, func(ctx context.Context, t *asynq.Task) error {
+		var p queue.ClassifyChat
+		if err := json.Unmarshal(t.Payload(), &p); err != nil {
+			return fmt.Errorf("classify_chat payload: %v: %w", err, asynq.SkipRetry)
+		}
+		return icap.Classify(ctx, p.ChatID, isLastTry(ctx))
+	})
+	mux.HandleFunc(queue.TypeGradeEssay, func(ctx context.Context, t *asynq.Task) error {
+		var p queue.GradeEssay
+		if err := json.Unmarshal(t.Payload(), &p); err != nil {
+			return fmt.Errorf("grade_essay payload: %v: %w", err, asynq.SkipRetry)
+		}
+		return essays.Grade(ctx, p.AnswerID, isLastTry(ctx))
+	})
 	mux.HandleFunc(queue.TypeTaskEnd, func(ctx context.Context, t *asynq.Task) error {
 		var p queue.TaskEnd
 		if err := json.Unmarshal(t.Payload(), &p); err != nil {

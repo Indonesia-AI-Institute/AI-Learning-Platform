@@ -28,6 +28,17 @@ const (
 	EssayFailed   = "FAILED"
 )
 
+// Error codes of the grade_essay job (ai_error), as the ICAP job's.
+const (
+	EssayErrInvalidOutput = "invalid_output"
+	EssayErrProvider      = "provider_error"
+	EssayErrNoModel       = "no_model"
+)
+
+// EssayBlankFeedback is the AI feedback of a blank essay, graded 0 with no
+// AI call (D-029 Q-2).
+const EssayBlankFeedback = "No answer was given."
+
 // Review statuses of an attempt, derived from its essays (D-013 = A: the
 // PRD's statuses, not the design's "Reviewed").
 const (
@@ -83,12 +94,17 @@ type LiteracyAnswer struct {
 	AIFeedback      *string    `gorm:"column:ai_feedback"`
 	AIPromptVersion *int       `gorm:"column:ai_prompt_version"`
 	AIGradedAt      *time.Time `gorm:"column:ai_graded_at"`
-	RevisedScore    *int
-	RevisionReason  *string
-	RevisedBy       *uuid.UUID `gorm:"type:uuid"`
-	RevisedAt       *time.Time
-	CreatedAt       time.Time
-	UpdatedAt       time.Time
+	// The grade_essay job (WP-7, D-029): the model that graded it, when it
+	// was queued, and an error code (EssayErr*), never message text.
+	AIModel        *string    `gorm:"column:ai_model"`
+	AIQueuedAt     *time.Time `gorm:"column:ai_queued_at"`
+	AIError        *string    `gorm:"column:ai_error"`
+	RevisedScore   *int
+	RevisionReason *string
+	RevisedBy      *uuid.UUID `gorm:"type:uuid"`
+	RevisedAt      *time.Time
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
 }
 
 func (LiteracyAnswer) TableName() string { return "literacy_answers" }

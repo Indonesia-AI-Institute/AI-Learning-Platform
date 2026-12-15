@@ -106,8 +106,14 @@ type AISettingsService struct {
 	internalHosts []string
 	test          ConnectionTester
 	literacy      LiteracySettingsReader
-	now           func() time.Time
+	// icapChanged runs after a save that changed the ICAP connection, model
+	// or prompt: it queues every Failed classification again (D-028 Q-3).
+	icapChanged func(ctx context.Context) (int, error)
+	now         func() time.Time
 }
+
+// OnICAPChange sets what runs after the ICAP settings change.
+func (s *AISettingsService) OnICAPChange(f func(ctx context.Context) (int, error)) { s.icapChanged = f }
 
 func NewAISettingsService(repo repository.AISettingsRepository, box *utils.SecretBox, internalHosts []string,
 	test ConnectionTester, literacy LiteracySettingsReader) *AISettingsService {
@@ -588,6 +594,16 @@ func (s *AISettingsService) Save(ctx context.Context, admin *model.User, in Sett
 		if err := s.repo.SaveSettings(ctx, jobs, prompts, admin.ID,
 			repository.Audit{Actor: &admin.ID, Area: model.AuditSettings, Fields: fields}); err != nil {
 			return nil, err
+		}
+		if s.icapChanged != nil && slices.ContainsFunc(fields, func(f string) bool {
+			return strings.HasPrefix(f, model.PromptICAP+".")
+		}) {
+			// The save stands; a failed re-queue is retried by the sweep.
+			if n, err := s.icapChanged(context.WithoutCancel(ctx)); err != nil {
+				log.Error().Err(err).Msg("icap.requeue_failed")
+			} else if n > 0 {
+				log.Info().Int("chats", n).Msg("icap.requeued_after_settings")
+			}
 		}
 	}
 	return s.Get(ctx)

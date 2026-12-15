@@ -4,7 +4,6 @@ import (
 	"context"
 	"testing"
 
-	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/model"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/repository/llm"
 )
 
@@ -138,53 +137,6 @@ func TestSocraticStagePrompts(t *testing.T) {
 			got := a.promptFor(c.stage)
 			if got == "" || (c.other != "" && got == a.promptFor(c.other)) {
 				t.Fatalf("prompt for %s: %q", c.stage, got)
-			}
-		})
-	}
-}
-
-func TestParseClassification(t *testing.T) {
-	cases := []struct {
-		name    string
-		reply   string
-		want    model.ClassificationFlags
-		wantErr bool
-	}{
-		{"fenced, truthy values", "```json\n{\"explanation\": true, \"example\": 1, \"summary\": \"\", \"brainstorm\": [0]}\n```",
-			model.ClassificationFlags{Explanation: true, Example: true, Brainstorm: true}, false},
-		{"plain, padded", `  {"rewrite": true}  `, model.ClassificationFlags{Rewrite: true}, false},
-		{"array", "[true]", model.ClassificationFlags{}, true},
-		{"not JSON", "not json", model.ClassificationFlags{}, true},
-		{"single quotes", "{'a': 1}", model.ClassificationFlags{}, true},
-		{"empty", "", model.ClassificationFlags{}, true},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			f, err := parseClassification(c.reply)
-			if (err != nil) != c.wantErr || f != c.want {
-				t.Fatalf("got %+v %v, want %+v (error %v)", f, err, c.want, c.wantErr)
-			}
-		})
-	}
-}
-
-// The classifier never fails a chat: a reply it cannot read gives no flags.
-func TestClassifierNeverFails(t *testing.T) {
-	cases := []struct {
-		name  string
-		reply string
-		want  model.ClassificationFlags
-	}{
-		{"prose reply", "I think it's an explanation", model.ClassificationFlags{}},
-		{"empty reply", "", model.ClassificationFlags{}},
-		{"JSON reply", `{"summary": true}`, model.ClassificationFlags{Summary: true}},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			rec := &recorder{reply: c.reply}
-			flags := NewClassifier(svc(rec)).Classify(context.Background(), "why is the sky blue")
-			if flags != c.want || len(rec.msgs) != 1 || rec.msgs[0][1].Content != "Classify this student message:\n\nwhy is the sky blue" {
-				t.Fatalf("flags %+v, msgs %+v", flags, rec.msgs)
 			}
 		})
 	}

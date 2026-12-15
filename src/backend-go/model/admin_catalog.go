@@ -89,33 +89,3 @@ type ClassStudentResponse struct {
 	LiteracyGrading bool        `json:"literacy_grading"`
 	ICAP            *ICAPShares `json:"icap"`
 }
-
-type ClassChatResponse struct {
-	StudentID   uuid.UUID     `json:"student_id"`
-	StudentName string        `json:"student_name"`
-	IDNumber    *string       `json:"id_number"`
-	TaskID      uuid.UUID     `json:"task_id"`
-	TaskTitle   string        `json:"task_title"`
-	Sessions    int64         `json:"sessions"`
-	Prompts     int64         `json:"prompts"`
-	LastAt      *utils.PyTime `json:"last_at"`
-	ICAP        *ICAPShares   `json:"icap"`
-}
-
-type TranscriptMessageResponse struct {
-	SessionID uuid.UUID    `json:"session_id"`
-	Role      string       `json:"role"`
-	Content   string       `json:"content"`
-	CreatedAt utils.PyTime `json:"created_at"`
-	// Interrupted marks a reply cut off part way (the stream failed or the
-	// student left), so it is not read as the tutor's whole answer.
-	Interrupted bool `json:"interrupted"`
-	// ICAPLevel would be the prompt's level; null until ICAP exists.
-	ICAPLevel *string `json:"icap_level"`
-}
-
-type ClassChatTranscriptResponse struct {
-	Chat      ClassChatResponse           `json:"chat"`
-	ClassName string                      `json:"class_name"`
-	Messages  []TranscriptMessageResponse `json:"messages"`
-}

@@ -2,8 +2,8 @@
 
 A full-stack AI-tutoring platform: teachers run classes and their tasks,
 students chat with an LLM through session-based chat tied to a task, and
-a background classifier gives teachers prompt analytics with zero added
-latency for the student.
+a background job classifies each completed chat by ICAP level for the
+teacher with zero added latency for the student.
 
 This file is project memory for whoever (human or Claude) works anywhere
 in this repo. It covers the **whole monorepo** — orchestration, deployment,
@@ -216,16 +216,15 @@ don't "fix" them without a product decision:
 - **Placeholders until their features exist.** Class files (materials)
   are download only: the tutor does not read them and nothing indexes
   them (PRD T-11). The ICAP fields on the admin class
-  screens are always `null`, and so are the admin Dashboard's ICAP mix,
-  chats completed and failing classification jobs (shown "Not available
-  yet", D-021); Admin Settings has General and AI providers, Web search
-  and fetch comes with WP-5b (D-022). The ICAP classifier and Essay
-  grader models and prompts are saved (D-027), but their jobs come with
-  WP-6 and WP-7: today's per-prompt classifier still runs on the Chat
-  model. Students take the literacy test (D-019) from
-  the bank an admin writes (A-7, D-026), but essays stay Pending until AI
-  grading (WP-7). The admin class detail's Chats tab is built
-  but hidden until WP-6. The tutor sees a task's images only when the
+  screens are always `null`, and so are the admin Dashboard's ICAP mix
+  and chats completed (shown "Not available yet", D-021); Admin Settings
+  has General and AI providers, Web search and fetch comes with WP-5b
+  (D-022). The ICAP job classifies completed chats with the ICAP
+  classifier model (WP-6, D-028); teachers and admins read and revise
+  it on the class detail's Chats tab (WP-8, D-030). Students take the
+  literacy test (D-019) from the bank an admin writes (A-7, D-026); the
+  grade_essay job grades each essay with the Essay grader model (WP-7,
+  D-029), and graders revise it. The tutor sees a task's images only when the
   Chat model's "Accepts images" is on in Admin Settings (D-012, D-027);
   otherwise it gets their captions.
 - **No rate limiting anywhere** (login, register, chat streaming). Needs a

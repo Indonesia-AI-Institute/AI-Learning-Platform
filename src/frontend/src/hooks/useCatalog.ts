@@ -1,9 +1,11 @@
 "use client";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { catalogService } from "@/services/catalog.service";
+import { catalogService, ownClassService } from "@/services/catalog.service";
 import { classService } from "@/services/class.service";
-import type { AdminClassInput, AdminTaskInput, ClassCopyInput, ClassScope, InviteCode } from "@/types/catalog.types";
+import type {
+  AdminClass, AdminClassInput, AdminTask, AdminTaskInput, ClassCopyInput, ClassMaterial, ClassScope, ClassStudent, InviteCode,
+} from "@/types/catalog.types";
 
 // Query keys of the admin classes screens. Counts on one screen depend on
 // writes made on another (a task changes its class's card, a removed
@@ -14,13 +16,12 @@ export const catalogKeys = {
   classes: ["adminClasses"] as const,
   class: (id: string) => ["adminClass", id] as const,
   students: (id: string) => ["adminClassStudents", id] as const,
-  chats: (id: string) => ["adminClassChats", id] as const,
   schoolClasses: ["schoolClasses"] as const,
 };
 
 const CATALOG_ROOTS = [
   "adminClassTasks", "adminClassMaterials",
-  "adminClasses", "adminClass", "adminClassStudents", "adminClassChats",
+  "adminClasses", "adminClass", "adminClassStudents", "classChats", "chatReview",
   "schoolClasses", "myClasses", "teacherDashboard",
 ];
 
@@ -33,20 +34,44 @@ function useRefresh() {
   };
 }
 
-export function useTaskMutations(classId: string) {
+// The class detail's reads and writes: the admin's `/admin/...` routes, or
+// the owner teacher's `/classes/{id}/...` ones (WP-8, D-030).
+interface DetailRoutes {
+  getClass: (id: string) => Promise<AdminClass>;
+  listStudents: (classId: string) => Promise<ClassStudent[]>;
+  removeStudent: (classId: string, studentId: string) => Promise<void>;
+  listTasks: (classId: string) => Promise<AdminTask[]>;
+  createTask: (classId: string, data: AdminTaskInput) => Promise<unknown>;
+  updateTask: (id: string, data: AdminTaskInput) => Promise<unknown>;
+  deleteTask: (id: string) => Promise<void>;
+  listMaterials: (classId: string) => Promise<ClassMaterial[]>;
+  uploadMaterial: (classId: string, file: File) => Promise<ClassMaterial>;
+  downloadMaterial: (id: string) => Promise<Blob>;
+  deleteMaterial: (id: string) => Promise<void>;
+}
+
+const DETAIL_ROUTES: Record<ClassScope, DetailRoutes> = { admin: catalogService, teacher: ownClassService };
+
+export function detailRoutes(scope: ClassScope): DetailRoutes {
+  return DETAIL_ROUTES[scope];
+}
+
+export function useTaskMutations(classId: string, scope: ClassScope = "admin") {
   const refresh = useRefresh();
+  const routes = DETAIL_ROUTES[scope];
   return {
-    create: useMutation({ mutationFn: (data: AdminTaskInput) => catalogService.createTask(classId, data), onSuccess: refresh }),
+    create: useMutation({ mutationFn: (data: AdminTaskInput) => routes.createTask(classId, data), onSuccess: refresh }),
     update: useMutation({
-      mutationFn: ({ id, data }: { id: string; data: AdminTaskInput }) => catalogService.updateTask(id, data),
+      mutationFn: ({ id, data }: { id: string; data: AdminTaskInput }) => routes.updateTask(id, data),
       onSuccess: refresh,
     }),
-    remove: useMutation({ mutationFn: (id: string) => catalogService.deleteTask(id), onSuccess: refresh }),
+    remove: useMutation({ mutationFn: (id: string) => routes.deleteTask(id), onSuccess: refresh }),
   };
 }
 
-export function useMaterialMutations(classId: string) {
+export function useMaterialMutations(classId: string, scope: ClassScope = "admin") {
   const refresh = useRefresh();
+  const routes = DETAIL_ROUTES[scope];
   return {
     // Files go one after another: each is up to 25 MB, and sending them all
     // at once would only make every one of them slower.
@@ -55,7 +80,7 @@ export function useMaterialMutations(classId: string) {
         const failed: { name: string; error: unknown }[] = [];
         for (const file of files) {
           try {
-            await catalogService.uploadMaterial(classId, file);
+            await routes.uploadMaterial(classId, file);
           } catch (error) {
             failed.push({ name: file.name, error });
           }
@@ -64,7 +89,7 @@ export function useMaterialMutations(classId: string) {
       },
       onSettled: refresh,
     }),
-    remove: useMutation({ mutationFn: (id: string) => catalogService.deleteMaterial(id), onSuccess: refresh }),
+    remove: useMutation({ mutationFn: (id: string) => routes.deleteMaterial(id), onSuccess: refresh }),
   };
 }
 
@@ -112,7 +137,7 @@ export function useClassMutations(scope: ClassScope = "admin") {
     }),
     removeStudent: useMutation({
       mutationFn: ({ classId, studentId }: { classId: string; studentId: string }) =>
-        catalogService.removeStudent(classId, studentId),
+        DETAIL_ROUTES[scope].removeStudent(classId, studentId),
       onSuccess: refresh,
     }),
   };

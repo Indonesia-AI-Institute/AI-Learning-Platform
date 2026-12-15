@@ -37,22 +37,6 @@ func (h *AnalyticsHandler) Me(c echo.Context) error {
 	return c.JSON(http.StatusOK, r)
 }
 
-func (h *AnalyticsHandler) MyClassifications(c echo.Context) error {
-	st, err := h.analytics.MyClassifications(c.Request().Context(), middleware.CurrentUser(c).ID)
-	if err != nil {
-		return err
-	}
-	if st == nil {
-		return c.JSON(http.StatusOK, struct {
-			Message string `json:"message"`
-			Data    any    `json:"data"`
-		}{"No classification data yet.", nil})
-	}
-	return c.JSON(http.StatusOK, struct {
-		Data *model.ClassificationStats `json:"data"`
-	}{st})
-}
-
 // scoped answers a teacher's (or an admin's) per-resource analytics as
 // {"<key>": "<id>", "<listKey>": [...]}. Failures are logged and reported
 // with the route's own message, as in the Python routes.
@@ -98,27 +82,9 @@ func (h *AnalyticsHandler) Class(c echo.Context) error {
 	})
 }
 
-func (h *AnalyticsHandler) ClassClassifications(c echo.Context) error {
-	return scoped(c, "class_id", "students", "Failed to fetch class classifications.", func(id uuid.UUID, t *uuid.UUID) ([]model.ClassificationStats, error) {
-		return h.analytics.ClassificationsByClass(c.Request().Context(), id, t)
-	})
-}
-
 func (h *AnalyticsHandler) Task(c echo.Context) error {
 	return scoped(c, "task_id", "students", "Failed to fetch task analytics.", func(id uuid.UUID, t *uuid.UUID) ([]model.StudentAnalytics, error) {
 		return h.analytics.ForTask(c.Request().Context(), id, t)
-	})
-}
-
-func (h *AnalyticsHandler) TaskClassifications(c echo.Context) error {
-	return scoped(c, "task_id", "students", "Failed to fetch task classifications.", func(id uuid.UUID, t *uuid.UUID) ([]model.ClassificationStats, error) {
-		return h.analytics.ClassificationsByTask(c.Request().Context(), id, t)
-	})
-}
-
-func (h *AnalyticsHandler) StudentClassifications(c echo.Context) error {
-	return scoped(c, "student_id", "data", "Failed to fetch student classifications.", func(id uuid.UUID, t *uuid.UUID) ([]model.ClassificationStats, error) {
-		return h.analytics.ClassificationsByStudent(c.Request().Context(), id, t)
 	})
 }
 

@@ -1,6 +1,6 @@
 from .ai_settings import AIConnection, AIPrompt, SettingsAudit
 from .chat_history import ChatHistory
-from .chat_session import ChatSession
+from .chat_session import ChatClassificationRevision, ChatSession
 from .class_material import ClassMaterial
 from .class_model import Class
 from .enrollment import Enrollment

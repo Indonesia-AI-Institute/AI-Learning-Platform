@@ -131,6 +131,7 @@ func (s *AnalyticsService) ForUser(ctx context.Context, userID uuid.UUID) (*mode
 
 type studentRow struct {
 	UserID                    uuid.UUID
+	StudentName               string
 	Sessions, Prompts, Tokens int64
 	Avg                       float64
 	Duration                  int64
@@ -139,13 +140,14 @@ type studentRow struct {
 
 const studentAggregate = `
 	SELECT session_analytics.user_id AS user_id,
+	       users.full_name AS student_name,
 	       count(session_analytics.id) AS sessions,
 	       coalesce(sum(session_analytics.total_prompts), 0) AS prompts,
 	       coalesce(sum(session_analytics.total_tokens), 0) AS tokens,
 	       coalesce(avg(session_analytics.avg_prompt_length), 0.0) AS avg,
 	       coalesce(sum(session_analytics.session_duration_seconds), 0) AS duration,
 	       max(session_analytics.created_at) AS last_active
-	FROM session_analytics `
+	FROM session_analytics JOIN users ON session_analytics.user_id = users.id `
 
 func (s *AnalyticsService) students(ctx context.Context, query string, args ...any) ([]model.StudentAnalytics, error) {
 	var rows []studentRow
@@ -155,7 +157,7 @@ func (s *AnalyticsService) students(ctx context.Context, query string, args ...a
 	out := make([]model.StudentAnalytics, len(rows))
 	for i, r := range rows {
 		out[i] = model.StudentAnalytics{
-			StudentID: r.UserID.String(), TotalSessions: r.Sessions, TotalPrompts: r.Prompts, TotalTokens: r.Tokens,
+			StudentID: r.UserID.String(), StudentName: r.StudentName, TotalSessions: r.Sessions, TotalPrompts: r.Prompts, TotalTokens: r.Tokens,
 			AvgPromptLength: utils.PyFloat(utils.PyRound(r.Avg, 2)), TotalDurationSeconds: r.Duration,
 			LastActive: utils.IsoTimePtr(r.LastActive),
 		}
@@ -180,7 +182,7 @@ func (s *AnalyticsService) ForClass(ctx context.Context, classID uuid.UUID, teac
 		JOIN tasks ON session_analytics.task_id = tasks.id
 		JOIN classes ON tasks.class_id = classes.id
 		WHERE classes.id = ?`+scope+`
-		GROUP BY session_analytics.user_id`, append([]any{classID}, args...)...)
+		GROUP BY session_analytics.user_id, users.full_name`, append([]any{classID}, args...)...)
 }
 
 func (s *AnalyticsService) ForTask(ctx context.Context, taskID uuid.UUID, teacherID *uuid.UUID) ([]model.StudentAnalytics, error) {
@@ -189,7 +191,7 @@ func (s *AnalyticsService) ForTask(ctx context.Context, taskID uuid.UUID, teache
 		JOIN tasks ON session_analytics.task_id = tasks.id
 		JOIN classes ON tasks.class_id = classes.id
 		WHERE session_analytics.task_id = ?`+scope+`
-		GROUP BY session_analytics.user_id`, append([]any{taskID}, args...)...)
+		GROUP BY session_analytics.user_id, users.full_name`, append([]any{taskID}, args...)...)
 }
 
 func (s *AnalyticsService) ForSession(ctx context.Context, sessionID uuid.UUID) (*model.SessionAnalyticsDetail, error) {
@@ -205,111 +207,4 @@ func (s *AnalyticsService) ForSession(ctx context.Context, sessionID uuid.UUID) 
 		CompletionTokens: a.CompletionTokens, TotalTokens: a.TotalTokens, FinishReason: a.FinishReason,
 		CreatedAt: utils.IsoTimePtr(a.CreatedAt), UpdatedAt: utils.IsoTimePtr(a.UpdatedAt),
 	}, nil
-}
-
-// ---- prompt classifications ----
-
-func (s *AnalyticsService) SaveClassification(ctx context.Context, msg *model.ChatHistory, sess *model.ChatSession, f model.ClassificationFlags) error {
-	now := utils.Now()
-	row := model.PromptClassification{
-		ID: uuid.New(), ChatHistoryID: msg.ID, SessionID: sess.ID, StudentID: sess.StudentID, TaskID: sess.TaskID,
-		IsDirectAnswer: f.DirectAnswer, IsExplanation: f.Explanation, IsStepByStep: f.StepByStep, IsExample: f.Example,
-		IsRewrite: f.Rewrite, IsFeedback: f.Feedback, IsSummary: f.Summary, IsTranslation: f.Translation,
-		IsBrainstorm: f.Brainstorm, CreatedAt: &now,
-	}
-	return s.db.WithContext(ctx).Create(&row).Error
-}
-
-const classificationAggregate = `
-	SELECT prompt_classifications.student_id AS student_id,
-	       users.full_name AS student_name,
-	       count(prompt_classifications.id) AS total_prompts,
-	       coalesce(sum(CAST(prompt_classifications.is_direct_answer AS INTEGER)), 0) AS direct_answer,
-	       coalesce(sum(CAST(prompt_classifications.is_explanation AS INTEGER)), 0) AS explanation,
-	       coalesce(sum(CAST(prompt_classifications.is_step_by_step AS INTEGER)), 0) AS step_by_step,
-	       coalesce(sum(CAST(prompt_classifications.is_example AS INTEGER)), 0) AS example,
-	       coalesce(sum(CAST(prompt_classifications.is_rewrite AS INTEGER)), 0) AS rewrite,
-	       coalesce(sum(CAST(prompt_classifications.is_feedback AS INTEGER)), 0) AS feedback,
-	       coalesce(sum(CAST(prompt_classifications.is_summary AS INTEGER)), 0) AS summary,
-	       coalesce(sum(CAST(prompt_classifications.is_translation AS INTEGER)), 0) AS translation,
-	       coalesce(sum(CAST(prompt_classifications.is_brainstorm AS INTEGER)), 0) AS brainstorm
-	FROM prompt_classifications JOIN users ON prompt_classifications.student_id = users.id `
-
-const classificationGroup = ` GROUP BY prompt_classifications.student_id, users.full_name`
-
-type classificationRow struct {
-	StudentID    uuid.UUID
-	StudentName  string
-	TotalPrompts int64
-	DirectAnswer, Explanation, StepByStep, Example, Rewrite,
-	Feedback, Summary, Translation, Brainstorm int64
-}
-
-func (r classificationRow) stats(withStudent bool) model.ClassificationStats {
-	total := r.TotalPrompts
-	if total == 0 {
-		total = 1
-	}
-	pct := func(n int64) utils.PyFloat { return utils.PyFloat(utils.PyRound(float64(n)/float64(total)*100, 1)) }
-	out := model.ClassificationStats{
-		TotalPrompts: r.TotalPrompts, DirectAnswerPct: pct(r.DirectAnswer), ExplanationPct: pct(r.Explanation),
-		StepByStepPct: pct(r.StepByStep), ExamplePct: pct(r.Example), RewritePct: pct(r.Rewrite),
-		FeedbackPct: pct(r.Feedback), SummaryPct: pct(r.Summary), TranslationPct: pct(r.Translation),
-		BrainstormPct: pct(r.Brainstorm),
-	}
-	if withStudent {
-		id, name := r.StudentID.String(), r.StudentName
-		out.StudentID, out.StudentName = &id, &name
-	}
-	return out
-}
-
-func (s *AnalyticsService) classifications(ctx context.Context, query string, args ...any) ([]model.ClassificationStats, error) {
-	var rows []classificationRow
-	if err := s.db.WithContext(ctx).Raw(query, args...).Scan(&rows).Error; err != nil {
-		return nil, err
-	}
-	out := make([]model.ClassificationStats, len(rows))
-	for i, r := range rows {
-		out[i] = r.stats(true)
-	}
-	return out, nil
-}
-
-const teacherScope = `
-	JOIN tasks ON prompt_classifications.task_id = tasks.id
-	JOIN classes ON tasks.class_id = classes.id `
-
-func (s *AnalyticsService) ClassificationsByTask(ctx context.Context, taskID uuid.UUID, teacherID *uuid.UUID) ([]model.ClassificationStats, error) {
-	scope, args := ownedBy(teacherID)
-	return s.classifications(ctx, classificationAggregate+teacherScope+
-		`WHERE prompt_classifications.task_id = ?`+scope+classificationGroup, append([]any{taskID}, args...)...)
-}
-
-func (s *AnalyticsService) ClassificationsByClass(ctx context.Context, classID uuid.UUID, teacherID *uuid.UUID) ([]model.ClassificationStats, error) {
-	scope, args := ownedBy(teacherID)
-	return s.classifications(ctx, classificationAggregate+teacherScope+
-		`WHERE classes.id = ?`+scope+classificationGroup, append([]any{classID}, args...)...)
-}
-
-func (s *AnalyticsService) ClassificationsByStudent(ctx context.Context, studentID uuid.UUID, teacherID *uuid.UUID) ([]model.ClassificationStats, error) {
-	scope, args := ownedBy(teacherID)
-	out, err := s.classifications(ctx, classificationAggregate+teacherScope+
-		`WHERE prompt_classifications.student_id = ?`+scope+classificationGroup, append([]any{studentID}, args...)...)
-	if len(out) > 1 {
-		out = out[:1]
-	}
-	return out, err
-}
-
-// MyClassifications is the student's own distribution, or nil without data.
-func (s *AnalyticsService) MyClassifications(ctx context.Context, studentID uuid.UUID) (*model.ClassificationStats, error) {
-	var rows []classificationRow
-	err := s.db.WithContext(ctx).Raw(classificationAggregate+
-		`WHERE prompt_classifications.student_id = ?`+classificationGroup, studentID).Scan(&rows).Error
-	if err != nil || len(rows) == 0 {
-		return nil, err
-	}
-	st := rows[0].stats(false)
-	return &st, nil
 }

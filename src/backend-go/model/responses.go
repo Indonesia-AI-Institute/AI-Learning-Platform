@@ -454,27 +454,13 @@ type AnalyticsResponse struct {
 
 type StudentAnalytics struct {
 	StudentID            string         `json:"student_id"`
+	StudentName          string         `json:"student_name"`
 	TotalSessions        int64          `json:"total_sessions"`
 	TotalPrompts         int64          `json:"total_prompts"`
 	TotalTokens          int64          `json:"total_tokens"`
 	AvgPromptLength      utils.PyFloat  `json:"avg_prompt_length"`
 	TotalDurationSeconds int64          `json:"total_duration_seconds"`
 	LastActive           *utils.IsoTime `json:"last_active"`
-}
-
-type ClassificationStats struct {
-	TotalPrompts    int64         `json:"total_prompts"`
-	DirectAnswerPct utils.PyFloat `json:"direct_answer_pct"`
-	ExplanationPct  utils.PyFloat `json:"explanation_pct"`
-	StepByStepPct   utils.PyFloat `json:"step_by_step_pct"`
-	ExamplePct      utils.PyFloat `json:"example_pct"`
-	RewritePct      utils.PyFloat `json:"rewrite_pct"`
-	FeedbackPct     utils.PyFloat `json:"feedback_pct"`
-	SummaryPct      utils.PyFloat `json:"summary_pct"`
-	TranslationPct  utils.PyFloat `json:"translation_pct"`
-	BrainstormPct   utils.PyFloat `json:"brainstorm_pct"`
-	StudentID       *string       `json:"student_id,omitempty"`
-	StudentName     *string       `json:"student_name,omitempty"`
 }
 
 type SessionAnalyticsDetail struct {

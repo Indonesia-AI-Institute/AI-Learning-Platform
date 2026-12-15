@@ -75,6 +75,11 @@ func (s *AdminDashboardService) Dashboard(ctx context.Context) (*model.AdminDash
 		return nil, err
 	}
 	d.NeedsAttention.UnreachableProviders = &unreachable
+	failing, err := s.repo.FailingClassifications(ctx)
+	if err != nil {
+		return nil, err
+	}
+	d.NeedsAttention.FailingClassificationJobs = &failing
 
 	pendingStatus := model.StatusPending
 	pending, err := s.users.List(ctx, repository.UserFilter{Status: &pendingStatus}, 0, adminPanelSize)

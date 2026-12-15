@@ -6,16 +6,13 @@ import { useRouter } from "next/navigation";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { classService } from "@/services/class.service";
 import { taskService } from "@/services/task.service";
-import { analyticsService, PromptClassificationRow } from "@/services/analytics.service";
+import { analyticsService } from "@/services/analytics.service";
+import { StudentAnalyticsSummary } from "@/types/analytics.types";
+import { formatDuration } from "@/components/dashboard/StudentDashboard";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { chartTheme } from "@/lib/chart-theme";
 import { Alert } from "@/components/ui/alert";
 import { BarChart2, ChevronRight, Search, Eye } from "lucide-react";
-import {
-  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
-  ResponsiveContainer,
-} from "recharts";
 
 type FilterLevel = "class" | "task";
 
@@ -24,68 +21,30 @@ type FilterLevel = "class" | "task";
 // reconcile their full, unrelated shapes into one union.
 type SelectableItem = { id: string; name?: string; title?: string };
 
-type PromptColKey = Exclude<keyof PromptClassificationRow, "student_id" | "student_name" | "total_prompts">;
-
-const PROMPT_COLS: { key: PromptColKey; label: string }[] = [
-  { key: "direct_answer_pct", label: "Direct" },
-  { key: "explanation_pct", label: "Explain" },
-  { key: "step_by_step_pct", label: "Steps" },
-  { key: "example_pct", label: "Example" },
-  { key: "rewrite_pct", label: "Rewrite" },
-  { key: "feedback_pct", label: "Feedback" },
-  { key: "summary_pct", label: "Summary" },
-  { key: "translation_pct", label: "Translate" },
-  { key: "brainstorm_pct", label: "Brainstorm" },
-];
-
-function ClassificationTable({
+// Per-student chat activity in a class or a task. The ICAP level of each
+// chat is in the class's Chats tab (PRD T-12..T-14); the per-prompt
+// categories this page used to show were retired (D-003, D-028 Q-2).
+function ActivityTable({
   data,
   onViewStudent,
 }: {
-  data: PromptClassificationRow[];
-  onViewStudent: (studentId: string) => void;
+  data: StudentAnalyticsSummary[];
+  onViewStudent: (studentId: string, name: string) => void;
 }) {
   const [search, setSearch] = useState("");
 
   const filtered = useMemo(() => {
     if (!search) return data;
     const q = search.toLowerCase();
-    return data.filter((row) =>
-      (row.student_name ?? "").toLowerCase().includes(q) ||
-      (row.student_id ?? "").toLowerCase().includes(q)
-    );
+    return data.filter((row) => row.student_name.toLowerCase().includes(q));
   }, [data, search]);
 
   if (!data.length) return (
     <p className="text-sm text-muted-foreground py-8 text-center">No data yet.</p>
   );
 
-  const chartData = PROMPT_COLS.map((col) => ({
-    name: col.label,
-    avg: data.length
-      ? Math.round(data.reduce((sum, row) => sum + (row[col.key] ?? 0), 0) / data.length)
-      : 0,
-  }));
-
   return (
     <div className="space-y-5">
-      {/* Chart */}
-      <div className="border rounded-lg p-4">
-        <p className="text-sm font-medium mb-3">
-          Average distribution — {data.length} student(s)
-        </p>
-        <ResponsiveContainer width="100%" height={180}>
-          <BarChart data={chartData}>
-            <CartesianGrid stroke={chartTheme.grid} vertical={false} />
-            <XAxis dataKey="name" tick={chartTheme.tick} axisLine={chartTheme.axisLine} tickLine={false} />
-            <YAxis tickFormatter={(v) => `${v}%`} tick={chartTheme.tick} axisLine={false} tickLine={false} />
-            <Tooltip formatter={(value) => `${value}%`} {...chartTheme.tooltip} />
-            <Bar dataKey="avg" fill={chartTheme.series} radius={[4, 4, 0, 0]} name="Avg %" />
-          </BarChart>
-        </ResponsiveContainer>
-      </div>
-
-      {/* Search student */}
       <div className="relative">
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
         <Input
@@ -96,48 +55,36 @@ function ClassificationTable({
         />
       </div>
 
-      {/* Table */}
       <div className="border rounded-lg overflow-x-auto">
         <table className="w-full text-xs">
           <thead className="bg-muted/50">
             <tr>
               <th className="text-left px-3 py-3 font-medium text-muted-foreground">Student</th>
+              <th className="text-right px-3 py-3 font-medium text-muted-foreground">Chats</th>
               <th className="text-right px-3 py-3 font-medium text-muted-foreground">Prompts</th>
-              {PROMPT_COLS.map((col) => (
-                <th key={col.key} className="text-right px-3 py-3 font-medium text-muted-foreground whitespace-nowrap">
-                  {col.label}
-                </th>
-              ))}
+              <th className="text-right px-3 py-3 font-medium text-muted-foreground">Avg prompt length</th>
+              <th className="text-right px-3 py-3 font-medium text-muted-foreground">Time</th>
               <th className="text-center px-3 py-3 font-medium text-muted-foreground">Chat</th>
             </tr>
           </thead>
           <tbody className="divide-y">
-            {filtered.map((row, idx) => (
-              <tr key={row.student_id ?? idx} className="hover:bg-muted/30">
-                {row.student_name ? (
-                  <td className="px-3 py-2.5 font-medium whitespace-nowrap">{row.student_name}</td>
-                ) : (
-                  <td className="px-3 py-2.5 font-mono text-muted-foreground">
-                    {row.student_id ? row.student_id.slice(0, 8) + "..." : "—"}
-                  </td>
-                )}
+            {filtered.map((row) => (
+              <tr key={row.student_id} className="hover:bg-muted/30">
+                <td className="px-3 py-2.5 font-medium whitespace-nowrap">{row.student_name}</td>
+                <td className="px-3 py-2.5 text-right">{row.total_sessions}</td>
                 <td className="px-3 py-2.5 text-right font-medium">{row.total_prompts}</td>
-                {PROMPT_COLS.map((col) => (
-                  <td key={col.key} className="px-3 py-2.5 text-right">
-                    {(row[col.key] ?? 0).toFixed(1)}%
-                  </td>
-                ))}
+                <td className="px-3 py-2.5 text-right">{Math.round(row.avg_prompt_length)}</td>
+                <td className="px-3 py-2.5 text-right">{formatDuration(row.total_duration_seconds)}</td>
                 <td className="px-3 py-2.5 text-center">
-                  {row.student_id && (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="h-7 px-2"
-                      onClick={() => onViewStudent(row.student_id!)}
-                    >
-                      <Eye className="w-3.5 h-3.5" />
-                    </Button>
-                  )}
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="h-7 px-2"
+                    aria-label={`View ${row.student_name}`}
+                    onClick={() => onViewStudent(row.student_id, row.student_name)}
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                  </Button>
                 </td>
               </tr>
             ))}
@@ -168,13 +115,12 @@ export default function TeacherAnalyticsPage() {
 
   const activeId = filterLevel === "class" ? selectedClassId : selectedTaskId;
 
-  const { data: classificationData, isLoading } = useQuery({
-    queryKey: ["classifications", filterLevel, activeId],
-    queryFn: async (): Promise<PromptClassificationRow[]> => {
+  const { data: activity, isLoading } = useQuery({
+    queryKey: ["activity", filterLevel, activeId],
+    queryFn: async (): Promise<StudentAnalyticsSummary[]> => {
       if (!activeId) return [];
-      if (filterLevel === "class") return analyticsService.getClassClassifications(activeId);
-      if (filterLevel === "task") return analyticsService.getTaskClassifications(activeId);
-      return [];
+      if (filterLevel === "class") return analyticsService.getClassActivity(activeId);
+      return analyticsService.getTaskActivity(activeId);
     },
     enabled: !!activeId,
   });
@@ -194,8 +140,8 @@ export default function TeacherAnalyticsPage() {
     else { setSelectedTaskId(id); }
   };
 
-  const handleViewStudent = (studentId: string) => {
-    router.push(`/analytics/student/${studentId}`);
+  const handleViewStudent = (studentId: string, name: string) => {
+    router.push(`/analytics/student/${studentId}?name=${encodeURIComponent(name)}`);
   };
 
   const handleLevelChange = (level: FilterLevel) => {
@@ -213,7 +159,7 @@ export default function TeacherAnalyticsPage() {
         <div>
           <h2 className="text-2xl font-semibold">Analytics</h2>
           <p className="text-muted-foreground text-sm mt-1">
-            Monitor student prompt behavior
+            Student chat activity per class or task
           </p>
         </div>
 
@@ -293,14 +239,14 @@ export default function TeacherAnalyticsPage() {
                 <BarChart2 className="w-10 h-10 text-muted-foreground mb-3" />
                 <p className="font-medium">Select a {filterLevel}</p>
                 <p className="text-sm text-muted-foreground mt-1">
-                  Choose from the list to view prompt analytics
+                  Choose from the list to view student activity
                 </p>
               </div>
             ) : isLoading ? (
               <p className="text-muted-foreground text-sm">Loading...</p>
             ) : (
-              <ClassificationTable
-                data={classificationData ?? []}
+              <ActivityTable
+                data={activity ?? []}
                 onViewStudent={handleViewStudent}
               />
             )}

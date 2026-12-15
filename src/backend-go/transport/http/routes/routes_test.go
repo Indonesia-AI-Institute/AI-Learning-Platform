@@ -235,6 +235,7 @@ func testRouter() *Router {
 		Student:    handler.NewStudentHandler(nil, nil),
 		Bank:       handler.NewLiteracyBankHandler(nil),
 		AISettings: handler.NewAISettingsHandler(nil),
+		ChatReview: handler.NewChatReviewHandler(nil),
 	}
 }
 
@@ -311,8 +312,8 @@ func TestImportIsNotShadowedByUserDetail(t *testing.T) {
 	})
 }
 
-// The catalog routes nest parameters (a class's chat is
-// /chats/:student_id/:task_id) and /enrollments/join sits beside
+// The catalog routes nest parameters (a class's students are
+// /students/:student_id) and /enrollments/join sits beside
 // /enrollments/:enrollment_id. Each request must reach its own route.
 func TestCatalogRoutesMatchThemselves(t *testing.T) {
 	const id = anID
@@ -323,8 +324,12 @@ func TestCatalogRoutesMatchThemselves(t *testing.T) {
 		{http.MethodPost, "/api/v1/tasks/class/" + id, "/api/v1/tasks/class/:class_id", ""},
 		{http.MethodGet, "/api/v1/tasks/class/" + id, "/api/v1/tasks/class/:class_id", ""},
 		{http.MethodGet, "/api/v1/admin/materials/" + id + "/download", "/api/v1/admin/materials/:material_id/download", ""},
-		{http.MethodGet, "/api/v1/admin/classes/" + id + "/chats/" + id + "/" + id,
-			"/api/v1/admin/classes/:class_id/chats/:student_id/:task_id", ""},
+		{http.MethodDelete, "/api/v1/classes/" + id + "/students/" + id,
+			"/api/v1/classes/:class_id/students/:student_id", ""},
+		{http.MethodGet, "/api/v1/classes/" + id + "/card", "/api/v1/classes/:class_id/card", ""},
+		{http.MethodGet, "/api/v1/classes/" + id + "/chats", "/api/v1/classes/:class_id/chats", ""},
+		{http.MethodGet, "/api/v1/materials/" + id + "/download", "/api/v1/materials/:material_id/download", ""},
+		{http.MethodGet, "/api/v1/chats/" + id + "/review", "/api/v1/chats/:chat_id/review", ""},
 		{http.MethodDelete, "/api/v1/admin/classes/" + id + "/students/" + id,
 			"/api/v1/admin/classes/:class_id/students/:student_id", ""},
 		// The teacher Classes page (D-018) beside GET /classes/:class_id.
@@ -551,6 +556,81 @@ func TestAISettingsRoutes(t *testing.T) {
 			}
 			if access[c.route] != mw.Admin {
 				t.Fatalf("access = %v, want admin", access[c.route])
+			}
+			if withBody[c.route] != c.body {
+				t.Fatalf("withBody = %v, want %v", withBody[c.route], c.body)
+			}
+		})
+	}
+}
+
+// The Chats tab, review modal and revision (WP-6, PRD T-12..T-14, REV):
+// teachers and admins only (students never see ICAP); the service limits
+// them to the class owner or an Admin. The retired per-prompt classifier's
+// routes are gone (D-003, D-028 Q-2).
+func TestICAPRoutes(t *testing.T) {
+	keys := map[string]bool{}
+	for _, k := range routeKeys(t) {
+		keys[k] = true
+	}
+	cases := []struct {
+		route string
+		want  bool
+		body  bool
+	}{
+		{"GET /classes/:class_id/chats", true, false},
+		{"GET /chats/:chat_id/review", true, false},
+		{"PUT /chats/:chat_id/revision", true, true},
+		{"GET /analytics/me/classifications", false, false},
+		{"GET /analytics/class/:class_id/classifications", false, false},
+		{"GET /analytics/task/:task_id/classifications", false, false},
+		{"GET /analytics/student/:student_id/classifications", false, false},
+	}
+	for _, c := range cases {
+		t.Run(c.route, func(t *testing.T) {
+			if keys[c.route] != c.want {
+				t.Fatalf("route present = %v, want %v", keys[c.route], c.want)
+			}
+			if !c.want {
+				return
+			}
+			if access[c.route] != mw.Teacher {
+				t.Fatalf("access = %v, want teacher", access[c.route])
+			}
+			if withBody[c.route] != c.body {
+				t.Fatalf("withBody = %v, want %v", withBody[c.route], c.body)
+			}
+		})
+	}
+}
+
+// The class detail's owner routes (WP-8, D-030): teachers and admins
+// reach them; the handler admits only the owner or an Admin.
+func TestClassOwnerRoutes(t *testing.T) {
+	keys := map[string]bool{}
+	for _, k := range routeKeys(t) {
+		keys[k] = true
+	}
+	for _, c := range []struct {
+		route string
+		body  bool
+	}{
+		{"GET /classes/:class_id/card", false},
+		{"GET /classes/:class_id/students", false},
+		{"DELETE /classes/:class_id/students/:student_id", false},
+		{"GET /classes/:class_id/tasks", false},
+		{"POST /classes/:class_id/tasks", true},
+		{"GET /classes/:class_id/materials", false},
+		{"POST /classes/:class_id/materials", false},
+		{"GET /materials/:material_id/download", false},
+		{"DELETE /materials/:material_id", false},
+	} {
+		t.Run(c.route, func(t *testing.T) {
+			if !keys[c.route] {
+				t.Fatal("route missing")
+			}
+			if access[c.route] != mw.Teacher {
+				t.Fatalf("access = %v, want teacher", access[c.route])
 			}
 			if withBody[c.route] != c.body {
 				t.Fatalf("withBody = %v, want %v", withBody[c.route], c.body)

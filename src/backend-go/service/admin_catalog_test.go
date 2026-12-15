@@ -332,3 +332,35 @@ func TestOwnInviteCode(t *testing.T) {
 		})
 	}
 }
+
+// TestManagedClass checks the class detail's owner routes (WP-8, D-030,
+// PRD T-5..T-11 and OTHER): the owner and an admin, never another teacher.
+func TestManagedClass(t *testing.T) {
+	cases := []struct {
+		name    string
+		user    func(w *world, owner *model.User) *model.User
+		class   func(k *model.Class) uuid.UUID
+		wantErr func(error) bool
+	}{
+		{"owner", func(_ *world, owner *model.User) *model.User { return owner }, func(k *model.Class) uuid.UUID { return k.ID }, noErr},
+		{"admin", func(*world, *model.User) *model.User { return admin }, func(k *model.Class) uuid.UUID { return k.ID }, noErr},
+		{"another teacher", func(w *world, _ *model.User) *model.User { return w.teacher() },
+			func(k *model.Class) uuid.UUID { return k.ID }, isPermissionWith("Access denied.")},
+		{"unknown class", func(_ *world, owner *model.User) *model.User { return owner },
+			func(*model.Class) uuid.UUID { return uuid.New() }, valueIs(msgNoClass)},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			w := newWorld()
+			owner := w.teacher()
+			k := w.classes.add(&model.Class{OwnerID: owner.ID, Name: "Physics", StartDate: day("2026-12-01"), EndDate: day("2027-06-30")})
+			row, err := w.adminSvc.ManagedClass(context.Background(), c.user(w, owner), c.class(k))
+			if !c.wantErr(err) {
+				t.Fatalf("err = %v", err)
+			}
+			if err == nil && row.ID != k.ID {
+				t.Fatalf("row %v", row)
+			}
+		})
+	}
+}

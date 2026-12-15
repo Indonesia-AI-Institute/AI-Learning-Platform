@@ -118,6 +118,7 @@ class LiteracyAnswer(BaseModel):
             "('PENDING', 'AI_GRADED', 'REVISED', 'FAILED')",
             name="ck_literacy_answers_grading_status",
         ),
+        Index("ix_literacy_answers_grading_queued", "grading_status", "ai_queued_at"),
     )
 
     attempt_id = Column(
@@ -150,6 +151,11 @@ class LiteracyAnswer(BaseModel):
     ai_feedback = Column(Text, nullable=True)
     ai_prompt_version = Column(Integer, nullable=True)
     ai_graded_at = Column(DateTime(timezone=True), nullable=True)
+    # The grade_essay job (WP-7, D-029): the model that graded it, when it
+    # was queued (the sweep queues stuck ones again) and an error code.
+    ai_model = Column(String(200), nullable=True)
+    ai_queued_at = Column(DateTime(timezone=True), nullable=True)
+    ai_error = Column(String(40), nullable=True)
     revised_score = Column(Integer, nullable=True)
     revision_reason = Column(Text, nullable=True)
     revised_by = Column(

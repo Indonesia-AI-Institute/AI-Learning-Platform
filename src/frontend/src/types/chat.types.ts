@@ -17,14 +17,28 @@ export interface ChatSession {
   read_only_reason?: ReadOnlyReason | null;
   read_only_note?: string | null;
   ends_at?: string | null;
+  /** How many messages the student has sent (PRD S-8, D-031 Q-4). */
+  prompts_count?: number;
+  /** The Chat model takes images, so the composer offers Attach (D-031 Q-1). */
+  accepts_images?: boolean;
   created_at: string;
   updated_at?: string;
 }
 
 export interface ChatMessage {
+  id?: string;
   role: "user" | "assistant" | "system";
   content: string;
   created_at: string;
+  /** The student's images: API paths (/chat-images/<id>) or, before the
+   *  history comes back, the composer's blob: previews (D-031 Q-1). */
+  images?: string[];
+}
+
+/** An image uploaded for the next message. */
+export interface UploadedChatImage {
+  id: string;
+  url: string;
 }
 
 export interface ChatHistoryResponse {

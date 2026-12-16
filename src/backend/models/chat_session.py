@@ -87,6 +87,13 @@ class ChatSession(BaseModel):
         String(12), Computed("coalesce(teacher_level, ai_level)", persisted=True)
     )
 
+    # Summary of the turns that no longer fit the tutor's context (PRD p.35
+    # "very long chats": oldest turns are summarised; WP-9, D-031 Q-2), with
+    # the last message_index it covers. Made again only when more turns fall
+    # out.
+    context_summary = Column(Text, nullable=True)
+    context_summary_until = Column(Integer, nullable=True)
+
     __table_args__ = (
         UniqueConstraint("student_id", "task_id", name="uq_chat_sessions_student_task"),
         CheckConstraint(

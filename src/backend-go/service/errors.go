@@ -46,6 +46,12 @@ func IsPermissionError(err error) (*PermissionError, bool) {
 
 func conflictErr(msg string) error { return &ConflictError{Msg: msg} }
 
+func IsConflictError(err error) (*ConflictError, bool) {
+	var e *ConflictError
+	ok := errors.As(err, &e)
+	return e, ok
+}
+
 // UnavailableError is a request that could not finish because a service it
 // needs (object storage) failed; the client may try again (503).
 type UnavailableError struct{ Msg string }

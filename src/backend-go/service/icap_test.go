@@ -180,7 +180,7 @@ func TestClassifyChat(t *testing.T) {
 			wantState: model.ICAPPending},
 		{name: "unchanged chat is not classified again", src: func() *repository.ICAPSource {
 			s := icapSource(model.ICAPReady, true)
-			lines, _ := transcriptLines(s.Messages)
+			lines, _ := transcriptLines(s.Messages, nil)
 			h := transcriptHash(lines)
 			s.Chat.AISourceHash, s.Chat.AILevel = &h, level(model.ICAPActive)
 			return s

@@ -6,33 +6,30 @@ import { useChat } from "@/hooks/useChat";
 import { withQueryClient } from "./testUtils";
 
 const STREAM_URL = "http://localhost:8000/api/v1/chat/sessions/:sessionId/stream";
+const RETRY_URL = "http://localhost:8000/api/v1/chat/sessions/:sessionId/retry";
+const FAILED = "The tutor could not reply. Try again.";
 
-function sseStream(chunks: string[]) {
+/** The API's stream: one JSON event per data line, then done or error. */
+function sseStream(chunks: string[], end: "done" | "error" = "done") {
   return new ReadableStream({
     async start(controller) {
       const encoder = new TextEncoder();
       for (const chunk of chunks) {
-        controller.enqueue(encoder.encode(`data: ${chunk}\n`));
+        controller.enqueue(encoder.encode(`data: ${JSON.stringify({ t: chunk })}\n\n`));
       }
-      controller.enqueue(encoder.encode("data: [DONE]\n"));
+      const last = end === "done" ? { done: true } : { error: FAILED };
+      controller.enqueue(encoder.encode(`data: ${JSON.stringify(last)}\n\n`));
       controller.close();
     },
   });
 }
 
+const sse = (body: ReadableStream) => new HttpResponse(body, { headers: { "Content-Type": "text/event-stream" } });
+
 describe("useChat — sendMessage streaming", () => {
   it("appends the user message immediately, then streams and finalizes the assistant reply", async () => {
-    // Each chunk becomes its own "data: " line, and the hook .trim()s every
-    // line individually — a chunk that's pure whitespace (e.g. a lone " ")
-    // would have it stripped, so avoid whitespace-only chunks here just
-    // like a real token stream would.
-    server.use(
-      http.post(STREAM_URL, () =>
-        new HttpResponse(sseStream(["Hello,", "world", "!"]), {
-          headers: { "Content-Type": "text/event-stream" },
-        })
-      )
-    );
+    // Spaces and newlines inside tokens arrive intact (JSON events).
+    server.use(http.post(STREAM_URL, () => sse(sseStream(["Hello,", " ", "world", "!\n\n", "- item"]))));
 
     const { result } = renderHook(
       () => useChat({ sessionId: "session-1" }),
@@ -53,7 +50,7 @@ describe("useChat — sendMessage streaming", () => {
     expect(result.current.messages).toHaveLength(2);
     expect(result.current.messages[1]).toMatchObject({
       role: "assistant",
-      content: "Hello,world!",
+      content: "Hello, world!\n\n- item",
     });
     expect(result.current.streamingContent).toBe("");
     expect(result.current.error).toBeNull();
@@ -103,21 +100,23 @@ describe("useChat — sendMessage streaming", () => {
     await waitFor(() => expect(result.current.isStreaming).toBe(false));
   });
 
-  it("sets a generic error and stops streaming when the response is not ok", async () => {
-    server.use(http.post(STREAM_URL, () => new HttpResponse(null, { status: 500 })));
-
-    const { result } = renderHook(
-      () => useChat({ sessionId: "session-1" }),
-      { wrapper: withQueryClient() }
+  it("sends the attached image ids with the message", async () => {
+    let sent: unknown = null;
+    server.use(
+      http.post(STREAM_URL, async ({ request }) => {
+        sent = await request.json();
+        return sse(sseStream(["ok"]));
+      })
     );
+    const { result } = renderHook(() => useChat({ sessionId: "session-1" }), { wrapper: withQueryClient() });
 
     act(() => {
-      result.current.sendMessage("Hi");
+      result.current.sendMessage("Look", { imageIds: ["img-1"], imagePreviews: ["blob:x"] });
     });
 
+    expect(result.current.messages[0].images).toEqual(["blob:x"]);
     await waitFor(() => expect(result.current.isStreaming).toBe(false));
-
-    expect(result.current.error).toBe("Failed to send message. Please try again.");
+    expect(sent).toEqual({ messages: [{ role: "user", content: "Look" }], image_ids: ["img-1"] });
   });
 
   it("stopStream aborts the in-flight request without setting an error", async () => {
@@ -147,6 +146,83 @@ describe("useChat — sendMessage streaming", () => {
     expect(result.current.isStreaming).toBe(false);
     expect(result.current.streamingContent).toBe("");
     expect(result.current.error).toBeNull();
+  });
+});
+
+describe("useChat — a failed reply keeps the message and offers Retry (PRD p.25, D-031 Q-3)", () => {
+  const cases = [
+    { name: "502 before the first word", reply: () => HttpResponse.json({ detail: FAILED }, { status: 502 }) },
+    { name: "504 timeout", reply: () => HttpResponse.json({ detail: FAILED }, { status: 504 }) },
+    { name: "error event mid-stream", reply: () => sse(sseStream(["Half"], "error")) },
+    { name: "stream cut without done", reply: () => sse(new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode('data: {"t":"cut"}\n\n')); c.close(); } })) },
+  ];
+  for (const c of cases) {
+    it(c.name, async () => {
+      server.use(
+        http.post(STREAM_URL, c.reply),
+        http.post(RETRY_URL, () => sse(sseStream(["Second try"]))),
+      );
+      const { result } = renderHook(() => useChat({ sessionId: "session-1" }), { wrapper: withQueryClient() });
+
+      act(() => {
+        result.current.sendMessage("Hi");
+      });
+      await waitFor(() => expect(result.current.isStreaming).toBe(false));
+      expect(result.current.error).toBe(FAILED);
+      expect(result.current.canRetry).toBe(true);
+      expect(result.current.messages.map((m) => m.content)).toEqual(["Hi"]);
+
+      act(() => {
+        result.current.retry();
+      });
+      await waitFor(() => expect(result.current.messages).toHaveLength(2));
+      expect(result.current.messages[1]).toMatchObject({ role: "assistant", content: "Second try" });
+      expect(result.current.error).toBeNull();
+      expect(result.current.canRetry).toBe(false);
+    });
+  }
+
+  it("a refused message (400) goes back to the composer", async () => {
+    server.use(http.post(STREAM_URL, () => HttpResponse.json({ detail: "Images must be PNG or JPG." }, { status: 400 })));
+    const { result } = renderHook(() => useChat({ sessionId: "session-1" }), { wrapper: withQueryClient() });
+
+    act(() => {
+      result.current.sendMessage("Draft");
+    });
+    await waitFor(() => expect(result.current.isStreaming).toBe(false));
+    expect(result.current.error).toBe("Images must be PNG or JPG.");
+    expect(result.current.messages).toHaveLength(0);
+    expect(result.current.restore?.text).toBe("Draft");
+    expect(result.current.canRetry).toBe(false);
+  });
+
+  it("Stop keeps the partial reply", async () => {
+    let release: () => void = () => {};
+    const held = new Promise<void>((r) => { release = r; });
+    server.use(
+      http.post(STREAM_URL, () =>
+        sse(new ReadableStream({
+          async start(ctrl) {
+            ctrl.enqueue(new TextEncoder().encode('data: {"t":"Partial answer"}\n\n'));
+            await held;
+            ctrl.close();
+          },
+        }))
+      )
+    );
+    const { result } = renderHook(() => useChat({ sessionId: "session-1" }), { wrapper: withQueryClient() });
+
+    act(() => {
+      result.current.sendMessage("Hi");
+    });
+    await waitFor(() => expect(result.current.streamingContent).toBe("Partial answer"));
+    act(() => {
+      result.current.stopStream();
+    });
+    release();
+
+    expect(result.current.isStreaming).toBe(false);
+    expect(result.current.messages.map((m) => m.content)).toEqual(["Hi", "Partial answer"]);
   });
 });
 

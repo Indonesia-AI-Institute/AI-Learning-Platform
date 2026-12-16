@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Bot } from "lucide-react";
 
 import { Initial, TEXTAREA } from "@/components/admin/CatalogParts";
+import { ChatImages } from "@/components/chat/ChatImages";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -98,6 +99,7 @@ function ReviewBody({ review: r, onClose }: { review: ChatReview; onClose: () =>
                       <strong className="font-semibold text-ink-body">{student ? r.student.name : "AI tutor"}</strong>
                       {student && ` · Prompt ${m.n}`}
                     </span>
+                    <ChatImages images={m.images} />
                     <div className={cn(
                       "rounded-xl border px-2.5 py-2 text-[12.5px] leading-normal whitespace-pre-wrap",
                       student ? "rounded-tr-sm border-[#E5CCE3] bg-accent" : "rounded-tl-sm border-border bg-card"

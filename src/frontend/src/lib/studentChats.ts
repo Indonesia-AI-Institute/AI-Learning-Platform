@@ -5,7 +5,23 @@ import type { Task } from "@/types/task.types";
 export interface MyChatRow {
   id: string;
   task: string;
+  /** The student's messages in the chat (S-8, D-031 Q-4). */
+  prompts: number;
   lastActive: string;
+}
+
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/**
+ * The note on a task of an Upcoming class (PRD SS-1): "Chats open on Mon
+ * 4 Jan", the API's wording for the same refusal. The start is a plain
+ * YYYY-MM-DD day.
+ */
+export function chatsOpenOn(startDate: string): string {
+  const [y, m, d] = startDate.split("-").map(Number);
+  const day = new Date(Date.UTC(y, m - 1, d));
+  return `Chats open on ${WEEKDAYS[day.getUTCDay()]} ${d} ${MONTH_NAMES[m - 1]}`;
 }
 
 const LAST = new Intl.DateTimeFormat("en-GB", {
@@ -27,8 +43,10 @@ export function myChatRows(sessions: ChatSession[], tasks: Pick<Task, "id" | "ti
   const needle = term.trim().toLowerCase();
   return sessions
     .filter((s) => titles.has(s.task_id))
-    .map((s) => ({ id: s.id, task: s.task_title ?? titles.get(s.task_id) ?? "", at: s.updated_at ?? s.created_at }))
+    .map((s) => ({
+      id: s.id, task: s.task_title ?? titles.get(s.task_id) ?? "", prompts: s.prompts_count ?? 0, at: s.updated_at ?? s.created_at,
+    }))
     .filter((r) => !needle || r.task.toLowerCase().includes(needle))
     .sort((a, b) => b.at.localeCompare(a.at))
-    .map((r) => ({ id: r.id, task: r.task, lastActive: formatLastActive(r.at) }));
+    .map((r) => ({ id: r.id, task: r.task, prompts: r.prompts, lastActive: formatLastActive(r.at) }));
 }

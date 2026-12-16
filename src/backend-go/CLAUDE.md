@@ -38,7 +38,11 @@ A session chat's prompt comes from the task's tutor agent (every task has
 one, PRD p.7; `service.AssemblePrompt`, handed over through
 `agent.Prompted`, with `{class_name}`, `{task_title}`,
 `{task_instructions}` and `{student_name}`); it still goes in through
-`injectSystemPrompt`. See the README's "Tutor agents" section.
+`injectSystemPrompt`. See the README's "Tutor agents" section. A long
+chat's summary of its oldest turns (D-031 Q-2) is a second system
+message *after* that prompt, built by `ConversationService.buildContext`,
+never part of the agent's prompt. There is no client system prompt and
+no `/chat/direct/*` any more (D-031 Q-5).
 
 **5. Validation and errors are pydantic-shaped.** Use `utils.Errors` and the
 parsers in `handler/requests.go`; checks run path, then query, then body,
@@ -80,7 +84,8 @@ day's 23:59 WIB (`model.TaskEnd`). A student has one chat per task
 returns the existing one. Only the chat's student writes, and a chat is
 read-only once completed by the student or locked by the task end
 (`model.ReadOnly`, `SessionService.CanSend`); extending the due date or
-the class end reopens TASK_END chats (`TaskEndService.Reopen`).
+the class end reopens TASK_END chats (`TaskEndService.Reopen`). Enrolled
+students read a class's files in any state (`MaterialService.readable`).
 
 **9. File bytes live in object storage, never in Postgres (D-010).**
 `repository/storage.Store` is the bucket (MinIO over S3, `storage.Memory`
@@ -90,7 +95,8 @@ the row, and remove the object if the row is refused; after a delete
 commits, remove the objects (`RemoveObjects` logs a failure, the user
 already got their answer). A class delete collects its keys *before* the
 cascade through `ClassService.AddFiles`, so every new kind of stored file
-must register there (materials and task images do). A class copy
+must register there (materials, task images and chat images do); a task
+delete does the same through `TaskService.AddTaskFiles` (chat images). A class copy
 (`ClassCopyService`) gives every file and image its own object
 (`Store.Copy`, inside the bucket), never a shared key: a copy keeps its
 files when the source's are deleted (PRD p.36). Files are download

@@ -21,12 +21,15 @@ import (
 // MaterialService is a class's files (PRD p.7, T-10, T-11): upload,
 // download, delete. Download only: the tutor does not read them and there
 // is no indexing in this release. The bytes live in object storage
-// (D-010); a row is written only after its object is stored.
+// (D-010); a row is written only after its object is stored. The class's
+// managers upload and delete; its enrolled students list and download
+// (PRD S-7, SS-5; WP-9).
 type MaterialService struct {
-	materials repository.MaterialRepository
-	classes   repository.ClassRepository
-	store     storage.Store
-	now       func() time.Time
+	materials   repository.MaterialRepository
+	classes     repository.ClassRepository
+	enrollments repository.EnrollmentRepository
+	store       storage.Store
+	now         func() time.Time
 }
 
 const (
@@ -39,6 +42,7 @@ const (
 	msgMaterialType   = "Files must be PDF, DOCX, PPTX, XLSX, TXT, PNG or JPG."
 	msgClassFull      = "This class has reached its 500 MB limit."
 	msgNoMaterial     = "Material not found."
+	msgNotEnrolled    = "You are not enrolled in this class."
 )
 
 // MaterialTypes are the accepted extensions (PRD: PDF, DOCX, PPTX, XLSX,
@@ -59,8 +63,9 @@ var MaterialMIME = map[string]string{
 	"jpg":  "image/jpeg",
 }
 
-func NewMaterialService(materials repository.MaterialRepository, classes repository.ClassRepository, store storage.Store) *MaterialService {
-	return &MaterialService{materials: materials, classes: classes, store: store, now: utils.Now}
+func NewMaterialService(materials repository.MaterialRepository, classes repository.ClassRepository,
+	enrollments repository.EnrollmentRepository, store storage.Store) *MaterialService {
+	return &MaterialService{materials: materials, classes: classes, enrollments: enrollments, store: store, now: utils.Now}
 }
 
 // materialKey is where a material's bytes are stored.
@@ -117,8 +122,35 @@ func (s *MaterialService) class(ctx context.Context, user *model.User, id uuid.U
 	return c, nil
 }
 
+// readable checks the user may read the class's files: a manager, or a
+// student enrolled in it, whatever the class's state (an ended class keeps
+// its files readable).
+func (s *MaterialService) readable(ctx context.Context, user *model.User, id uuid.UUID) error {
+	c, err := s.classes.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	if c == nil {
+		return valueErr(msgNoClass)
+	}
+	if user.Manages(c) {
+		return nil
+	}
+	if user.Role != model.RoleStudent {
+		return permissionErr("You do not own this class.")
+	}
+	e, err := s.enrollments.Find(ctx, user.ID, c.ID)
+	if err != nil {
+		return err
+	}
+	if e == nil {
+		return permissionErr(msgNotEnrolled)
+	}
+	return nil
+}
+
 func (s *MaterialService) List(ctx context.Context, user *model.User, classID uuid.UUID) ([]repository.MaterialRow, error) {
-	if _, err := s.class(ctx, user, classID); err != nil {
+	if err := s.readable(ctx, user, classID); err != nil {
 		return nil, err
 	}
 	return s.materials.List(ctx, classID)
@@ -209,9 +241,19 @@ func (s *MaterialService) file(ctx context.Context, user *model.User, id uuid.UU
 // closes the object's Body. A row whose object is missing answers like a
 // missing material, and is logged: it means the bucket lost a file.
 func (s *MaterialService) Open(ctx context.Context, user *model.User, id uuid.UUID) (*model.ClassMaterial, *storage.Object, error) {
-	m, err := s.file(ctx, user, id)
+	r, err := s.row(ctx, id)
 	if err != nil {
 		return nil, nil, err
+	}
+	if err := s.readable(ctx, user, r.ClassID); err != nil {
+		return nil, nil, err
+	}
+	m, err := s.materials.File(ctx, id)
+	if err != nil {
+		return nil, nil, err
+	}
+	if m == nil {
+		return nil, nil, valueErr(msgNoMaterial)
 	}
 	obj, err := s.store.Get(ctx, m.ObjectKey)
 	if errors.Is(err, storage.ErrNotFound) {

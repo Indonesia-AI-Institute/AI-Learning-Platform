@@ -1,4 +1,5 @@
 import api from "@/lib/api";
+import type { ClassMaterial } from "@/types/catalog.types";
 import type { AdminClass, ClassCopyInput, InviteCode, SchoolClass } from "@/types/catalog.types";
 import type { Class, ClassInput } from "@/types/class.types";
 
@@ -6,6 +7,13 @@ export const classService = {
   getMyClasses: async (): Promise<Class[]> => (await api.get<Class[]>("/classes/")).data,
 
   getClassDetail: async (classId: string): Promise<Class> => (await api.get<Class>(`/classes/${classId}`)).data,
+
+  /** A class's files, for its managers and enrolled students (S-7, SS-5). */
+  listMaterials: async (classId: string): Promise<ClassMaterial[]> =>
+    (await api.get<ClassMaterial[]>(`/classes/${classId}/materials`)).data,
+
+  downloadMaterial: async (id: string): Promise<Blob> =>
+    (await api.get<Blob>(`/materials/${id}/download`, { responseType: "blob" })).data,
 
   createClass: async (data: ClassInput): Promise<Class> => (await api.post<Class>("/classes/", data)).data,
 

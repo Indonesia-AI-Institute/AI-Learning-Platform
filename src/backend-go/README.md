@@ -177,8 +177,10 @@ docker rm -f redis-test
 
 | Case | Behaviour |
 |---|---|
-| Error before a chat reply starts (session not found/ended, class not Active, banned word, provider down) | an HTTP error (`404`/`403`/`400`, provider failure `502`), never a stream that breaks |
-| Stream fails or client disconnects mid-reply | message marked `aborted` and left out of later context |
+| Error before a chat reply starts (session not found/ended, class not Active, banned word, provider down) | an HTTP error (`404`/`403`/`400`, provider failure `502`, no first word in 30 s `504`), never a stream that breaks; the student's message is already stored, so `POST /chat/sessions/{id}/retry` asks again |
+| Stream format | one JSON event per `data:` line: `{"t":"token"}`, then `{"done":true}`, or `{"error":"The tutor could not reply. Try again."}` when the provider fails or a token takes over 30 s mid-reply |
+| Stream fails or client disconnects mid-reply | reply marked `aborted` and left out of later context; Retry gives a new reply to the same message (D-031 Q-3) |
+| Long chats | every turn is kept; once the history passes the context budget the oldest turns are summarised by the Chat model into `chat_sessions.context_summary`, reused until more turns fall out (D-031 Q-2) |
 | Logout | revokes the cookie's token as well as a Bearer token; logging out twice is `200` |
 | Negative `skip`/`limit` where unbounded | treated as `0` |
 | `null` for `title`, `is_active` or `agent_id` in a task update | ignored (a task always has an agent) |
@@ -287,7 +289,8 @@ prompt word for word.
   `## Guardrails` / `## Response style` heading. `{class_name}`,
   `{task_title}`, `{task_instructions}` and `{student_name}` in a section
   are filled in. It goes in through `injectSystemPrompt`, first, like
-  every agent prompt (Critical Rule 4). `/chat/direct/*` is unchanged.
+  every agent prompt (Critical Rule 4). The `/chat/direct/*` routes and a
+  client `system_prompt` are gone (D-031 Q-5): the only chat is a task's.
 - **Every task has an agent** (PRD p.7; `tasks.agent_id` is NOT NULL since
   revision `5d2c7a91e4b3`, which gave the default agent to tasks that had
   none).
@@ -349,6 +352,15 @@ the copy in the student's class.
   end reopens them; a student's own Complete stays. Tasks carry
   `ends_at`, `ended` and, for a student, `my_status` (`not_started`,
   `in_progress`, `completed`) and `my_chat_id`.
+- **Messages** (PRD p.24, D-031): up to 4,000 characters (`422` "Messages
+  can be up to 4,000 characters."), and up to 3 images (`image_ids`) when
+  the Chat model accepts images: PNG or JPG, 5 MB each, uploaded first to
+  `POST /chat/sessions/{id}/images` and read back from
+  `GET /chat-images/{id}` by the student and the class's managers. They
+  are stored under `chat-images/<class>/<chat>/<id>`; unattached ones are
+  swept with the task images. A text-only model and the ICAP classifier
+  see `[Image]`. A chat's session carries `prompts_count` and
+  `accepts_images`; the history returns every message with its images.
 - **Tasks** (PRD p.7): title 3–120, instructions (required), optional
   due date (the web app saves 23:59 Asia/Jakarta, D-012), an agent;
   newest first. Deleting a task deletes its chats and images; deleting a
@@ -378,6 +390,8 @@ the copy in the student's class.
   under `materials/<class_id>/<id>` (D-010), streamed through the API on
   download; deleting a file or its class removes the objects.
   Download only: nothing indexes them and the tutor does not read them.
+  Enrolled students list and download them in any class state (S-7, SS-5);
+  upload and delete stay the managers'.
 - **Copying a class** (PRD p.6, TS-2, AS-5; D-018): a teacher copies any
   school class to themselves, an admin any class to an active teacher it
   names. The body has the class fields (name, dates; `owner_id` for an
@@ -412,7 +426,7 @@ the copy in the student's class.
 | `POST /classes/{id}/copy` | teacher, admin | copy any class (above); `201` with the new class's card; `404` unknown class, `409` name taken, `403` a teacher naming another owner |
 | `POST /classes/{id}/invite-code` | teacher (own), admin | the admin route's rules for a class the user manages (D-018) |
 | `GET /classes/{id}/card`, `GET /classes/{id}/students`, `DELETE …/students/{student_id}`, `GET/POST /classes/{id}/tasks` | teacher (own), admin | the teacher class detail (WP-8, D-030): the admin routes' handlers behind an owner check (`AdminCatalogService.ManagedClass`: `403` "Access denied." for another teacher, `404` "Class not found."); a teacher edits and deletes tasks with `PUT/DELETE /tasks/{id}` |
-| `GET/POST /classes/{id}/materials`, `GET /materials/{id}/download`, `DELETE /materials/{id}` | teacher (own), admin | the Materials tab; `MaterialService` checks `Manages` |
+| `GET/POST /classes/{id}/materials`, `GET /materials/{id}/download`, `DELETE /materials/{id}` | teacher (own), admin; GET also enrolled students | the Materials tab; `MaterialService` checks `Manages`, or the enrollment for a read |
 | `POST /tasks/class/{class_id}`, `GET /tasks/class/{class_id}` | teacher (own) / enrolled student | create / list a class's tasks |
 | `POST /enrollments/join` | student | `{"code": "..."}`; the only way into a class (D-007: there is no enrol-by-class-ID route) |
 | `POST /classes/{class_id}/task-images` | teacher (own), admin | one multipart `file`; `201 {id, url}`. Under `/classes`, not `/admin`, so the owning teacher's editor can use it too |

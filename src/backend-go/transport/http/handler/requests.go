@@ -6,8 +6,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/google/uuid"
+
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/model"
-	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/repository/llm"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/service"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/utils"
 )
@@ -356,37 +357,76 @@ func parseTaskUpdate(errs *utils.Errors, raw any) map[string]any {
 	return f
 }
 
-// chatRequest is ChatRequest: the conversation and an optional extra
-// system prompt.
-type chatRequest struct {
-	Messages     []llm.Message
-	SystemPrompt *string
+// MaxMessageChars is the longest student message (PRD p.24 "Message
+// length": up to 4,000 characters).
+const MaxMessageChars = 4000
+
+const msgMessageTooLong = "Value error, Messages can be up to 4,000 characters."
+
+// maxMessageImages is the most images one message may carry (D-031 Q-1).
+const maxMessageImages = 3
+
+// sendRequest is a student's message in a task chat: the last item of
+// "messages" (the shape the web app has always sent) and the images
+// uploaded for it. A "system_prompt" is ignored: only the task's tutor
+// agent sets the prompt (Go rule 4, D-031 Q-5).
+type sendRequest struct {
+	Content  string
+	ImageIDs []uuid.UUID
 }
 
-func parseChatRequest(errs *utils.Errors, raw any) chatRequest {
+func parseSendRequest(errs *utils.Errors, raw any) sendRequest {
 	obj, ok := errs.BodyObject(raw)
 	if !ok {
-		return chatRequest{}
+		return sendRequest{}
 	}
-	var req chatRequest
+	var req sendRequest
 	if items, ok := errs.List(obj, body, "messages", required, 200); ok {
+		if len(items) == 0 {
+			errs.Add("too_short", []any{"body", "messages"}, "List should have at least 1 item after validation, not 0",
+				items, map[string]any{"field_type": "List", "min_length": 1, "actual_length": 0})
+		}
 		for i, it := range items {
 			loc := []any{"body", "messages", i}
 			m, ok := errs.NestedObject(loc, it)
 			if !ok {
 				continue
 			}
-			role, _ := errs.Str(m, loc, "role", utils.StrRule{Field: required})
-			content, _ := errs.Str(m, loc, "content", utils.StrRule{Field: required, MinLen: 1, MaxLen: 8000})
-			if role != nil && content != nil {
-				req.Messages = append(req.Messages, llm.Message{Role: *role, Content: *content})
+			errs.Str(m, loc, "role", utils.StrRule{Field: required})
+			content, _ := errs.Str(m, loc, "content", utils.StrRule{Field: required, After: pyStripped})
+			if content == nil || i != len(items)-1 {
+				continue
+			}
+			switch n := utf8.RuneCountInString(*content); {
+			case n == 0:
+				errs.Add("string_too_short", append(loc, "content"), "String should have at least 1 character",
+					*content, map[string]any{"min_length": 1})
+			case n > MaxMessageChars:
+				errs.Add("value_error", append(loc, "content"), msgMessageTooLong, *content,
+					map[string]any{"error": map[string]any{}})
+			default:
+				req.Content = *content
 			}
 		}
 		if len(items) > 200 {
 			errs.ListTooLong([]any{"body", "messages"}, items, 200)
 		}
 	}
-	req.SystemPrompt, _ = errs.Str(obj, body, "system_prompt", utils.StrRule{Field: optionalNil, MaxLen: 4000})
+	if items, ok := errs.List(obj, body, "image_ids", optional, maxMessageImages); ok {
+		for i, it := range items {
+			s, isStr := it.(string)
+			if !isStr {
+				errs.Add("uuid_type", []any{"body", "image_ids", i}, "UUID input should be a string, bytes or UUID object", it, nil)
+				continue
+			}
+			if id, ok := errs.ParseUUID([]any{"body", "image_ids", i}, s); ok {
+				req.ImageIDs = append(req.ImageIDs, id)
+			}
+		}
+		if len(items) > maxMessageImages {
+			errs.ListTooLong([]any{"body", "image_ids"}, items, maxMessageImages)
+		}
+	}
 	return req
 }
 

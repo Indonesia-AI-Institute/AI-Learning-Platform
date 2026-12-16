@@ -16,12 +16,13 @@ import (
 // whether the student has sent a message.
 type fakeChats struct {
 	repository.SessionRepository
-	byID map[uuid.UUID]*model.ChatSession
-	sent map[uuid.UUID]bool
+	byID    map[uuid.UUID]*model.ChatSession
+	sent    map[uuid.UUID]bool
+	prompts map[uuid.UUID]int
 }
 
 func newFakeChats() *fakeChats {
-	return &fakeChats{byID: map[uuid.UUID]*model.ChatSession{}, sent: map[uuid.UUID]bool{}}
+	return &fakeChats{byID: map[uuid.UUID]*model.ChatSession{}, sent: map[uuid.UUID]bool{}, prompts: map[uuid.UUID]int{}}
 }
 
 func (f *fakeChats) add(student, task uuid.UUID, sent bool, by *model.ChatCompletedBy) *model.ChatSession {
@@ -62,6 +63,26 @@ func (f *fakeChats) ListByStudentTasks(_ context.Context, student uuid.UUID, tas
 			if c.StudentID == student && c.TaskID == t {
 				out = append(out, *c)
 			}
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeChats) SetContextSummary(_ context.Context, id uuid.UUID, summary string, until int) error {
+	c := f.byID[id]
+	c.ContextSummary, c.ContextSummaryUntil = &summary, &until
+	return nil
+}
+
+// PromptCounts counts one message for a chat marked sent, unless prompts
+// sets the number.
+func (f *fakeChats) PromptCounts(_ context.Context, ids []uuid.UUID) (map[uuid.UUID]int, error) {
+	out := map[uuid.UUID]int{}
+	for _, id := range ids {
+		if n, ok := f.prompts[id]; ok {
+			out[id] = n
+		} else if f.sent[id] {
+			out[id] = 1
 		}
 	}
 	return out, nil
@@ -491,6 +512,34 @@ func TestReopenOnExtend(t *testing.T) {
 			}
 			if *w.chats.byID[mine.ID].CompletedBy != model.CompletedByStudent {
 				t.Fatal("a student's completion was reopened")
+			}
+		})
+	}
+}
+
+// PRD S-8 "Prompts" (D-031 Q-4): a chat carries how many messages its
+// student has sent, and a chat with none is Not started.
+func TestChatPromptsCount(t *testing.T) {
+	cases := []struct {
+		name    string
+		prompts int
+		status  model.ChatStatus
+	}{
+		{"none", 0, model.ChatNotStarted},
+		{"one", 1, model.ChatInProgress},
+		{"several", 7, model.ChatInProgress},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			w := newChatWorld()
+			chat := w.chats.add(w.student.ID, w.task("Forces", "").ID, c.prompts > 0, nil)
+			w.chats.prompts[chat.ID] = c.prompts
+			v, err := w.sessionSvc.View(context.Background(), w.student, chat.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if v.Prompts != c.prompts || v.Status != c.status {
+				t.Fatalf("prompts %d status %s, want %d %s", v.Prompts, v.Status, c.prompts, c.status)
 			}
 		})
 	}

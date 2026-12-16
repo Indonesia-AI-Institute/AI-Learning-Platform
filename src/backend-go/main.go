@@ -281,13 +281,29 @@ func newServer(bg context.Context, cfg *utils.Config, db *gorm.DB, rdb redis.Uni
 	userAdminService := service.NewUserAdminService(userRepo, classRepo, analyticsService, adminInsightsRepo)
 	adminDashboardService := service.NewAdminDashboardService(userRepo, adminInsightsRepo)
 	catalogService := service.NewAdminCatalogService(catalogRepo, classService, taskService)
-	materialService := service.NewMaterialService(materialRepo, classRepo, store)
+	materialService := service.NewMaterialService(materialRepo, classRepo, enrollmentRepo, store)
 	classService.AddFiles(materialService)
 	taskImageService := service.NewTaskImageService(taskImageRepo, classRepo, enrollmentRepo, store)
 	classService.AddFiles(taskImageService)
 	classCopyService := service.NewClassCopyService(classService, repository.NewClassCopyRepository(db), store)
 	taskService.SetInstructions(taskImageService)
 	conversationService.SetTaskImages(taskImageService, aiSettingsService.ChatMultimodal)
+	// Students' own images (D-031 Q-1) and summaries of long chats (Q-2).
+	chatImageService := service.NewChatImageService(repository.NewChatImageRepository(db), sessionService, store,
+		aiSettingsService.ChatMultimodal)
+	classService.AddFiles(chatImageService)
+	taskService.AddTaskFiles(chatImageService)
+	conversationService.SetChatImages(chatImageService)
+	conversationService.SetSummarizer(func(ctx context.Context, msgs []llm.Message) (string, error) {
+		resp, err := llmService.Generate(ctx, msgs, llm.Params{})
+		if err != nil {
+			return "", err
+		}
+		if resp.Content == nil {
+			return "", errors.New("empty summary")
+		}
+		return *resp.Content, nil
+	})
 	literacyService := service.NewLiteracyService(literacyRepo)
 	teacherDashboardService := service.NewTeacherDashboardService(teacherDashboardRepo)
 	literacyBankService := service.NewLiteracyBankService(repository.NewLiteracyBankRepository(db), store)
@@ -302,7 +318,7 @@ func newServer(bg context.Context, cfg *utils.Config, db *gorm.DB, rdb redis.Uni
 	classHandler := handler.NewClassHandler(classService)
 	enrollmentHandler := handler.NewEnrollmentHandler(enrollmentService, catalogService)
 	taskHandler := handler.NewTaskHandler(taskService)
-	chatHandler := handler.NewChatHandler(sessionService, conversationService)
+	chatHandler := handler.NewChatHandler(sessionService, conversationService, chatImageService)
 	analyticsHandler := handler.NewAnalyticsHandler(analyticsService, sessionService)
 	setupHandler := handler.NewSetupHandler(setupService)
 	adminHandler := handler.NewAdminHandler(userAdminService, adminDashboardService)
@@ -439,7 +455,9 @@ func runWorker(cfg *utils.Config) error {
 	chats.SetChatQueuer(service.NewICAPQueue(icapRepo, queue.NewClient(rdb), queue.SourceScheduler))
 	ends := service.NewTaskEndService(taskRepo, classRepo, sessionRepo, chats)
 	// One sweep job removes both kinds of editor images nobody saved.
-	sweep := service.ImageSweepers{images, service.NewLiteracyBankService(repository.NewLiteracyBankRepository(db), store)}
+	// Chat images nobody sent go in the same sweep (D-031 Q-1).
+	chatImages := service.NewChatImageService(repository.NewChatImageRepository(db), chats, store, nil)
+	sweep := service.ImageSweepers{images, service.NewLiteracyBankService(repository.NewLiteracyBankRepository(db), store), chatImages}
 	box, err := utils.NewSecretBox(cfg.EncryptionKey)
 	if err != nil {
 		return err

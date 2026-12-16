@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -26,8 +27,40 @@ const (
 	// Streamed text is saved every 20 characters, so a reload mid-answer
 	// shows most of it.
 	flushChars = 20
-	// historyLimit is how many messages the history endpoints return.
-	historyLimit = 50
+)
+
+const (
+	// summaryReserveTokens is the room kept for the summary of the turns
+	// that no longer fit; summarySlackTokens is how much further back a
+	// new summary reaches, so the next turns fit without another one.
+	summaryReserveTokens = 600
+	summarySlackTokens   = 3000
+	maxSummaryChars      = 2000
+	summaryIntro         = "Summary of the earlier part of this chat, which is no longer shown in full:\n"
+	summaryPrompt        = "You summarise the earlier part of a tutoring chat for the tutor who continues it. " +
+		"Keep what the task asks, the student's ideas, reasoning and mistakes, what the tutor has already " +
+		"explained or hinted, and any answer the tutor has already given. Write at most 200 words of plain " +
+		"sentences, in the language of the chat. Do not address the student."
+)
+
+// ReplyTimeout is how long the tutor may take to start a reply, and the
+// longest gap between two parts of it (PRD p.34: provider error or
+// timeout, 30 s).
+const ReplyTimeout = 30 * time.Second
+
+// MsgTutorFailed is shown when the tutor could not reply (PRD p.25, p.34).
+const MsgTutorFailed = "The tutor could not reply. Try again."
+
+// ErrTutorTimeout is a reply that did not start, or stalled, within
+// ReplyTimeout.
+var ErrTutorTimeout = errors.New("tutor reply timed out")
+
+const (
+	msgNothingToRetry = "There is nothing to retry."
+	msgStillReplying  = "The tutor is still replying."
+	// tutorAgent is the base agent every task chat speaks through, with the
+	// task's tutor agent's prompt.
+	tutorAgent = "direct_tutor"
 )
 
 type ConversationService struct {
@@ -38,6 +71,39 @@ type ConversationService struct {
 	tutors     *TutorAgentService
 	images     TutorImageLoader
 	multimodal func(context.Context) bool
+	// chatImages are the students' own images (D-031 Q-1); nil in tests
+	// that do not need them.
+	chatImages *ChatImageService
+	// summarize writes the summary of turns that no longer fit (D-031 Q-2);
+	// nil keeps dropping them.
+	summarize Summarizer
+	// timeout is ReplyTimeout; tests shorten it.
+	timeout time.Duration
+}
+
+// Summarizer asks the Chat model for a reply to msgs, for the summary of a
+// long chat's oldest turns.
+type Summarizer func(ctx context.Context, msgs []llm.Message) (string, error)
+
+// SetChatImages lets students attach images and the tutor see them (PRD
+// p.24, D-031 Q-1).
+func (c *ConversationService) SetChatImages(ci *ChatImageService) { c.chatImages = ci }
+
+// SetSummarizer turns on summaries of the turns that no longer fit the
+// context (PRD p.35, D-031 Q-2).
+func (c *ConversationService) SetSummarizer(f Summarizer) { c.summarize = f }
+
+// withImageNotes writes a message's images as "[Image]" for a reader that
+// cannot see them (a text-only model, the ICAP classifier).
+func withImageNotes(content string, n int) string {
+	if n <= 0 {
+		return content
+	}
+	notes := strings.TrimSpace(strings.Repeat("[Image] ", n))
+	if content == "" {
+		return notes
+	}
+	return content + "\n" + notes
 }
 
 // TutorImageLoader reads task images for the tutor (TaskImageService).
@@ -76,7 +142,7 @@ func withImages(msgs []llm.Message, imgs []llm.Image) []llm.Message {
 	for i := range msgs {
 		if msgs[i].Role == "user" {
 			out := append([]llm.Message(nil), msgs...)
-			out[i].Images = imgs
+			out[i].Images = append(append([]llm.Image(nil), imgs...), out[i].Images...)
 			return out
 		}
 	}
@@ -86,7 +152,7 @@ func withImages(msgs []llm.Message, imgs []llm.Image) []llm.Message {
 func NewConversationService(sessions *SessionService, history repository.ChatHistoryRepository, agents *agent.Registry,
 	analytics *AnalyticsService, tutors *TutorAgentService) *ConversationService {
 	return &ConversationService{sessions: sessions, history: history, agents: agents,
-		analytics: analytics, tutors: tutors}
+		analytics: analytics, tutors: tutors, timeout: ReplyTimeout}
 }
 
 // taskAgent is the tutor for a session's chat: the base agent speaking with
@@ -127,17 +193,7 @@ func (c *ConversationService) taskAgent(ctx context.Context, user *model.User, s
 
 // trimContext keeps the newest messages whose estimated size fits.
 func trimContext(msgs []llm.Message) []llm.Message {
-	budget := contextMaxTokens - contextReserveTokens
-	total, start := 0, len(msgs)
-	for i := len(msgs) - 1; i >= 0; i-- {
-		tokens := max(1, utf8.RuneCountInString(msgs[i].Content)/4)
-		if total+tokens > budget {
-			break
-		}
-		total += tokens
-		start = i
-	}
-	return msgs[start:]
+	return msgs[keepFrom(msgs, contextMaxTokens-contextReserveTokens):]
 }
 
 func (c *ConversationService) addMessage(ctx context.Context, m *model.ChatHistory) error {
@@ -150,27 +206,145 @@ func (c *ConversationService) addMessage(ctx context.Context, m *model.ChatHisto
 	return c.history.Create(ctx, m)
 }
 
-// buildContext is the session's conversation (aborted replies left out),
-// after an optional caller system prompt, trimmed to the context window.
-func (c *ConversationService) buildContext(ctx context.Context, sessionID uuid.UUID, systemPrompt *string) ([]llm.Message, error) {
-	rows, err := c.history.ListForContext(ctx, sessionID)
+// buildContext is the session's conversation (aborted replies left out)
+// as the tutor receives it. When it does not fit the context window, the
+// oldest turns are replaced by a summary (PRD p.35, D-031 Q-2), stored on
+// the chat and reused until more turns fall out; without a summary they
+// are dropped. A student's images go with their message when the Chat
+// model accepts images, else as "[Image]". The tutor's own prompt is
+// added in front by the agent (Go rule 4); no caller adds a system
+// message (D-031 Q-5).
+func (c *ConversationService) buildContext(ctx context.Context, sess *model.ChatSession) ([]llm.Message, error) {
+	rows, err := c.history.ListForContext(ctx, sess.ID)
 	if err != nil {
 		return nil, err
 	}
-	var msgs []llm.Message
-	if systemPrompt != nil && *systemPrompt != "" {
-		msgs = append(msgs, llm.Message{Role: "system", Content: *systemPrompt})
+	multimodal := c.multimodal != nil && c.multimodal(ctx)
+	var imgs map[uuid.UUID][]uuid.UUID
+	if c.chatImages != nil {
+		if imgs, err = c.chatImages.ByMessage(ctx, sess.ID); err != nil {
+			return nil, err
+		}
 	}
-	for _, r := range rows {
-		msgs = append(msgs, llm.Message{Role: r.Role.APIValue(), Content: r.Content})
+	turns := make([]llm.Message, len(rows))
+	for i, r := range rows {
+		content := r.Content
+		if !multimodal {
+			content = withImageNotes(content, len(imgs[r.ID]))
+		}
+		turns[i] = llm.Message{Role: r.Role.APIValue(), Content: content}
 	}
-	return trimContext(msgs), nil
+	summary, start := c.fitContext(ctx, sess, rows, turns)
+	msgs := make([]llm.Message, 0, len(rows)-start+1)
+	if summary != "" {
+		msgs = append(msgs, llm.Message{Role: "system", Content: summaryIntro + summary})
+	}
+	for i := start; i < len(rows); i++ {
+		m := turns[i]
+		if ids := imgs[rows[i].ID]; multimodal && len(ids) > 0 {
+			for _, img := range c.chatImages.Load(ctx, ids) {
+				m.Images = append(m.Images, llm.Image{ContentType: img.ContentType, Data: img.Data})
+			}
+		}
+		msgs = append(msgs, m)
+	}
+	return msgs, nil
+}
+
+func tokensOf(msgs []llm.Message) int {
+	n := 0
+	for _, m := range msgs {
+		n += max(1, utf8.RuneCountInString(m.Content)/4)
+	}
+	return n
+}
+
+// keepFrom is the first of the newest messages that fit in budget tokens.
+func keepFrom(msgs []llm.Message, budget int) int {
+	total, start := 0, len(msgs)
+	for i := len(msgs) - 1; i >= 0; i-- {
+		tokens := max(1, utf8.RuneCountInString(msgs[i].Content)/4)
+		if total+tokens > budget {
+			break
+		}
+		total += tokens
+		start = i
+	}
+	return start
+}
+
+// fitContext picks the summary and the first turn sent in full.
+func (c *ConversationService) fitContext(ctx context.Context, sess *model.ChatSession, rows []model.ChatHistory, turns []llm.Message) (string, int) {
+	budget := contextMaxTokens - contextReserveTokens
+	if tokensOf(turns) <= budget {
+		return "", 0
+	}
+	// The stored summary still serves while the turns after it fit.
+	prev, from := "", 0
+	if sess.ContextSummary != nil && sess.ContextSummaryUntil != nil {
+		prev = *sess.ContextSummary
+		for from < len(rows) && *rows[from].MessageIndex <= *sess.ContextSummaryUntil {
+			from++
+		}
+		if tokensOf(turns[from:]) <= budget-summaryReserveTokens {
+			return prev, from
+		}
+	}
+	start := max(keepFrom(turns, budget-summaryReserveTokens-summarySlackTokens), from)
+	if c.summarize == nil || start == from {
+		return "", keepFrom(turns, budget)
+	}
+	text, err := c.summarizeTurns(ctx, prev, rows[from:start], turns[from:start])
+	if err != nil {
+		log.Warn().Err(err).Str("session_id", sess.ID.String()).Msg("conversation.summary_failed")
+		return "", keepFrom(turns, budget)
+	}
+	until := *rows[start-1].MessageIndex
+	if err := c.sessions.SaveContextSummary(context.WithoutCancel(ctx), sess.ID, text, until); err != nil {
+		log.Error().Err(err).Msg("conversation.summary_save_failed")
+	}
+	sess.ContextSummary, sess.ContextSummaryUntil = &text, &until
+	return text, start
+}
+
+// summarizeTurns asks the Chat model to fold the turns into the summary so
+// far.
+func (c *ConversationService) summarizeTurns(ctx context.Context, prev string, rows []model.ChatHistory, turns []llm.Message) (string, error) {
+	var b strings.Builder
+	if prev != "" {
+		b.WriteString("Summary so far:\n" + prev + "\n\nWhat followed:\n")
+	}
+	for i := range rows {
+		who := "Tutor"
+		if rows[i].Role == model.MessageRoleUser {
+			who = "Student"
+		}
+		b.WriteString(who + ": " + turns[i].Content + "\n\n")
+	}
+	sctx, cancel := context.WithTimeout(ctx, c.timeout)
+	defer cancel()
+	text, err := c.summarize(sctx, []llm.Message{
+		{Role: "system", Content: summaryPrompt},
+		{Role: "user", Content: b.String()},
+	})
+	if err != nil {
+		return "", err
+	}
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return "", errors.New("empty summary")
+	}
+	if r := []rune(text); len(r) > maxSummaryChars {
+		text = string(r[:maxSummaryChars])
+	}
+	return text, nil
 }
 
 // SessionStream is an accepted chat turn whose reply is being streamed.
 type SessionStream struct {
 	c           *ConversationService
 	stream      llm.Stream
+	release     context.CancelFunc
 	assistantID uuid.UUID
 	started     time.Time
 }
@@ -178,50 +352,140 @@ type SessionStream struct {
 // StartSessionStream records the student's message and opens the tutor's
 // reply stream. The chat is classified once, as a whole, after it is
 // completed (ICAP, WP-6), never per message (D-003). Everything that
-// can fail before the first token fails here, so the caller can still
+// can fail before the stream opens fails here, so the caller can still
 // answer with an HTTP error instead of a broken stream.
 func (c *ConversationService) StartSessionStream(ctx context.Context, user *model.User, sessionID uuid.UUID,
-	agentType, content string, systemPrompt *string) (*SessionStream, error) {
-	sess, err := c.sessions.Detail(ctx, user, sessionID)
+	content string, imageIDs []uuid.UUID) (*SessionStream, error) {
+	sess, ag, images, err := c.turn(ctx, user, sessionID)
 	if err != nil {
 		return nil, err
 	}
-	if err := c.sessions.CanSend(ctx, user, sess); err != nil {
-		return nil, err
-	}
-	ag, err := c.agents.Get(agentType)
-	if err != nil {
-		return nil, err
-	}
-	ag, images, err := c.taskAgent(ctx, user, sess, ag)
-	if err != nil {
-		return nil, err
+	if len(imageIDs) > 0 {
+		if c.chatImages == nil {
+			return nil, valueErr(MsgNoChatImages)
+		}
+		if err := c.chatImages.Check(ctx, sess.ID, imageIDs); err != nil {
+			return nil, err
+		}
 	}
 	// Writes from here on must not be cut short by the client leaving.
 	db := context.WithoutCancel(ctx)
 	userID := user.ID
-	userMsg := &model.ChatHistory{SessionID: sessionID, UserID: &userID, Role: model.MessageRoleUser,
+	userMsg := &model.ChatHistory{SessionID: sess.ID, UserID: &userID, Role: model.MessageRoleUser,
 		Content: content, Status: model.MessageCompleted}
 	if err := c.addMessage(db, userMsg); err != nil {
 		return nil, err
 	}
-	msgs, err := c.buildContext(db, sessionID, systemPrompt)
+	if len(imageIDs) > 0 {
+		if err := c.chatImages.Attach(db, sess.ID, userMsg.ID, imageIDs); err != nil {
+			return nil, err
+		}
+	}
+	return c.reply(ctx, sess, ag, images)
+}
+
+// RetrySessionStream asks the tutor again for the message already stored,
+// after a reply failed or was stopped (PRD p.25 "Failures": the student's
+// message is kept; D-031 Q-3). Nothing is stored twice; the failed reply
+// stays out of the context, as every aborted reply does.
+func (c *ConversationService) RetrySessionStream(ctx context.Context, user *model.User, sessionID uuid.UUID) (*SessionStream, error) {
+	sess, ag, images, err := c.turn(ctx, user, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	last, err := c.history.LastMessage(ctx, sess.ID)
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case last == nil:
+		return nil, conflictErr(msgNothingToRetry)
+	case last.Role == model.MessageRoleUser:
+	case last.Status == model.MessageAborted:
+	case last.Status == model.MessageStreaming:
+		return nil, conflictErr(msgStillReplying)
+	default:
+		return nil, conflictErr(msgNothingToRetry)
+	}
+	return c.reply(ctx, sess, ag, images)
+}
+
+// turn checks the student may write in the chat now and resolves its tutor.
+func (c *ConversationService) turn(ctx context.Context, user *model.User, sessionID uuid.UUID) (*model.ChatSession, agent.Agent, []uuid.UUID, error) {
+	sess, err := c.sessions.Detail(ctx, user, sessionID)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	if err := c.sessions.CanSend(ctx, user, sess); err != nil {
+		return nil, nil, nil, err
+	}
+	ag, err := c.agents.Get(tutorAgent)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	ag, images, err := c.taskAgent(ctx, user, sess, ag)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	return sess, ag, images, nil
+}
+
+// reply opens the tutor's reply to the stored conversation: an assistant
+// row in "streaming" state, then the provider's stream. The provider must
+// accept within the timeout.
+func (c *ConversationService) reply(ctx context.Context, sess *model.ChatSession, ag agent.Agent, images []uuid.UUID) (*SessionStream, error) {
+	db := context.WithoutCancel(ctx)
+	msgs, err := c.buildContext(db, sess)
 	if err != nil {
 		return nil, err
 	}
 	msgs = withImages(msgs, c.tutorImages(db, images))
-	assistant := &model.ChatHistory{SessionID: sessionID, Role: model.MessageRoleAssistant, Status: model.MessageStreaming}
+	assistant := &model.ChatHistory{SessionID: sess.ID, Role: model.MessageRoleAssistant, Status: model.MessageStreaming}
 	if err := c.addMessage(db, assistant); err != nil {
 		return nil, err
 	}
 
 	started := time.Now()
-	stream, err := ag.OpenStream(ctx, msgs)
-	if err != nil {
+	streamCtx, release := context.WithCancel(ctx)
+	timer := time.AfterFunc(c.timeout, release)
+	stream, err := ag.OpenStream(streamCtx, msgs)
+	timedOut := !timer.Stop()
+	if err != nil || timedOut {
+		release()
+		if stream != nil {
+			stream.Close()
+		}
 		c.abort(db, assistant.ID)
+		if timedOut {
+			return nil, ErrTutorTimeout
+		}
 		return nil, err
 	}
-	return &SessionStream{c: c, stream: stream, assistantID: assistant.ID, started: started}, nil
+	return &SessionStream{c: c, stream: stream, release: release, assistantID: assistant.ID, started: started}, nil
+}
+
+type recvResult struct {
+	ev  llm.Event
+	err error
+}
+
+// recvWithin is the stream's next event, or ErrTutorTimeout when none
+// comes within d. The caller closes the stream after a timeout, which
+// ends the pending Recv.
+func recvWithin(stream llm.Stream, d time.Duration) (llm.Event, error) {
+	ch := make(chan recvResult, 1)
+	go func() {
+		ev, err := stream.Recv()
+		ch <- recvResult{ev, err}
+	}()
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case r := <-ch:
+		return r.ev, r.err
+	case <-t.C:
+		return llm.Event{}, ErrTutorTimeout
+	}
 }
 
 func (c *ConversationService) abort(ctx context.Context, messageID uuid.UUID) {
@@ -235,6 +499,7 @@ func (c *ConversationService) abort(ctx context.Context, messageID uuid.UUID) {
 // marked aborted, so it is left out of later context; the Python backend
 // left it in "streaming" state.
 func (s *SessionStream) Run(ctx context.Context, emit func(token string) error) error {
+	defer s.release()
 	defer s.stream.Close()
 	db := context.WithoutCancel(ctx)
 	h := s.c.history
@@ -258,7 +523,7 @@ func (s *SessionStream) Run(ctx context.Context, emit func(token string) error) 
 	}
 
 	for {
-		ev, err := s.stream.Recv()
+		ev, err := recvWithin(s.stream, s.c.timeout)
 		if errors.Is(err, io.EOF) {
 			break
 		}
@@ -312,25 +577,20 @@ func pyJSONSpacing(b []byte) string {
 	return s
 }
 
-// DirectStream and DirectGenerate are the session-less tutor endpoints:
-// the caller sends the whole conversation and nothing is stored.
-func (c *ConversationService) DirectStream(ctx context.Context, msgs []llm.Message) (llm.Stream, error) {
-	ag, err := c.agents.Get("direct_tutor")
-	if err != nil {
-		return nil, err
-	}
-	return ag.OpenStream(ctx, msgs)
-}
-
-func (c *ConversationService) DirectGenerate(ctx context.Context, msgs []llm.Message) (*llm.Response, error) {
-	ag, err := c.agents.Get("direct_tutor")
-	if err != nil {
-		return nil, err
-	}
-	return ag.Generate(ctx, msgs)
-}
-
-// History returns up to 50 messages of a session in order.
+// History is every message of a session in order (SS-3: Continue chat
+// opens the full history), leaving out replies that failed before they
+// said anything.
 func (c *ConversationService) History(ctx context.Context, sessionID uuid.UUID) ([]model.ChatHistory, error) {
-	return c.history.ListMessages(ctx, sessionID, historyLimit)
+	rows, err := c.history.ListMessages(ctx, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	out := rows[:0]
+	for _, r := range rows {
+		if r.Status == model.MessageAborted && r.Content == "" {
+			continue
+		}
+		out = append(out, r)
+	}
+	return out, nil
 }

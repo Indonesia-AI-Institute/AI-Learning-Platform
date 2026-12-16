@@ -51,6 +51,7 @@ type TaskService struct {
 	enrollments  repository.EnrollmentRepository
 	agents       *TutorAgentService
 	instructions TaskInstructions
+	taskFiles    []TaskFiles
 	chats        TaskChatReader
 	ends         TaskEnds
 	now          func() time.Time
@@ -90,6 +91,16 @@ type TaskInstructions interface {
 	TaskObjectKeys(ctx context.Context, taskID uuid.UUID) ([]string, error)
 	RemoveObjects(ctx context.Context, keys []string)
 }
+
+// TaskFiles is another kind of stored file that goes with a task's delete
+// (the chats' images, D-031 Q-1).
+type TaskFiles interface {
+	TaskObjectKeys(ctx context.Context, taskID uuid.UUID) ([]string, error)
+	RemoveObjects(ctx context.Context, keys []string)
+}
+
+// AddTaskFiles registers a kind of stored file for task deletes.
+func (s *TaskService) AddTaskFiles(f TaskFiles) { s.taskFiles = append(s.taskFiles, f) }
 
 // SetInstructions turns on cleaning and image tracking. Without it (some
 // tests) instructions are only checked for being present.
@@ -299,11 +310,24 @@ func (s *TaskService) Delete(ctx context.Context, user *model.User, id uuid.UUID
 		}
 		keys = k
 	}
+	other := make([][]string, len(s.taskFiles))
+	for i, f := range s.taskFiles {
+		k, err := f.TaskObjectKeys(ctx, id)
+		if err != nil {
+			return err
+		}
+		other[i] = k
+	}
 	if err := s.tasks.Delete(ctx, id); err != nil {
 		return err
 	}
 	if len(keys) > 0 {
 		s.instructions.RemoveObjects(ctx, keys)
+	}
+	for i, f := range s.taskFiles {
+		if len(other[i]) > 0 {
+			f.RemoveObjects(ctx, other[i])
+		}
 	}
 	return nil
 }

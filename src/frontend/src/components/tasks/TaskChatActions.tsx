@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { CompleteTaskDialog } from "@/components/tasks/CompleteTaskDialog";
 import { useOpenChat } from "@/hooks/useTaskChat";
 import { getErrorMessage } from "@/lib/errors";
+import { chatsOpenOn } from "@/lib/studentChats";
 import {
   CHAT_ACTION, STATUS_LABEL, STATUS_VARIANT, canComplete, canOpenChat,
 } from "@/lib/taskStatus";
@@ -20,9 +21,10 @@ export function TaskStatusChip({ task }: { task: Task }) {
 /**
  * A student's actions on a task by status (S-5): Start chat, Continue chat
  * with Complete task, or View chat. A student who never started gets no
- * chat once the task ended (PRD p.7).
+ * chat once the task ended (PRD p.7). In an Upcoming class, Start chat is
+ * disabled with "Chats open on <start date>" (SS-1).
  */
-export function TaskChatActions({ task }: { task: Task }) {
+export function TaskChatActions({ task, opensOn }: { task: Task; opensOn?: string | null }) {
   const open = useOpenChat(task.id);
   const [confirming, setConfirming] = useState(false);
   const status = task.my_status ?? "not_started";
@@ -36,7 +38,12 @@ export function TaskChatActions({ task }: { task: Task }) {
             Complete task
           </Button>
         )}
-        {openable ? (
+        {opensOn ? (
+          <>
+            <span className="text-xs text-muted-foreground">{chatsOpenOn(opensOn)}</span>
+            <Button disabled>{CHAT_ACTION[status]}</Button>
+          </>
+        ) : openable ? (
           <Button variant={status === "not_started" ? "default" : "secondary"} disabled={open.isPending} onClick={() => open.mutate()}>
             {open.isPending ? "Opening..." : CHAT_ACTION[status]}
           </Button>

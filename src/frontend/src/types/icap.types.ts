@@ -45,6 +45,8 @@ export interface ChatReviewMessage {
   role: "user" | "assistant";
   content: string;
   created_at: string;
+  /** The student's images, as /chat-images/<id> (D-031 Q-1). */
+  images?: string[];
 }
 
 export interface ChatReview {

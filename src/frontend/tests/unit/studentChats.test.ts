@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { formatLastActive, myChatRows } from "@/lib/studentChats";
+import { chatsOpenOn, formatLastActive, myChatRows } from "@/lib/studentChats";
 import type { ChatSession } from "@/types/chat.types";
 
 const session = (id: string, task_id: string, at: string, task_title: string | null = null): ChatSession => ({
@@ -34,4 +34,23 @@ describe("myChatRows", () => {
   it("takes the title from the class's task when the session has none", () => {
     expect(myChatRows(sessions, tasks, "")[1].task).toBe("Inclined planes");
   });
+
+  const promptCases = [
+    { name: "the API's count (S-8)", count: 7, want: 7 },
+    { name: "0 when the API sends none", count: undefined, want: 0 },
+  ];
+  for (const c of promptCases) {
+    it(`prompts: ${c.name}`, () => {
+      const rows = myChatRows([{ ...session("c1", "t1", "2026-10-12T09:20:00Z"), prompts_count: c.count }], tasks, "");
+      expect(rows[0].prompts).toBe(c.want);
+    });
+  }
+});
+
+describe("chatsOpenOn (SS-1)", () => {
+  const cases = [
+    { name: "a Monday", day: "2027-01-04", want: "Chats open on Mon 4 Jan" },
+    { name: "a Saturday at month end", day: "2026-10-31", want: "Chats open on Sat 31 Oct" },
+  ];
+  for (const c of cases) it(c.name, () => expect(chatsOpenOn(c.day)).toBe(c.want));
 });

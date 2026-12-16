@@ -2,9 +2,11 @@ package handler
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v4"
@@ -20,18 +22,35 @@ import (
 type ChatHandler struct {
 	sessions *service.SessionService
 	conv     *service.ConversationService
+	images   *service.ChatImageService
 }
 
-func NewChatHandler(sessions *service.SessionService, conv *service.ConversationService) *ChatHandler {
-	return &ChatHandler{sessions: sessions, conv: conv}
+func NewChatHandler(sessions *service.SessionService, conv *service.ConversationService, images *service.ChatImageService) *ChatHandler {
+	return &ChatHandler{sessions: sessions, conv: conv, images: images}
 }
 
-// llmError maps a failure to start a reply. The Python backend raised
-// these inside an already-started 200 stream (or as a bare 500); here they
-// are ordinary HTTP errors because nothing has been sent yet.
+// imageURLs is each message's image URLs in the chat.
+func (h *ChatHandler) imageURLs(ctx context.Context, sessionID uuid.UUID) (map[uuid.UUID][]string, error) {
+	if h.images == nil {
+		return nil, nil
+	}
+	ids, err := h.images.ByMessage(ctx, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	return service.ImageURLs(ids), nil
+}
+
+// llmError maps a failure to start a reply: nothing has been streamed yet,
+// so it is an ordinary HTTP error. A provider failure or timeout reads as
+// the PRD's "The tutor could not reply. Try again." (p.25, p.34).
 func llmError(err error) error {
 	if b, ok := llm.IsBanned(err); ok {
 		return utils.NewHTTPError(http.StatusBadRequest, b.Error())
+	}
+	if service.IsChatImageRefusal(err) {
+		ve, _ := service.IsValueError(err)
+		return utils.NewHTTPError(http.StatusBadRequest, ve.Msg)
 	}
 	if ve, ok := service.IsValueError(err); ok {
 		return utils.NewHTTPError(http.StatusNotFound, ve.Msg)
@@ -39,22 +58,35 @@ func llmError(err error) error {
 	if pe, ok := service.IsPermissionError(err); ok {
 		return utils.NewHTTPError(http.StatusForbidden, pe.Msg)
 	}
+	if ce, ok := service.IsConflictError(err); ok {
+		return utils.NewHTTPError(http.StatusConflict, ce.Msg)
+	}
 	if errors.Is(err, context.Canceled) {
 		return err
 	}
+	if errors.Is(err, service.ErrTutorTimeout) {
+		log.Warn().Msg("chat.llm_timeout")
+		return utils.NewHTTPError(http.StatusGatewayTimeout, service.MsgTutorFailed)
+	}
 	log.Error().Err(err).Msg("chat.llm_failed")
-	return utils.NewHTTPError(http.StatusBadGateway, "The AI tutor is unavailable right now. Please try again.")
+	return utils.NewHTTPError(http.StatusBadGateway, service.MsgTutorFailed)
 }
 
-// sse writes the response stream: "data: <token>\n\n" per token, then
-// "data: [DONE]\n\n", the Python sse_stream_wrapper format. Tokens go out
-// raw, so one containing a newline spans lines, as in Python. The status
-// line is only sent with the first token, so a failure before that is
-// still an HTTP error; a failure after it drops the connection, which the
-// client sees as a broken stream rather than a clean end.
+// sse writes a reply as server-sent events, each one JSON so a token's
+// spaces and newlines arrive intact: {"t": token} per token, then
+// {"done": true}. A failure after the first token is sent as
+// {"error": "The tutor could not reply. Try again."} and ends the stream
+// (PRD p.25 "Failures"). The status line goes out with the first event, so
+// a failure before that is still an HTTP error.
 type sse struct {
 	c       echo.Context
 	started bool
+}
+
+type sseEvent struct {
+	Token string `json:"t,omitempty"`
+	Done  bool   `json:"done,omitempty"`
+	Error string `json:"error,omitempty"`
 }
 
 func (s *sse) start() {
@@ -69,90 +101,43 @@ func (s *sse) start() {
 	s.c.Response().WriteHeader(http.StatusOK)
 }
 
-func (s *sse) write(data string) error {
+func (s *sse) send(ev sseEvent) error {
 	s.start()
-	if _, err := io.WriteString(s.c.Response(), "data: "+data+"\n\n"); err != nil {
+	b, err := json.Marshal(ev)
+	if err != nil {
+		return err
+	}
+	if _, err := io.WriteString(s.c.Response(), "data: "+string(b)+"\n\n"); err != nil {
 		return err
 	}
 	s.c.Response().Flush()
 	return nil
 }
 
+func (s *sse) token(t string) error { return s.send(sseEvent{Token: t}) }
+
 func (s *sse) finish(err error) error {
 	if err == nil {
-		return s.write("[DONE]")
+		return s.send(sseEvent{Done: true})
 	}
 	if !s.started {
 		return llmError(err)
 	}
-	if !errors.Is(err, context.Canceled) {
-		log.Error().Err(err).Msg("chat.stream_failed")
+	if errors.Is(err, context.Canceled) {
+		// The student left or pressed Stop: nobody is listening.
+		panic(http.ErrAbortHandler)
 	}
-	panic(http.ErrAbortHandler)
-}
-
-// pipe relays a stateless stream's tokens.
-func pipe(stream llm.Stream, emit func(string) error) error {
-	defer stream.Close()
-	for {
-		ev, err := stream.Recv()
-		if errors.Is(err, io.EOF) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		if ev.Type == "token" {
-			if err := emit(ev.Content); err != nil {
-				return err
-			}
-		}
+	log.Error().Err(err).Msg("chat.stream_failed")
+	if werr := s.send(sseEvent{Error: service.MsgTutorFailed}); werr != nil {
+		panic(http.ErrAbortHandler)
 	}
-}
-
-// directMessages is the caller's conversation after its optional system
-// prompt; the tutor's own prompt is added in front by the agent.
-func directMessages(req chatRequest) []llm.Message {
-	var msgs []llm.Message
-	if req.SystemPrompt != nil && *req.SystemPrompt != "" {
-		msgs = append(msgs, llm.Message{Role: "system", Content: *req.SystemPrompt})
-	}
-	return append(msgs, req.Messages...)
-}
-
-func (h *ChatHandler) DirectStream(c echo.Context) error {
-	var errs utils.Errors
-	req := parseChatRequest(&errs, middleware.Body(c))
-	if err := errs.Err(); err != nil {
-		return err
-	}
-	stream, err := h.conv.DirectStream(c.Request().Context(), directMessages(req))
-	if err != nil {
-		return llmError(err)
-	}
-	out := &sse{c: c}
-	return out.finish(pipe(stream, out.write))
-}
-
-func (h *ChatHandler) DirectGenerate(c echo.Context) error {
-	var errs utils.Errors
-	req := parseChatRequest(&errs, middleware.Body(c))
-	if err := errs.Err(); err != nil {
-		return err
-	}
-	resp, err := h.conv.DirectGenerate(c.Request().Context(), directMessages(req))
-	if err != nil {
-		return llmError(err)
-	}
-	text := ""
-	if resp.Content != nil {
-		text = *resp.Content
-	}
-	return c.JSON(http.StatusOK, model.ChatResponse{ResponseText: text})
+	return nil
 }
 
 func chatViewResponse(v *service.ChatView) model.ChatSessionResponse {
-	return model.NewChatSessionResponse(v.Chat, v.Task, v.Status, v.ReadOnlyReason, v.ReadOnlyNote, &v.EndsAt)
+	r := model.NewChatSessionResponse(v.Chat, v.Task, v.Status, v.ReadOnlyReason, v.ReadOnlyNote, &v.EndsAt)
+	r.PromptsCount = v.Prompts
+	return r
 }
 
 // CreateSession is Start chat (SS-2): the student's one chat on the task,
@@ -198,11 +183,14 @@ func (h *ChatHandler) SessionDetail(c echo.Context) error {
 	if err := errs.Err(); err != nil {
 		return err
 	}
-	v, err := h.sessions.View(c.Request().Context(), middleware.CurrentUser(c), id)
+	ctx := c.Request().Context()
+	v, err := h.sessions.View(ctx, middleware.CurrentUser(c), id)
 	if err != nil {
 		return serviceError(err, http.StatusNotFound)
 	}
-	return c.JSON(http.StatusOK, chatViewResponse(v))
+	r := chatViewResponse(v)
+	r.AcceptsImages = h.images != nil && h.images.Accepts(ctx)
+	return c.JSON(http.StatusOK, r)
 }
 
 // CompleteSession is Complete task (S-6, SS-4): 404 for a missing chat,
@@ -223,27 +211,40 @@ func (h *ChatHandler) CompleteSession(c echo.Context) error {
 	return c.JSON(http.StatusOK, chatViewResponse(v))
 }
 
-// StreamSession sends the last message of the request to the session's
-// tutor and streams the reply. Only that message is used: the context is
-// the session's stored history.
+// StreamSession sends the student's message to the chat's tutor and
+// streams the reply. The context is the chat's stored history.
 func (h *ChatHandler) StreamSession(c echo.Context) error {
 	var errs utils.Errors
 	id := pathUUID(c, &errs, "session_id")
-	req := parseChatRequest(&errs, middleware.Body(c))
+	req := parseSendRequest(&errs, middleware.Body(c))
 	if err := errs.Err(); err != nil {
 		return err
 	}
-	if len(req.Messages) == 0 {
-		return utils.NewHTTPError(http.StatusBadRequest, "No message provided")
-	}
 	ctx := c.Request().Context()
-	content := req.Messages[len(req.Messages)-1].Content
-	stream, err := h.conv.StartSessionStream(ctx, middleware.CurrentUser(c), id, "direct_tutor", content, req.SystemPrompt)
+	stream, err := h.conv.StartSessionStream(ctx, middleware.CurrentUser(c), id, req.Content, req.ImageIDs)
 	if err != nil {
 		return llmError(err)
 	}
 	out := &sse{c: c}
-	return out.finish(stream.Run(ctx, out.write))
+	return out.finish(stream.Run(ctx, out.token))
+}
+
+// RetrySession asks the tutor again for the message already stored, after
+// a reply failed (PRD p.25 Retry, D-031 Q-3): 409 when the last message is
+// a finished reply.
+func (h *ChatHandler) RetrySession(c echo.Context) error {
+	var errs utils.Errors
+	id := pathUUID(c, &errs, "session_id")
+	if err := errs.Err(); err != nil {
+		return err
+	}
+	ctx := c.Request().Context()
+	stream, err := h.conv.RetrySessionStream(ctx, middleware.CurrentUser(c), id)
+	if err != nil {
+		return llmError(err)
+	}
+	out := &sse{c: c}
+	return out.finish(stream.Run(ctx, out.token))
 }
 
 func (h *ChatHandler) History(c echo.Context) error {
@@ -260,7 +261,11 @@ func (h *ChatHandler) History(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	return c.JSON(http.StatusOK, model.NewChatHistoryResponse(id, msgs))
+	imgs, err := h.imageURLs(ctx, id)
+	if err != nil {
+		return err
+	}
+	return c.JSON(http.StatusOK, model.NewChatHistoryResponse(id, msgs, imgs))
 }
 
 // TeacherStudentSessions lists a student's sessions in the caller's own
@@ -320,5 +325,69 @@ func (h *ChatHandler) TeacherHistory(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	return c.JSON(http.StatusOK, model.NewChatHistoryResponse(id, msgs))
+	imgs, err := h.imageURLs(ctx, id)
+	if err != nil {
+		return err
+	}
+	return c.JSON(http.StatusOK, model.NewChatHistoryResponse(id, msgs, imgs))
+}
+
+// ChatImageResponse is an uploaded chat image; url is under the API prefix.
+type ChatImageResponse struct {
+	ID  string `json:"id"`
+	URL string `json:"url"`
+}
+
+// UploadImage takes one image for the student's chat as
+// multipart/form-data, field "file" (PRD p.24, D-031 Q-1).
+func (h *ChatHandler) UploadImage(c echo.Context) error {
+	var errs utils.Errors
+	id := pathUUID(c, &errs, "session_id")
+	if err := errs.Err(); err != nil {
+		return err
+	}
+	req := c.Request()
+	req.Body = http.MaxBytesReader(c.Response(), req.Body, service.MaxChatImageSize+(1<<20))
+	fh, err := c.FormFile("file")
+	if err != nil {
+		var tooBig *http.MaxBytesError
+		if errors.As(err, &tooBig) {
+			return utils.NewHTTPError(http.StatusRequestEntityTooLarge, service.MsgChatImageSize)
+		}
+		errs.Add("missing", []any{"body", "file"}, "Field required", nil, nil)
+		return errs.Err()
+	}
+	if fh.Size > service.MaxChatImageSize {
+		return utils.NewHTTPError(http.StatusRequestEntityTooLarge, service.MsgChatImageSize)
+	}
+	f, err := fh.Open()
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	img, err := h.images.Upload(req.Context(), middleware.CurrentUser(c), id, fh.Size, f)
+	if err != nil {
+		return llmError(err)
+	}
+	return c.JSON(http.StatusCreated, ChatImageResponse{ID: img.ID.String(), URL: service.ChatImageURL(img.ID)})
+}
+
+// Image streams a chat image to whoever may read the chat. An image never
+// changes, so the browser may keep it.
+func (h *ChatHandler) Image(c echo.Context) error {
+	var errs utils.Errors
+	id := pathUUID(c, &errs, "image_id")
+	if err := errs.Err(); err != nil {
+		return err
+	}
+	img, obj, err := h.images.Open(c.Request().Context(), middleware.CurrentUser(c), id)
+	if err != nil {
+		return serviceError(err, http.StatusNotFound)
+	}
+	defer obj.Body.Close()
+	hdr := c.Response().Header()
+	hdr.Set("X-Content-Type-Options", "nosniff")
+	hdr.Set("Cache-Control", "private, max-age=86400, immutable")
+	hdr.Set(echo.HeaderContentLength, strconv.FormatInt(obj.Size, 10))
+	return c.Stream(http.StatusOK, img.ContentType, obj.Body)
 }

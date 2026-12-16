@@ -68,7 +68,7 @@ func (s *ICAPService) Classify(ctx context.Context, chatID uuid.UUID, lastTry bo
 	if src == nil || src.Chat.CompletedAt == nil {
 		return nil
 	}
-	lines, students := transcriptLines(src.Messages)
+	lines, students := transcriptLines(src.Messages, src.Images)
 	hash := transcriptHash(lines)
 	if src.Chat.AIStatus == model.ICAPReady && src.Chat.AISourceHash != nil && *src.Chat.AISourceHash == hash {
 		return nil // nothing changed since the last result (JOB re-run rule)
@@ -145,8 +145,9 @@ func parseICAPReply(reply string) (model.ICAPLevel, string, error) {
 }
 
 // transcriptLines is the chat with roles and timestamps (PRD p.27), one
-// entry per message, and which entries are the student's.
-func transcriptLines(msgs []model.ChatHistory) ([]string, []bool) {
+// entry per message, and which entries are the student's. A student's
+// image is written "[Image]" (D-031 Q-1).
+func transcriptLines(msgs []model.ChatHistory, images map[uuid.UUID]int) ([]string, []bool) {
 	lines := make([]string, 0, len(msgs))
 	students := make([]bool, 0, len(msgs))
 	for i := range msgs {
@@ -159,7 +160,8 @@ func transcriptLines(msgs []model.ChatHistory) ([]string, []bool) {
 			continue
 		}
 		at := m.CreatedAt.In(model.SchoolZone).Format("2006-01-02 15:04")
-		lines = append(lines, fmt.Sprintf("[%s] %s: %s", at, who, strings.TrimSpace(m.Content)))
+		text := withImageNotes(strings.TrimSpace(m.Content), images[m.ID])
+		lines = append(lines, fmt.Sprintf("[%s] %s: %s", at, who, text))
 		students = append(students, m.Role == model.MessageRoleUser)
 	}
 	return lines, students

@@ -19,8 +19,10 @@ type ChatHistoryRepository interface {
 	// ListForContext returns the session's messages except aborted ones,
 	// in conversation order.
 	ListForContext(ctx context.Context, sessionID uuid.UUID) ([]model.ChatHistory, error)
-	// ListMessages returns up to limit messages in conversation order.
-	ListMessages(ctx context.Context, sessionID uuid.UUID, limit int) ([]model.ChatHistory, error)
+	// ListMessages returns every message in conversation order.
+	ListMessages(ctx context.Context, sessionID uuid.UUID) ([]model.ChatHistory, error)
+	// LastMessage is the session's newest message, or nil.
+	LastMessage(ctx context.Context, sessionID uuid.UUID) (*model.ChatHistory, error)
 }
 
 type chatHistoryRepository struct{ db *gorm.DB }
@@ -62,9 +64,19 @@ func (r *chatHistoryRepository) ListForContext(ctx context.Context, sessionID uu
 	return out, err
 }
 
-func (r *chatHistoryRepository) ListMessages(ctx context.Context, sessionID uuid.UUID, limit int) ([]model.ChatHistory, error) {
+func (r *chatHistoryRepository) ListMessages(ctx context.Context, sessionID uuid.UUID) ([]model.ChatHistory, error) {
 	var out []model.ChatHistory
 	err := r.db.WithContext(ctx).Where("session_id = ?", sessionID).
-		Order("message_index ASC").Limit(limit).Find(&out).Error
+		Order("message_index ASC").Find(&out).Error
 	return out, err
+}
+
+func (r *chatHistoryRepository) LastMessage(ctx context.Context, sessionID uuid.UUID) (*model.ChatHistory, error) {
+	var out []model.ChatHistory
+	err := r.db.WithContext(ctx).Where("session_id = ?", sessionID).
+		Order("message_index DESC").Limit(1).Find(&out).Error
+	if err != nil || len(out) == 0 {
+		return nil, err
+	}
+	return &out[0], nil
 }

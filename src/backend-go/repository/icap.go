@@ -16,6 +16,20 @@ type ICAPSource struct {
 	Chat     model.ChatSession
 	Task     model.Task
 	Messages []model.ChatHistory
+	// Images is how many images each message carries (D-031 Q-1): the
+	// classifier reads them as "[Image]".
+	Images map[uuid.UUID]int
+}
+
+// messageImages maps each message of the chat to its image IDs, in order.
+func messageImages(db *gorm.DB, chatID uuid.UUID) (map[uuid.UUID][]uuid.UUID, error) {
+	var rows []model.ChatImage
+	err := db.Where("session_id = ? AND message_id IS NOT NULL", chatID).Order("created_at ASC, id ASC").Find(&rows).Error
+	out := map[uuid.UUID][]uuid.UUID{}
+	for _, r := range rows {
+		out[*r.MessageID] = append(out[*r.MessageID], r.ID)
+	}
+	return out, err
 }
 
 // ICAPResult is a valid AI classification.
@@ -74,7 +88,15 @@ func (r *icapRepository) Source(ctx context.Context, chatID uuid.UUID) (*ICAPSou
 	if err != nil {
 		return nil, err
 	}
-	return &ICAPSource{Chat: *chat, Task: *task, Messages: msgs}, nil
+	imgs, err := messageImages(r.db.WithContext(ctx), chatID)
+	if err != nil {
+		return nil, err
+	}
+	counts := map[uuid.UUID]int{}
+	for id, ids := range imgs {
+		counts[id] = len(ids)
+	}
+	return &ICAPSource{Chat: *chat, Task: *task, Messages: msgs, Images: counts}, nil
 }
 
 func (r *icapRepository) chat(ctx context.Context, chatID uuid.UUID) *gorm.DB {
@@ -176,8 +198,10 @@ type ChatReview struct {
 	IDNumber      *string
 	RevisedByName *string
 	Messages      []model.ChatHistory
-	LastActive    time.Time
-	Prompts       int64
+	// Images is each message's image IDs (D-031 Q-1).
+	Images     map[uuid.UUID][]uuid.UUID
+	LastActive time.Time
+	Prompts    int64
 }
 
 // ChatReviewRepository reads chats for teachers and Admins and saves the
@@ -267,9 +291,13 @@ func (r *chatReviewRepository) Review(ctx context.Context, chatID uuid.UUID) (*C
 	if err != nil {
 		return nil, err
 	}
+	imgs, err := messageImages(r.db.WithContext(ctx), chatID)
+	if err != nil {
+		return nil, err
+	}
 	return &ChatReview{Chat: *chat, ClassID: head.ClassID, OwnerID: head.OwnerID, TaskTitle: head.TaskTitle,
 		StudentName: head.StudentName, IDNumber: head.IDNumber, RevisedByName: head.RevisedByName,
-		Messages: msgs, LastActive: head.LastActive, Prompts: head.Prompts}, nil
+		Messages: msgs, Images: imgs, LastActive: head.LastActive, Prompts: head.Prompts}, nil
 }
 
 func (r *chatReviewRepository) Revise(ctx context.Context, chatID uuid.UUID, level model.ICAPLevel, reason string, by uuid.UUID, at time.Time) error {

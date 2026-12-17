@@ -47,6 +47,9 @@ type ChatReviewMessage struct {
 	Role      string       `json:"role"`
 	Content   string       `json:"content"`
 	CreatedAt utils.PyTime `json:"created_at"`
+	// Images are the student's images on this message (D-031 Q-1), as
+	// URLs under the API prefix.
+	Images []string `json:"images,omitempty"`
 }
 
 type ChatAIClassification struct {

@@ -10,6 +10,7 @@ import { taskService } from "@/services/task.service";
 import { ChatTaskPanel } from "@/components/chat/ChatTaskPanel";
 import { formatDue } from "@/lib/catalog";
 import { useChat } from "@/hooks/useChat";
+import { useOnline } from "@/hooks/useOnline";
 import { ChatMessage } from "@/components/chat/ChatMessage";
 import { StreamingMessage } from "@/components/chat/StreamingMessage";
 import { ChatInput } from "@/components/chat/ChatInput";
@@ -17,7 +18,7 @@ import { Button } from "@/components/ui/button";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { STATUS_LABEL, STATUS_VARIANT } from "@/lib/taskStatus";
-import { ArrowLeft, Lock } from "lucide-react";
+import { ArrowLeft, Lock, RotateCcw, WifiOff } from "lucide-react";
 
 export default function ChatRoomPage() {
   const { sessionId } = useParams<{ sessionId: string }>();
@@ -27,6 +28,7 @@ export default function ChatRoomPage() {
   // before the chat's own read-only state is fetched again.
   const [lockedNote, setLockedNote] = useState<string | null>(null);
   const [infoOpen, setInfoOpen] = useState(true);
+  const online = useOnline();
 
   const {
     data: session,
@@ -47,11 +49,15 @@ export default function ChatRoomPage() {
     staleTime: 0,
   });
 
-  // The header and Task info panel (PRD S-9, S-10).
+  // The header and Task info panel (PRD S-9, S-10). A task edited
+  // mid-chat shows its new instructions after the next reply or when the
+  // page regains focus (PRD p.35).
   const { data: task } = useQuery({
     queryKey: ["task", session?.task_id],
     queryFn: () => taskService.getTaskDetail(session!.task_id),
     enabled: !!session?.task_id,
+    staleTime: 0,
+    refetchOnWindowFocus: true,
   });
   const { data: klass } = useQuery({
     queryKey: ["class", task?.class_id],
@@ -66,7 +72,10 @@ export default function ChatRoomPage() {
     streamingContent,
     isStreaming,
     error,
+    canRetry,
+    restore,
     sendMessage,
+    retry,
     stopStream,
     resetMessages,
   } = useChat({
@@ -134,6 +143,12 @@ export default function ChatRoomPage() {
           </div>
         </header>
 
+        {!online && (
+          <p role="status" className="flex shrink-0 items-center justify-center gap-2 border-b border-border bg-warning-soft px-[18px] py-2 text-sm text-foreground">
+            <WifiOff className="size-4" />You are offline
+          </p>
+        )}
+
         <div className="min-h-0 flex-1 overflow-y-auto bg-background">
           <div className="mx-auto flex w-full max-w-[820px] flex-col gap-3.5 px-[18px] py-5">
 
@@ -153,14 +168,25 @@ export default function ChatRoomPage() {
             )}
 
             {messages.map((msg, idx) => (
-              <ChatMessage key={idx} message={msg} />
+              <ChatMessage key={msg.id ?? idx} message={msg} />
             ))}
 
             {isStreaming && streamingContent && (
               <StreamingMessage content={streamingContent} />
             )}
 
-            {error && error !== readOnlyNote && <Alert variant="error">{error}</Alert>}
+            {error && error !== readOnlyNote && (
+              <Alert variant="error">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span>{error}</span>
+                  {canRetry && !readOnlyNote && (
+                    <Button size="sm" variant="secondary" onClick={retry} disabled={isStreaming || !online}>
+                      <RotateCcw />Retry
+                    </Button>
+                  )}
+                </div>
+              </Alert>
+            )}
 
             <div ref={bottomRef} />
           </div>
@@ -175,7 +201,15 @@ export default function ChatRoomPage() {
             </p>
           </div>
         ) : (
-          <ChatInput onSend={sendMessage} onStop={stopStream} isStreaming={isStreaming} />
+          <ChatInput
+            onSend={sendMessage}
+            onStop={stopStream}
+            isStreaming={isStreaming}
+            online={online}
+            restore={restore}
+            acceptsImages={session.accepts_images}
+            onUpload={(file) => chatService.uploadImage(sessionId, file)}
+          />
         )}
       </section>
       <ChatTaskPanel

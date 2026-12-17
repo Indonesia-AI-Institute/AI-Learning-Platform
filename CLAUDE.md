@@ -214,8 +214,8 @@ don't "fix" them without a product decision:
   and secrets, not just restoring the old workflow — the old script/SSH
   action are gone, not just disabled.
 - **Placeholders until their features exist.** Class files (materials)
-  are download only: the tutor does not read them and nothing indexes
-  them (PRD T-11). The ICAP fields on the admin class
+  are download only, for the class's managers and enrolled students: the
+  tutor does not read them and nothing indexes them (PRD T-11). The ICAP fields on the admin class
   screens are always `null`, and so are the admin Dashboard's ICAP mix
   and chats completed (shown "Not available yet", D-021); Admin Settings
   has General and AI providers, Web search and fetch comes with WP-5b
@@ -226,7 +226,8 @@ don't "fix" them without a product decision:
   grade_essay job grades each essay with the Essay grader model (WP-7,
   D-029), and graders revise it. The tutor sees a task's images only when the
   Chat model's "Accepts images" is on in Admin Settings (D-012, D-027);
-  otherwise it gets their captions.
+  otherwise it gets their captions. The same switch lets students attach
+  images to a message (WP-9, D-031).
 - **No rate limiting anywhere** (login, register, chat streaming). Needs a
   library choice and real limit values, not a quick patch.
 

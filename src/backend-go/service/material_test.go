@@ -84,6 +84,7 @@ func (m *memMaterials) Delete(_ context.Context, id uuid.UUID) (bool, error) {
 }
 
 type materialTest struct {
+	enrolls *fakeEnrollments
 	svc     *MaterialService
 	mats    *memMaterials
 	store   *storage.Memory
@@ -103,7 +104,8 @@ func newMaterialWorld() *materialTest {
 	owner := teacher()
 	c := classes.add(&model.Class{OwnerID: owner.ID, Name: "Physics", StartDate: day("2026-12-01"), EndDate: day("2027-01-01")})
 	store := storage.NewMemory()
-	return &materialTest{NewMaterialService(mats, classes, store), mats, store, classes, c, owner}
+	enrolls := &fakeEnrollments{}
+	return &materialTest{enrolls, NewMaterialService(mats, classes, enrolls, store), mats, store, classes, c, owner}
 }
 
 // up uploads data the way the handler does: its size and a reader.
@@ -339,6 +341,68 @@ func TestDeleteRemovesObjects(t *testing.T) {
 			want := "materials/" + kept.ClassID.String() + "/" + kept.ID.String()
 			if keys := w.store.Keys(); len(keys) != 1 || keys[0] != want {
 				t.Fatalf("keys after delete: %v, want [%s]", keys, want)
+			}
+		})
+	}
+}
+
+// Who may list and download a class's files (PRD S-7, SS-5): its managers
+// and its enrolled students, also once the class has ended; upload and
+// delete stay with the managers.
+func TestMaterialAccess(t *testing.T) {
+	enrolled := &model.User{ID: uuid.New(), Role: model.RoleStudent, Status: model.StatusActive}
+	stranger := &model.User{ID: uuid.New(), Role: model.RoleStudent, Status: model.StatusActive}
+	cases := []struct {
+		name   string
+		user   func(w *materialTest) *model.User
+		ended  bool
+		read   bool
+		notice string
+	}{
+		{"owner", func(w *materialTest) *model.User { return w.owner }, false, true, ""},
+		{"admin", func(*materialTest) *model.User { return admin }, false, true, ""},
+		{"enrolled student", func(*materialTest) *model.User { return enrolled }, false, true, ""},
+		{"enrolled student, ended class", func(*materialTest) *model.User { return enrolled }, true, true, ""},
+		{"student not enrolled", func(*materialTest) *model.User { return stranger }, false, false, msgNotEnrolled},
+		{"other teacher", func(*materialTest) *model.User { return teacher() }, false, false, "You do not own this class."},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			w := newMaterialWorld()
+			ctx := context.Background()
+			w.enrolls.rows = append(w.enrolls.rows, model.Enrollment{ID: uuid.New(), StudentID: enrolled.ID, ClassID: w.class.ID})
+			if c.ended {
+				w.class.StartDate, w.class.EndDate = day("2020-01-01"), day("2020-02-01")
+			}
+			r, err := up(w.svc, ctx, w.owner, w.class.ID, "notes.txt", []byte("hello"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			u := c.user(w)
+			rows, listErr := w.svc.List(ctx, u, w.class.ID)
+			_, obj, openErr := w.svc.Open(ctx, u, r.ID)
+			if obj != nil {
+				obj.Body.Close()
+			}
+			if c.read {
+				if listErr != nil || openErr != nil || len(rows) != 1 {
+					t.Fatalf("list %v (%d rows), open %v", listErr, len(rows), openErr)
+				}
+			} else {
+				for _, err := range []error{listErr, openErr} {
+					pe, ok := IsPermissionError(err)
+					if !ok || pe.Msg != c.notice {
+						t.Fatalf("got %v, want permission %q", err, c.notice)
+					}
+				}
+			}
+			if u.Role == model.RoleStudent {
+				if _, err := up(w.svc, ctx, u, w.class.ID, "mine.txt", []byte("x")); !isPermission(err) {
+					t.Fatalf("student upload: %v", err)
+				}
+				if err := w.svc.Delete(ctx, u, r.ID); !isPermission(err) {
+					t.Fatalf("student delete: %v", err)
+				}
 			}
 		})
 	}

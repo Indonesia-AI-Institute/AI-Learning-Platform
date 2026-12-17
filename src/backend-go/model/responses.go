@@ -380,8 +380,13 @@ type ChatSessionResponse struct {
 	ReadOnlyReason *string       `json:"read_only_reason"`
 	ReadOnlyNote   *string       `json:"read_only_note"`
 	EndsAt         *utils.PyTime `json:"ends_at"`
-	CreatedAt      utils.PyTime  `json:"created_at"`
-	UpdatedAt      utils.PyTime  `json:"updated_at"`
+	// PromptsCount is how many messages the student has sent (S-8).
+	PromptsCount int `json:"prompts_count"`
+	// AcceptsImages tells the chat page to offer Attach (D-031 Q-1); set
+	// on the chat detail only.
+	AcceptsImages bool         `json:"accepts_images"`
+	CreatedAt     utils.PyTime `json:"created_at"`
+	UpdatedAt     utils.PyTime `json:"updated_at"`
 }
 
 // NewChatSessionResponse renders a chat; task may be nil, and reason and
@@ -406,9 +411,13 @@ func NewChatSessionResponse(s *ChatSession, task *Task, status ChatStatus, reaso
 }
 
 type ChatMessageItem struct {
+	ID        uuid.UUID    `json:"id"`
 	Role      string       `json:"role"`
 	Content   string       `json:"content"`
 	CreatedAt utils.PyTime `json:"created_at"`
+	// Images are the student's images on this message (D-031 Q-1), as
+	// URLs under the API prefix.
+	Images []string `json:"images,omitempty"`
 }
 
 type ChatHistoryResponse struct {
@@ -416,10 +425,13 @@ type ChatHistoryResponse struct {
 	Messages  []ChatMessageItem `json:"messages"`
 }
 
-func NewChatHistoryResponse(sessionID uuid.UUID, msgs []ChatHistory) ChatHistoryResponse {
+// NewChatHistoryResponse renders the messages; images maps a message to
+// its image URLs.
+func NewChatHistoryResponse(sessionID uuid.UUID, msgs []ChatHistory, images map[uuid.UUID][]string) ChatHistoryResponse {
 	items := make([]ChatMessageItem, len(msgs))
 	for i, m := range msgs {
-		items[i] = ChatMessageItem{Role: m.Role.APIValue(), Content: m.Content, CreatedAt: utils.PyTime{Time: m.CreatedAt}}
+		items[i] = ChatMessageItem{ID: m.ID, Role: m.Role.APIValue(), Content: m.Content,
+			CreatedAt: utils.PyTime{Time: m.CreatedAt}, Images: images[m.ID]}
 	}
 	return ChatHistoryResponse{SessionID: sessionID, Messages: items}
 }

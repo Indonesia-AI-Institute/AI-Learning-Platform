@@ -5,6 +5,7 @@ import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
 import { CodeBlock } from "@/components/ui/code-block";
+import { normalizeMaths } from "@/lib/chatStream";
 import "katex/dist/katex.min.css";
 
 const components: Components = {
@@ -69,7 +70,7 @@ export function MarkdownContent({ content }: { content: string }) {
         rehypePlugins={[rehypeKatex]}
         components={components}
       >
-        {content}
+        {normalizeMaths(content)}
       </ReactMarkdown>
     </div>
   );

@@ -123,16 +123,6 @@
     },
     {
       "method": "POST",
-      "path": "/chat/direct/stream",
-      "handler": "Chat.DirectStream"
-    },
-    {
-      "method": "POST",
-      "path": "/chat/direct/generate",
-      "handler": "Chat.DirectGenerate"
-    },
-    {
-      "method": "POST",
       "path": "/chat/sessions/task/:task_id",
       "handler": "Chat.CreateSession"
     },
@@ -150,6 +140,21 @@
       "method": "POST",
       "path": "/chat/sessions/:session_id/stream",
       "handler": "Chat.StreamSession"
+    },
+    {
+      "method": "POST",
+      "path": "/chat/sessions/:session_id/retry",
+      "handler": "Chat.RetrySession"
+    },
+    {
+      "method": "POST",
+      "path": "/chat/sessions/:session_id/images",
+      "handler": "Chat.UploadImage"
+    },
+    {
+      "method": "GET",
+      "path": "/chat-images/:image_id",
+      "handler": "Chat.Image"
     },
     {
       "method": "POST",

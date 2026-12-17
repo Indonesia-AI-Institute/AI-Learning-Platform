@@ -120,10 +120,15 @@ var access = map[string]mw.Access{
 	"POST /enrollments/join":             mw.Student,
 	"GET /enrollments/class/:class_id":   mw.Teacher,
 
-	"POST /chat/sessions/task/:task_id":              mw.StudentGuard,
-	"GET /chat/sessions/my":                          mw.StudentGuard,
-	"GET /chat/sessions/:session_id":                 mw.StudentGuard,
-	"POST /chat/sessions/:session_id/stream":         mw.StudentGuard,
+	"POST /chat/sessions/task/:task_id":      mw.StudentGuard,
+	"GET /chat/sessions/my":                  mw.StudentGuard,
+	"GET /chat/sessions/:session_id":         mw.StudentGuard,
+	"POST /chat/sessions/:session_id/stream": mw.StudentGuard,
+	"POST /chat/sessions/:session_id/retry":  mw.StudentGuard,
+	// A student's chat images (D-031 Q-1): the student uploads; the image
+	// itself is for any signed-in user the service admits (the chat's
+	// student, the class's managers).
+	"POST /chat/sessions/:session_id/images":         mw.StudentGuard,
 	"POST /chat/sessions/:session_id/complete":       mw.StudentGuard,
 	"GET /chat/sessions/:session_id/history":         mw.StudentGuard,
 	"GET /chat/teacher/student/:student_id/sessions": mw.TeacherGuard,
@@ -134,15 +139,16 @@ var access = map[string]mw.Access{
 	"GET /classes/:class_id/chats": mw.Teacher,
 
 	// The class detail's owner routes (WP-8): teachers and admins; the
-	// handler admits only the class owner or an Admin (D-030).
+	// handler admits only the class owner or an Admin (D-030). Listing and
+	// downloading a class's files is open to any signed-in user: the
+	// service admits the class's managers and its enrolled students
+	// (PRD S-7, SS-5; WP-9).
 	"GET /classes/:class_id/card":                    mw.Teacher,
 	"GET /classes/:class_id/students":                mw.Teacher,
 	"DELETE /classes/:class_id/students/:student_id": mw.Teacher,
 	"GET /classes/:class_id/tasks":                   mw.Teacher,
 	"POST /classes/:class_id/tasks":                  mw.Teacher,
-	"GET /classes/:class_id/materials":               mw.Teacher,
 	"POST /classes/:class_id/materials":              mw.Teacher,
-	"GET /materials/:material_id/download":           mw.Teacher,
 	"DELETE /materials/:material_id":                 mw.Teacher,
 	"GET /chats/:chat_id/review":                     mw.Teacher,
 	"PUT /chats/:chat_id/revision":                   mw.Teacher,
@@ -249,8 +255,6 @@ var withBody = map[string]bool{
 	"PUT /classes/:class_id":                                         true,
 	"POST /tasks/class/:class_id":                                    true,
 	"PUT /tasks/:task_id":                                            true,
-	"POST /chat/direct/stream":                                       true,
-	"POST /chat/direct/generate":                                     true,
 	"POST /chat/sessions/:session_id/stream":                         true,
 	"PUT /literacy/attempts/:attempt_id/answers/:answer_id/revision": true,
 	"PUT /admin/literacy/graders":                                    true,

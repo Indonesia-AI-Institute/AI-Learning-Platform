@@ -224,7 +224,7 @@ func testRouter() *Router {
 		Class:      handler.NewClassHandler(nil),
 		Enrollment: handler.NewEnrollmentHandler(nil, nil),
 		Task:       handler.NewTaskHandler(nil),
-		Chat:       handler.NewChatHandler(nil, nil),
+		Chat:       handler.NewChatHandler(nil, nil, nil),
 		Analytics:  handler.NewAnalyticsHandler(nil, nil),
 		Setup:      handler.NewSetupHandler(nil),
 		Admin:      handler.NewAdminHandler(nil, nil),
@@ -443,6 +443,11 @@ func TestOneChatPerTaskRoutes(t *testing.T) {
 		{"POST /chat/sessions/task/:task_id", true},
 		{"POST /chat/sessions/:session_id/complete", true},
 		{"POST /chat/sessions/:session_id/stream", true},
+		// Retry after a failed reply (PRD p.25, D-031 Q-3).
+		{"POST /chat/sessions/:session_id/retry", true},
+		// The session-less tutor routes are gone (D-031 Q-5).
+		{"POST /chat/direct/stream", false},
+		{"POST /chat/direct/generate", false},
 		{"GET /chat/sessions/task/:task_id", false},
 		{"POST /chat/sessions/:session_id/end", false},
 		{"POST /chat/sessions/:session_id/resume", false},
@@ -605,7 +610,9 @@ func TestICAPRoutes(t *testing.T) {
 }
 
 // The class detail's owner routes (WP-8, D-030): teachers and admins
-// reach them; the handler admits only the owner or an Admin.
+// reach them; the handler admits only the owner or an Admin. Listing and
+// downloading files is open to any signed-in user, so enrolled students
+// reach them too (PRD S-7, WP-9); the service checks who.
 func TestClassOwnerRoutes(t *testing.T) {
 	keys := map[string]bool{}
 	for _, k := range routeKeys(t) {
@@ -614,23 +621,24 @@ func TestClassOwnerRoutes(t *testing.T) {
 	for _, c := range []struct {
 		route string
 		body  bool
+		want  mw.Access
 	}{
-		{"GET /classes/:class_id/card", false},
-		{"GET /classes/:class_id/students", false},
-		{"DELETE /classes/:class_id/students/:student_id", false},
-		{"GET /classes/:class_id/tasks", false},
-		{"POST /classes/:class_id/tasks", true},
-		{"GET /classes/:class_id/materials", false},
-		{"POST /classes/:class_id/materials", false},
-		{"GET /materials/:material_id/download", false},
-		{"DELETE /materials/:material_id", false},
+		{"GET /classes/:class_id/card", false, mw.Teacher},
+		{"GET /classes/:class_id/students", false, mw.Teacher},
+		{"DELETE /classes/:class_id/students/:student_id", false, mw.Teacher},
+		{"GET /classes/:class_id/tasks", false, mw.Teacher},
+		{"POST /classes/:class_id/tasks", true, mw.Teacher},
+		{"GET /classes/:class_id/materials", false, mw.Authenticated},
+		{"POST /classes/:class_id/materials", false, mw.Teacher},
+		{"GET /materials/:material_id/download", false, mw.Authenticated},
+		{"DELETE /materials/:material_id", false, mw.Teacher},
 	} {
 		t.Run(c.route, func(t *testing.T) {
 			if !keys[c.route] {
 				t.Fatal("route missing")
 			}
-			if access[c.route] != mw.Teacher {
-				t.Fatalf("access = %v, want teacher", access[c.route])
+			if access[c.route] != c.want {
+				t.Fatalf("access = %v, want %v", access[c.route], c.want)
 			}
 			if withBody[c.route] != c.body {
 				t.Fatalf("withBody = %v, want %v", withBody[c.route], c.body)

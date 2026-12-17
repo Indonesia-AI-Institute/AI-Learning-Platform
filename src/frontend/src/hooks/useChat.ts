@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { ChatMessage } from "@/types/chat.types";
 import { getApiUrl } from "@/lib/env";
+import { TUTOR_FAILED, readEvents } from "@/lib/chatStream";
 
 interface UseChatOptions {
   sessionId: string;
@@ -16,10 +17,15 @@ interface UseChatOptions {
   onLocked?: (note: string) => void;
 }
 
-const SEND_FAILED = "Failed to send message. Please try again.";
+/** What a send carries besides its text (D-031 Q-1). */
+export interface SendOptions {
+  imageIds?: string[];
+  /** Shown in the student's bubble until the history comes back. */
+  imagePreviews?: string[];
+}
 
-/** The detail of a refused send, if the body has one. */
-async function refusalNote(response: Response): Promise<string | null> {
+/** The detail of a refused request, if the body has one. */
+async function detailOf(response: Response): Promise<string | null> {
   try {
     const body = await response.json();
     return typeof body?.detail === "string" ? body.detail : null;
@@ -28,123 +34,169 @@ async function refusalNote(response: Response): Promise<string | null> {
   }
 }
 
-export function useChat({
-  sessionId,
-  initialMessages = [],
-  onLocked,
-}: UseChatOptions) {
+export function useChat({ sessionId, initialMessages = [], onLocked }: UseChatOptions) {
   const queryClient = useQueryClient();
   const [messages, setMessages] = useState<ChatMessage[]>(initialMessages);
   const [streamingContent, setStreamingContent] = useState<string>("");
   const [isStreaming, setIsStreaming] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The last reply failed with the student's message stored: Retry asks
+  // again (PRD p.25 "Failures", D-031 Q-3).
+  const [canRetry, setCanRetry] = useState(false);
+  // A send that never reached the server gives its text back to the
+  // composer (PRD p.34: the message stays in the composer).
+  const [restore, setRestore] = useState<{ text: string; at: number } | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const partialRef = useRef("");
   const onLockedRef = useRef(onLocked);
 
   useEffect(() => {
     onLockedRef.current = onLocked;
   }, [onLocked]);
 
-  const sendMessage = useCallback(
-    async (content: string) => {
-      if (!content.trim() || isStreaming) return;
+  const refresh = useCallback(() => {
+    queryClient.invalidateQueries({ queryKey: ["chatHistory", sessionId] });
+    // The first message moves the task to In progress (SS-2).
+    queryClient.invalidateQueries({ queryKey: ["session", sessionId] });
+    queryClient.invalidateQueries({ queryKey: ["tasksByClass"] });
+    queryClient.invalidateQueries({ queryKey: ["mySessions"] });
+    // A task edited mid-chat: the panel shows the new instructions (PRD p.35).
+    queryClient.invalidateQueries({ queryKey: ["task"] });
+  }, [queryClient, sessionId]);
 
+  /**
+   * Streams one reply from path. The optimistic student message, if any,
+   * is dropped when the server refused it before storing anything.
+   */
+  const stream = useCallback(
+    async (path: string, body: unknown, optimistic: ChatMessage | null) => {
       setError(null);
-
-      const userMessage: ChatMessage = {
-        role: "user",
-        content,
-        created_at: new Date().toISOString(),
-      };
-      setMessages((prev) => [...prev, userMessage]);
+      setCanRetry(false);
       setIsStreaming(true);
       setStreamingContent("");
+      partialRef.current = "";
+      abortRef.current?.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
 
-      if (abortRef.current) abortRef.current.abort();
-      abortRef.current = new AbortController();
+      const dropOptimistic = () => {
+        if (optimistic) setMessages((prev) => prev.filter((m) => m !== optimistic));
+      };
+      const finish = () => {
+        setStreamingContent("");
+        setIsStreaming(false);
+      };
 
+      let response: Response;
       try {
-        const response = await fetch(
-          `${getApiUrl()}/chat/sessions/${sessionId}/stream`,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            credentials: "include",
-            body: JSON.stringify({
-              messages: [{ role: "user", content }],
-            }),
-            signal: abortRef.current.signal,
-          }
-        );
+        response = await fetch(`${getApiUrl()}${path}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: body === undefined ? undefined : JSON.stringify(body),
+          signal: controller.signal,
+        });
+      } catch (err) {
+        if (err instanceof Error && err.name === "AbortError") return;
+        // Nothing reached the server: the text goes back to the composer.
+        dropOptimistic();
+        if (optimistic) setRestore({ text: optimistic.content, at: Date.now() });
+        setError(navigator.onLine === false ? "You are offline" : TUTOR_FAILED);
+        finish();
+        return;
+      }
 
-        if (response.status === 403) {
-          // Refused: the server stored nothing, so the message goes too.
-          const note = (await refusalNote(response)) ?? SEND_FAILED;
-          setMessages((prev) => prev.filter((m) => m !== userMessage));
-          setError(note);
-          setIsStreaming(false);
-          onLockedRef.current?.(note);
-          return;
-        }
-        if (!response.ok) {
-          throw new Error(`Stream error: ${response.status}`);
-        }
+      if (response.status === 403) {
+        // Refused: the server stored nothing, so the message goes too.
+        const note = (await detailOf(response)) ?? TUTOR_FAILED;
+        dropOptimistic();
+        setError(note);
+        finish();
+        onLockedRef.current?.(note);
+        return;
+      }
+      if (response.status === 502 || response.status === 504) {
+        // The message is stored; the tutor failed before its first word.
+        setError(TUTOR_FAILED);
+        setCanRetry(true);
+        finish();
+        refresh();
+        return;
+      }
+      if (!response.ok || !response.body) {
+        // 400, 409, 422: refused, nothing stored.
+        const detail = await detailOf(response);
+        dropOptimistic();
+        if (optimistic && response.status !== 409) setRestore({ text: optimistic.content, at: Date.now() });
+        setError(detail ?? TUTOR_FAILED);
+        finish();
+        return;
+      }
 
-        const reader = response.body?.getReader();
-        const decoder = new TextDecoder();
-        if (!reader) throw new Error("No response body");
-
-        let fullContent = "";
-        let buffer = "";
-
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-
-          buffer += decoder.decode(value, { stream: true });
-          const lines = buffer.split("\n");
-          buffer = lines.pop() ?? "";
-
-          for (const line of lines) {
-            if (!line.startsWith("data: ")) continue;
-            const data = line.slice(6).trim();
-
-            if (data === "[DONE]") {
-              setMessages((prev) => [
-                ...prev,
-                {
-                  role: "assistant",
-                  content: fullContent,
-                  created_at: new Date().toISOString(),
-                },
-              ]);
-              setStreamingContent("");
-              setIsStreaming(false);
-              queryClient.invalidateQueries({
-                queryKey: ["chatHistory", sessionId],
-              });
-              // The first message moves the task to In progress (SS-2).
-              queryClient.invalidateQueries({ queryKey: ["session", sessionId] });
-              queryClient.invalidateQueries({ queryKey: ["tasksByClass"] });
-              return;
-            }
-
-            fullContent += data;
-            setStreamingContent(fullContent);
+      let full = "";
+      let outcome: "done" | "error" | "broken" = "broken";
+      try {
+        for await (const ev of readEvents(response.body)) {
+          if (ev.t !== undefined) {
+            full += ev.t;
+            partialRef.current = full;
+            setStreamingContent(full);
+          } else if (ev.done) {
+            outcome = "done";
+            break;
+          } else if (ev.error) {
+            outcome = "error";
+            break;
           }
         }
       } catch (err) {
         if (err instanceof Error && err.name === "AbortError") return;
-        setError(SEND_FAILED);
-        setIsStreaming(false);
-        setStreamingContent("");
       }
+
+      if (outcome === "done") {
+        setMessages((prev) => [...prev, { role: "assistant", content: full, created_at: new Date().toISOString() }]);
+      } else {
+        setError(TUTOR_FAILED);
+        setCanRetry(true);
+      }
+      finish();
+      refresh();
     },
-    [sessionId, isStreaming, queryClient]
+    [refresh]
   );
 
+  const sendMessage = useCallback(
+    (content: string, opts: SendOptions = {}): boolean => {
+      if (!content.trim() || isStreaming) return false;
+      const userMessage: ChatMessage = {
+        role: "user",
+        content,
+        created_at: new Date().toISOString(),
+        images: opts.imagePreviews,
+      };
+      setMessages((prev) => [...prev, userMessage]);
+      const body: Record<string, unknown> = { messages: [{ role: "user", content }] };
+      if (opts.imageIds?.length) body.image_ids = opts.imageIds;
+      void stream(`/chat/sessions/${sessionId}/stream`, body, userMessage);
+      return true;
+    },
+    [isStreaming, sessionId, stream]
+  );
+
+  const retry = useCallback(() => {
+    if (isStreaming) return;
+    void stream(`/chat/sessions/${sessionId}/retry`, undefined, null);
+  }, [isStreaming, sessionId, stream]);
+
+  // Stop keeps what the tutor said so far (the server stores it as an
+  // aborted reply, which later turns leave out).
   const stopStream = useCallback(() => {
     abortRef.current?.abort();
+    const partial = partialRef.current;
+    if (partial) {
+      setMessages((prev) => [...prev, { role: "assistant", content: partial, created_at: new Date().toISOString() }]);
+    }
+    partialRef.current = "";
     setIsStreaming(false);
     setStreamingContent("");
   }, []);
@@ -158,7 +210,10 @@ export function useChat({
     streamingContent,
     isStreaming,
     error,
+    canRetry,
+    restore,
     sendMessage,
+    retry,
     stopStream,
     resetMessages,
   };

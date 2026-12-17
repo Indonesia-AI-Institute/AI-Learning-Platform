@@ -25,6 +25,11 @@ type SessionRepository interface {
 	// WithMessages is the subset of these chats where the student has sent
 	// at least one message.
 	WithMessages(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]bool, error)
+	// PromptCounts is how many messages the student has sent in each of
+	// these chats (PRD S-8 "Prompts", D-031 Q-4); a chat with none is absent.
+	PromptCounts(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]int, error)
+	// SetContextSummary stores the summary of the chat's oldest turns.
+	SetContextSummary(ctx context.Context, id uuid.UUID, summary string, until int) error
 	// Complete marks the chat completed if it is not already and the
 	// student has sent a message; false when it changed nothing, so a
 	// double click completes once.
@@ -85,6 +90,29 @@ func (r *sessionRepository) ListByStudentTasks(ctx context.Context, studentID uu
 // hasMessage is the SQL test for "the student sent a message" on the chat
 // aliased s.
 const hasMessage = "EXISTS (SELECT 1 FROM chat_histories h WHERE h.session_id = %s.id AND h.role = 'USER')"
+
+func (r *sessionRepository) SetContextSummary(ctx context.Context, id uuid.UUID, summary string, until int) error {
+	return r.db.WithContext(ctx).Model(&model.ChatSession{}).Where("id = ?", id).
+		UpdateColumns(map[string]any{"context_summary": summary, "context_summary_until": until}).Error
+}
+
+func (r *sessionRepository) PromptCounts(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]int, error) {
+	out := map[uuid.UUID]int{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	var rows []struct {
+		SessionID uuid.UUID
+		N         int
+	}
+	err := r.db.WithContext(ctx).Model(&model.ChatHistory{}).Select("session_id, count(*) AS n").
+		Where("session_id IN ? AND role = ? AND status <> ?", ids, model.MessageRoleUser, model.MessageAborted).
+		Group("session_id").Scan(&rows).Error
+	for _, row := range rows {
+		out[row.SessionID] = row.N
+	}
+	return out, err
+}
 
 func (r *sessionRepository) WithMessages(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]bool, error) {
 	out := map[uuid.UUID]bool{}

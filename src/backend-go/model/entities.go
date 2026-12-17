@@ -188,6 +188,22 @@ type TaskImage struct {
 
 func (TaskImage) TableName() string { return "task_images" }
 
+// ChatImage is an image a student attached to a chat message (PRD p.24,
+// D-031 Q-1). MessageID is nil until a send uses it.
+type ChatImage struct {
+	ID          uuid.UUID  `gorm:"type:uuid;primaryKey"`
+	ClassID     uuid.UUID  `gorm:"type:uuid"`
+	SessionID   uuid.UUID  `gorm:"type:uuid"`
+	MessageID   *uuid.UUID `gorm:"type:uuid"`
+	ObjectKey   string
+	ContentType string
+	SizeBytes   int64
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+}
+
+func (ChatImage) TableName() string { return "chat_images" }
+
 // TutorAgent is a named set of instructions for the AI tutor; a task picks
 // one. Number is shown as AGT-0001.
 type TutorAgent struct {
@@ -245,6 +261,10 @@ type ChatSession struct {
 	RevisedBy       *uuid.UUID `gorm:"type:uuid"`
 	RevisedAt       *time.Time
 	EffectiveLevel  *ICAPLevel `gorm:"column:effective_level;->"`
+	// ContextSummary sums up the turns that no longer fit the tutor's
+	// context, up to message index ContextSummaryUntil (PRD p.35, D-031 Q-2).
+	ContextSummary      *string
+	ContextSummaryUntil *int
 
 	Task *Task `gorm:"foreignKey:TaskID"`
 }

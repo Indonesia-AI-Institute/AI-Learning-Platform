@@ -68,6 +68,8 @@ type ChatView struct {
 	ReadOnlyReason string
 	ReadOnlyNote   string
 	EndsAt         time.Time
+	// Prompts is how many messages the student has sent (S-8, D-031 Q-4).
+	Prompts int
 }
 
 // taskAndClass loads a task with its class.
@@ -90,15 +92,15 @@ func (s *SessionService) taskAndClass(ctx context.Context, taskID uuid.UUID) (*m
 }
 
 func (s *SessionService) view(ctx context.Context, chat *model.ChatSession, task *model.Task, class *model.Class) (*ChatView, error) {
-	sent, err := s.sessions.WithMessages(ctx, []uuid.UUID{chat.ID})
+	prompts, err := s.sessions.PromptCounts(ctx, []uuid.UUID{chat.ID})
 	if err != nil {
 		return nil, err
 	}
 	now := s.now()
 	reason, note := model.ReadOnly(chat, task, class, now)
 	return &ChatView{Chat: chat, Task: task, ReadOnlyReason: reason, ReadOnlyNote: note,
-		Status: model.ChatStatusOf(chat, sent[chat.ID], model.TaskEnded(task, class, now)),
-		EndsAt: model.TaskEnd(task, class)}, nil
+		Status: model.ChatStatusOf(chat, prompts[chat.ID] > 0, model.TaskEnded(task, class, now)),
+		EndsAt: model.TaskEnd(task, class), Prompts: prompts[chat.ID]}, nil
 }
 
 // View is a chat the user may read, with its status.
@@ -332,6 +334,12 @@ func (s *SessionService) Complete(ctx context.Context, user *model.User, id uuid
 	}
 	s.finish(context.WithoutCancel(ctx), chat)
 	return s.view(ctx, chat, task, class)
+}
+
+// SaveContextSummary stores the summary of a chat's oldest turns, up to
+// message index until (PRD p.35, D-031 Q-2).
+func (s *SessionService) SaveContextSummary(ctx context.Context, id uuid.UUID, summary string, until int) error {
+	return s.sessions.SetContextSummary(ctx, id, summary, until)
 }
 
 // MyChats is the student's chats, newest first, with their status.

@@ -1,6 +1,6 @@
 import { describe, it, expect } from "bun:test";
 import {
-  classesLabel, figure, isPersonalEmail, literacyResult, passwordFits, requestedLabel, roleLock, whenLabel,
+  classesLabel, isPersonalEmail, literacyResult, passwordFits, requestedLabel, roleLock, whenLabel,
 } from "@/lib/adminUsers";
 import type { AdminUserLiteracy, RoleOption } from "@/types/admin.types";
 import type { UserRole } from "@/types/auth.types";
@@ -88,16 +88,6 @@ describe("roleLock", () => {
   for (const c of cases) it(c.name, () => expect(roleLock(c.current, c.options)).toBe(c.want));
 });
 
-// D-021: a figure with no data behind it is never 0.
-describe("figure", () => {
-  const cases = [
-    { name: "null", n: null, want: "Not available yet" },
-    { name: "undefined", n: undefined, want: "Not available yet" },
-    { name: "zero is a figure", n: 0, want: "0" },
-    { name: "a number", n: 12, want: "12" },
-  ];
-  for (const c of cases) it(c.name, () => expect(figure(c.n)).toBe(c.want));
-});
 
 // Days in Asia/Jakarta: 2026-12-11 10:00 WIB is 03:00 UTC.
 describe("whenLabel and requestedLabel", () => {

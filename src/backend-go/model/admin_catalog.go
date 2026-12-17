@@ -66,15 +66,6 @@ type InviteCodeResponse struct {
 	ExpiresAt utils.PyTime `json:"expires_at"`
 }
 
-// ICAPShares would be the share of a student's classified prompts at each
-// ICAP level. Nothing classifies ICAP yet, so it is always null.
-type ICAPShares struct {
-	Interactive  float64 `json:"interactive"`
-	Constructive float64 `json:"constructive"`
-	Active       float64 `json:"active"`
-	Passive      float64 `json:"passive"`
-}
-
 type ClassStudentResponse struct {
 	StudentID  uuid.UUID     `json:"student_id"`
 	FullName   string        `json:"full_name"`
@@ -84,8 +75,7 @@ type ClassStudentResponse struct {
 	EnrolledAt *utils.PyTime `json:"enrolled_at"`
 	ChatsCount int64         `json:"chats_count"`
 	// LiteracyScore is the final literacy percentage (PRD T-5), null when
-	// not taken or while grading (LiteracyGrading). ICAP has no source yet.
-	LiteracyScore   *int        `json:"literacy_score"`
-	LiteracyGrading bool        `json:"literacy_grading"`
-	ICAP            *ICAPShares `json:"icap"`
+	// not taken or while grading (LiteracyGrading). ICAP is on the Chats tab.
+	LiteracyScore   *int `json:"literacy_score"`
+	LiteracyGrading bool `json:"literacy_grading"`
 }

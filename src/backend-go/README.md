@@ -233,7 +233,7 @@ Alembic revision `0b4656e6c1bd`, which backfilled every existing account as
 | `POST /auth/change-password` | signed in | `current_password`, `new_password`; clears `must_change_password` |
 | `GET /admin/users` | admin | filters `status`, `role`, `q` (name, email, ID), `skip`, `limit` |
 | `GET /admin/users/summary` | admin | counts by status, active counts by role, classes |
-| `GET /admin/dashboard` | admin | PRD A-1/DASH (D-021): `people` (active by role, pending), `classes` (active, upcoming, ended from dates), `activity.chats_started_7d` (last 7 school days), `needs_attention` (pending registrations, attempts waiting for grading, `unreachable_providers`, `failing_classification_jobs`: chats whose ICAP job failed after its retries), the 4 newest `pending_registrations` and `recent_attempts` (score only when final); `chats_completed_7d` and `icap_mix` are `null` until their WPs |
+| `GET /admin/dashboard` | admin | PRD A-1/DASH (D-021): `people` (`total`: every account not rejected; active by role, pending), `literacy` (the design's cards, D-034: `attempts_7d` submitted in the last 7 school days, `average_score` the mean final score in whole percents, `null` with none), `classes` (active, upcoming, ended from dates), `activity.chats_started_7d` and `chats_completed_7d` (`completed_at`, by the student or the task end; last 7 school days), `icap_mix` (chats completed in the last 30 school days by `effective_level`: `classified`, `not_classified`, `levels` and whole `percent` that add up to 100, largest remainder; D-032), `needs_attention` (pending registrations, attempts waiting for grading, `unreachable_providers`, `failing_classification_jobs`: chats whose ICAP job failed after its retries, `failing_scheduler_jobs`: jobs that ran in the last 24 hours whose last 3 finished runs failed, SC-5), the 4 newest `pending_registrations` and `recent_attempts` (score only when final). Only `average_score` may be `null`. The screen shows the design's cards and panels only (D-034); `activity`, `icap_mix` and `needs_attention` are kept for the PRD |
 | `GET /admin/users/{id}` | admin | one account with its classes, last status change (and who made it), session and prompt totals; for students `literacy` (`status` not_taken, in_progress, grading or final; `score`, `max_score`, `percent` only when final) and the 3 newest `recent_chats`; for everyone `role_options` (each role `allowed` or blocked with the `reason` ChangeRole would give) |
 | `POST /admin/users` | admin | creates an active account of any role; `id_number` required, optional `password` (8+ characters, letters and digits) or a generated one; returns it once as `temporary_password` |
 | `POST /admin/users/{id}/approve` | admin | pending or rejected → active; optional body `role` (`teacher` or `student`) changes the requested role in the same transaction (PRD R-7) |
@@ -407,7 +407,8 @@ the copy in the student's class.
   first and the rows inserted in one transaction; a failure removes what
   was copied (`503` "The class could not be copied. Try again." when the
   bucket fails).
-- **ICAP** fields are always `null` until that feature exists. A
+- **ICAP** is not on the Students tab: each chat's level is on the
+  Chats tab (WP-6, D-030; the always-null `icap` field went with D-032). A
   student's **Literacy Score** (Students tab, T-5) is their final
   literacy percentage, `literacy_grading: true` while an essay still
   waits for a grade, and `null` if they have not taken the test.

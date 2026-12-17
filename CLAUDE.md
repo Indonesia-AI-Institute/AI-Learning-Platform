@@ -215,9 +215,10 @@ don't "fix" them without a product decision:
   action are gone, not just disabled.
 - **Placeholders until their features exist.** Class files (materials)
   are download only, for the class's managers and enrolled students: the
-  tutor does not read them and nothing indexes them (PRD T-11). The ICAP fields on the admin class
-  screens are always `null`, and so are the admin Dashboard's ICAP mix
-  and chats completed (shown "Not available yet", D-021). Admin Settings
+  tutor does not read them and nothing indexes them (PRD T-11). The admin
+  Dashboard shows the design's cards, not the PRD's (D-034): its API still
+  computes chats completed, the ICAP mix of the last 30 days and the
+  Scheduler alert (WP-10, D-032), but no screen shows them. Admin Settings
   has AI providers and Web search and fetch (WP-5b, D-035); tutors use
   the web only when Settings and the agent both have the tool on, and
   the literacy switch is on the admin Literacy test page. The ICAP job classifies completed chats with the ICAP

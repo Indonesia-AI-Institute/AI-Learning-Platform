@@ -1,6 +1,35 @@
 # CHANGELOG
 
 
+## v3.5.0 (2026-12-17)
+
+### Features
+
+- Admin Dashboard as the design, with the PRD figures in its API (WP-10, PRD A-1, DASH, SC-5, D-032,
+  D-034)
+  ([`c84f1ad`](https://github.com/Indonesia-AI-Institute/AI-Learning-Platform/commit/c84f1ad911c456c53eb78b5ffcb3f090196b999e))
+
+The admin Dashboard shows the design's four cards and two panels (D-034): Users ("n approved, n
+  pending"), Active classes ("This term"), Literacy attempts ("In the last 7 days") and Average
+  score ("Best score per student", a dash while no score is final), then Pending registrations and
+  Recent literacy attempts.
+
+GET /admin/dashboard fills every PRD figure and no longer sends null (D-032):
+  activity.chats_completed_7d (completed_at, by the student or the task end, last 7 school days);
+  icap_mix (chats completed in the last 30 school days by effective_level, whole percents adding up
+  to 100 by largest remainder, not_classified apart); needs_attention. failing_scheduler_jobs (jobs
+  that ran in the last 24 hours whose last 3 finished runs failed, SC-5). It adds people.total and
+  literacy (attempts_7d, average_score) for the design's cards. The screen does not show activity,
+  icap_mix or needs_attention since D-034; the scheduler.alert log line stays.
+
+The always-null icap field leaves the admin class student response and the frontend type, with its
+  unused meter and legend (D-032 Q-4).
+
+No schema change.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+
 ## v3.4.0 (2026-12-17)
 
 ### Features

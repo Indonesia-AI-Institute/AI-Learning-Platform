@@ -62,6 +62,26 @@ type AdminInsightsRepository interface {
 	// FailingClassifications counts chats whose ICAP job failed after its
 	// retries (DASH, JOB: the Admin alert).
 	FailingClassifications(ctx context.Context) (int64, error)
+	// ChatsCompletedSince counts chats completed at or after since,
+	// school-wide: by the student's Complete task or by the task's end
+	// (DASH Activity, D-024).
+	ChatsCompletedSince(ctx context.Context, since time.Time) (int64, error)
+	// ICAPLevelsSince counts the chats completed at or after since by
+	// their effective level (the teacher's revision, else the AI's; D-028).
+	// Chats with no level yet are under the empty key (DASH ICAP mix, D-032).
+	ICAPLevelsSince(ctx context.Context, since time.Time) (map[model.ICAPLevel]int64, error)
+	// RecentJobRuns is, for each scheduled job with a finished run started
+	// at or after since, the statuses of its latest n finished runs,
+	// newest first (SC-5, D-032).
+	RecentJobRuns(ctx context.Context, since time.Time, n int) (map[string][]string, error)
+	// AttemptsSubmittedSince counts literacy attempts submitted at or after
+	// since, of undeleted students (the design's Literacy attempts card,
+	// D-034).
+	AttemptsSubmittedSince(ctx context.Context, since time.Time) (int64, error)
+	// LiteracyAverage is the mean final score, in whole percents per
+	// attempt, over every undeleted student with a final attempt, and how
+	// many there are (the design's Average score card, D-034).
+	LiteracyAverage(ctx context.Context) (*float64, int64, error)
 	// RecentAttempts is the newest submitted attempts, newest first.
 	RecentAttempts(ctx context.Context, limit int) ([]AdminAttemptRow, error)
 	// ClassNames is each student's class names, by name.
@@ -110,6 +130,84 @@ func (r *adminInsightsRepository) FailingClassifications(ctx context.Context) (i
 	var n int64
 	err := r.db.WithContext(ctx).Table("chat_sessions").Where("ai_status = 'failed'").Count(&n).Error
 	return n, err
+}
+
+func (r *adminInsightsRepository) ChatsCompletedSince(ctx context.Context, since time.Time) (int64, error) {
+	var n int64
+	err := r.db.WithContext(ctx).Table("chat_sessions").Where("completed_at >= ?", since).Count(&n).Error
+	return n, err
+}
+
+func (r *adminInsightsRepository) ICAPLevelsSince(ctx context.Context, since time.Time) (map[model.ICAPLevel]int64, error) {
+	var rows []struct {
+		Level *string
+		N     int64
+	}
+	err := r.db.WithContext(ctx).Table("chat_sessions").
+		Select("effective_level AS level, count(*) AS n").
+		Where("completed_at >= ?", since).Group("effective_level").Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[model.ICAPLevel]int64, len(rows))
+	for _, row := range rows {
+		var level model.ICAPLevel
+		if row.Level != nil {
+			level = model.ICAPLevel(*row.Level)
+		}
+		out[level] += row.N
+	}
+	return out, nil
+}
+
+func (r *adminInsightsRepository) RecentJobRuns(ctx context.Context, since time.Time, n int) (map[string][]string, error) {
+	finished := []string{model.RunSucceeded, model.RunFailed}
+	var rows []struct {
+		JobName string
+		Status  string
+	}
+	err := r.db.WithContext(ctx).Raw(`
+		SELECT job_name, status FROM (
+			SELECT job_name, status, started_at,
+				row_number() OVER (PARTITION BY job_name ORDER BY started_at DESC) AS rn
+			FROM scheduler_runs WHERE status IN ?
+		) r
+		WHERE rn <= ? AND job_name IN (
+			SELECT job_name FROM scheduler_runs WHERE status IN ? AND started_at >= ?
+		)
+		ORDER BY job_name, started_at DESC`, finished, n, finished, since).Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	out := map[string][]string{}
+	for _, row := range rows {
+		out[row.JobName] = append(out[row.JobName], row.Status)
+	}
+	return out, nil
+}
+
+func (r *adminInsightsRepository) AttemptsSubmittedSince(ctx context.Context, since time.Time) (int64, error) {
+	var n int64
+	err := r.db.WithContext(ctx).Table("literacy_attempts AS a").
+		Joins("JOIN users u ON u.id = a.student_id AND NOT u.is_deleted").
+		Where("a.status = 'SUBMITTED' AND a.submitted_at >= ?", since).Count(&n).Error
+	return n, err
+}
+
+// LiteracyAverage rounds each attempt as the teacher dashboard does, so the
+// two averages agree on the same students.
+func (r *adminInsightsRepository) LiteracyAverage(ctx context.Context) (*float64, int64, error) {
+	var row struct {
+		Avg *float64
+		N   int64
+	}
+	err := r.db.WithContext(ctx).Table("literacy_attempts AS a").
+		Select(`avg(round((a.mc_score + a.essay_score) * 100.0 / (a.mc_max + a.essay_max))) AS avg,
+			count(*) AS n`).
+		Joins("JOIN users u ON u.id = a.student_id AND NOT u.is_deleted").
+		Where("a.status = 'SUBMITTED' AND a.is_final AND a.mc_max + a.essay_max > 0").
+		Scan(&row).Error
+	return row.Avg, row.N, err
 }
 
 func (r *adminInsightsRepository) RecentAttempts(ctx context.Context, limit int) ([]AdminAttemptRow, error) {

@@ -127,8 +127,9 @@ func (r *Runner) run(ctx context.Context, job Job, tick, started time.Time) erro
 	}
 	logger.Error().Err(findErr).Int("found", found).Int("enqueued", enqueued).Msg("scheduler.run_failed")
 	if n, err := r.runs.ConsecutiveFailures(ctx, job.Name); err == nil && n >= model.SchedulerAlertAfter {
-		// SC-5. The Admin dashboard's Needs attention card reads the same
-		// runs (WP-10); until it exists, the log is the alert.
+		// SC-5. GET /admin/dashboard counts the same runs
+		// (failing_scheduler_jobs, D-032) but the screen does not show it
+		// (D-034), so this log line is the alert people see.
 		logger.Warn().Int("failures_in_a_row", n).Msg("scheduler.alert")
 	}
 	return nil

@@ -159,22 +159,23 @@ type RoleOption struct {
 }
 
 // AdminDashboard is GET /admin/dashboard: the PRD's cards (A-1, DASH)
-// and the design's two panels (D-021). A null figure is one whose data
-// does not exist yet ("Not available yet"): chats completed (WP-3), the
-// ICAP mix and failing classification jobs (WP-6).
+// and the design's two panels (D-021), every figure filled (WP-10, D-032).
 type AdminDashboard struct {
 	People               AdminPeople          `json:"people"`
 	Classes              AdminClassCounts     `json:"classes"`
 	Activity             AdminActivity        `json:"activity"`
-	ICAPMix              *map[string]int64    `json:"icap_mix"`
+	ICAPMix              AdminICAPMix         `json:"icap_mix"`
 	NeedsAttention       AdminNeedsAttention  `json:"needs_attention"`
+	Literacy             AdminLiteracy        `json:"literacy"`
 	PendingRegistrations []UserResponse       `json:"pending_registrations"`
 	RecentAttempts       []AdminRecentAttempt `json:"recent_attempts"`
 }
 
-// AdminPeople counts active accounts by role, and registrations waiting
-// for approval.
+// AdminPeople counts active accounts by role, registrations waiting for
+// approval, and every account that was not rejected (the design's Users
+// card, D-034: total; approved = the active ones).
 type AdminPeople struct {
+	Total    int64 `json:"total"`
 	Admins   int64 `json:"admins"`
 	Teachers int64 `json:"teachers"`
 	Students int64 `json:"students"`
@@ -187,17 +188,51 @@ type AdminClassCounts struct {
 	Ended    int `json:"ended"`
 }
 
+// AdminLiteracy is the design's two literacy cards (D-034): attempts
+// submitted in the last 7 school days, and the mean final score in whole
+// percents (nil when no student has a final score).
+type AdminLiteracy struct {
+	Attempts7d   int64 `json:"attempts_7d"`
+	AverageScore *int  `json:"average_score"`
+}
+
 // AdminActivity is the last 7 school days, today included.
 type AdminActivity struct {
-	ChatsStarted   int64  `json:"chats_started_7d"`
-	ChatsCompleted *int64 `json:"chats_completed_7d"`
+	ChatsStarted   int64 `json:"chats_started_7d"`
+	ChatsCompleted int64 `json:"chats_completed_7d"`
+}
+
+// AdminICAPMix is the chats completed in the last 30 days by effective
+// level (D-032 Q-1): counts and whole percents that add up to 100 when any
+// chat is classified. Chats with no level yet are only counted apart.
+type AdminICAPMix struct {
+	Classified    int64            `json:"classified"`
+	NotClassified int64            `json:"not_classified"`
+	Levels        AdminICAPLevels  `json:"levels"`
+	Percent       AdminICAPPercent `json:"percent"`
+}
+
+type AdminICAPLevels struct {
+	Interactive  int64 `json:"interactive"`
+	Constructive int64 `json:"constructive"`
+	Active       int64 `json:"active"`
+	Passive      int64 `json:"passive"`
+}
+
+type AdminICAPPercent struct {
+	Interactive  int `json:"interactive"`
+	Constructive int `json:"constructive"`
+	Active       int `json:"active"`
+	Passive      int `json:"passive"`
 }
 
 type AdminNeedsAttention struct {
-	PendingRegistrations      int64  `json:"pending_registrations"`
-	AttemptsWaitingGrading    int64  `json:"attempts_waiting_grading"`
-	UnreachableProviders      *int64 `json:"unreachable_providers"`
-	FailingClassificationJobs *int64 `json:"failing_classification_jobs"`
+	PendingRegistrations      int64 `json:"pending_registrations"`
+	AttemptsWaitingGrading    int64 `json:"attempts_waiting_grading"`
+	UnreachableProviders      int64 `json:"unreachable_providers"`
+	FailingClassificationJobs int64 `json:"failing_classification_jobs"`
+	// FailingSchedulerJobs is the Scheduler alert (SC-5, D-032 Q-3).
+	FailingSchedulerJobs int64 `json:"failing_scheduler_jobs"`
 }
 
 // AdminRecentAttempt is a submitted literacy attempt; Score and Percent

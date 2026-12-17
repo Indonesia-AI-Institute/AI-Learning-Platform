@@ -104,11 +104,6 @@ export function aiLiteracy(l: AdminUserLiteracy | null): { value: string | null;
   return l.percent === null ? { value: null, note: "Final" } : { value: String(Math.round(l.percent)), note: null };
 }
 
-/** A null figure has no data behind it yet (D-021): never shown as 0. */
-export function figure(n: number | null | undefined): string {
-  return n === null || n === undefined ? "Not available yet" : n.toLocaleString();
-}
-
 /** "Today, 09:14", "Yesterday", or "Mon 12 Oct", in the school's day (Asia/Jakarta). */
 export function whenLabel(iso: string, now: Date = new Date()): string {
   const day = (d: Date) => d.toLocaleDateString("en-CA", { timeZone: "Asia/Jakarta" });

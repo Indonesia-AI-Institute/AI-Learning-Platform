@@ -87,14 +87,6 @@ export interface InviteCode {
   expires_at: string;
 }
 
-/** Share of classified prompts at each ICAP level. Nothing classifies ICAP yet: always null. */
-export interface IcapShares {
-  interactive: number;
-  constructive: number;
-  active: number;
-  passive: number;
-}
-
 export interface ClassStudent {
   student_id: string;
   full_name: string;
@@ -108,5 +100,4 @@ export interface ClassStudent {
   literacy_score: number | null;
   /** Submitted, but an essay is still Pending or Failed. */
   literacy_grading: boolean;
-  icap: IcapShares | null;
 }

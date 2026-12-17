@@ -1,6 +1,34 @@
 # CHANGELOG
 
 
+## v3.4.0 (2026-12-17)
+
+### Features
+
+- Student screens and tutor chat behaviour (WP-9, PRD S-7..S-11, SS-1..SS-5, CHAT, D-031)
+  ([`bd94c23`](https://github.com/Indonesia-AI-Institute/AI-Learning-Platform/commit/bd94c23e9f907c57da3f6a0b37e5f2aa31c86502))
+
+Students get the class's files, the Upcoming note and a Prompts column, and the tutor chat follows
+  the PRD: replies stream as JSON events so markdown, code and maths render while streaming; a reply
+  that fails or takes over 30 s keeps the student's message and offers Retry; Stop keeps the partial
+  reply; messages are capped at 4,000 characters with a counter; offline sends wait and go once back
+  online; students attach PNG/JPG images (5 MB, 3 per message) when the Chat model accepts them.
+
+- schema a7d2c5e9b3f1: chat_images; chat_sessions.context_summary(_until) - API: POST
+  /chat/sessions/:id/retry, POST /chat/sessions/:id/images, GET /chat-images/:id; full history (the
+  50-message cap returned the oldest); long chats summarise their oldest turns once, stored and
+  reused (D-031 Q-2); prompts_count and accepts_images on a session; class files readable by
+  enrolled students; chat images removed with their class or task and swept when unattached -
+  removed /chat/direct/* and the client system_prompt (D-031 Q-5) - web: useChat on the JSON events
+  with Retry, composer counter, Attach, offline banner, images in messages and in the teacher
+  review, maths delimiters normalised, task panel refetched after replies; student class page
+  Materials tab, "Chats open on <day>", Prompts column
+
+E2E 24/24 with real tutor replies (evidence/2026-12-16-wp9-student-chat).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+
 ## v3.3.0 (2026-12-15)
 
 ### Features

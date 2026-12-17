@@ -99,16 +99,23 @@ describe("CreateUserDialog", () => {
 });
 
 const DASHBOARD = {
-  people: { admins: 2, teachers: 12, students: 150, pending: 6 },
+  people: { total: 173, admins: 2, teachers: 12, students: 150, pending: 6 },
   classes: { active: 2, upcoming: 1, ended: 4 },
-  activity: { chats_started_7d: 37, chats_completed_7d: null },
-  icap_mix: null,
+  activity: { chats_started_7d: 37, chats_completed_7d: 21 },
+  icap_mix: {
+    classified: 20,
+    not_classified: 3,
+    levels: { interactive: 5, constructive: 8, active: 4, passive: 3 },
+    percent: { interactive: 25, constructive: 40, active: 20, passive: 15 },
+  },
   needs_attention: {
     pending_registrations: 6,
     attempts_waiting_grading: 3,
     unreachable_providers: 1,
-    failing_classification_jobs: null,
+    failing_classification_jobs: 0,
+    failing_scheduler_jobs: 1,
   },
+  literacy: { attempts_7d: 37, average_score: 72 },
   pending_registrations: [
     { ...TEST_STUDENT, id: "p-1", full_name: "Dewi Lestari", role: "teacher", status: "pending", id_number: "198704122010" },
   ],
@@ -118,38 +125,53 @@ const DASHBOARD = {
   ],
 };
 
-// PRD A-1, DASH, D-021: the PRD cards in the design's look, "Not available
-// yet" for data that does not exist, and the design's two panels.
+// D-034: the admin Dashboard exactly as the design draws it: Users, Active
+// classes, Literacy attempts and Average score with the design's notes,
+// then its two panels. The PRD's Chats, ICAP mix and Needs attention are
+// not on the screen, though the API still sends them.
 describe("AdminDashboard", () => {
   function renderDashboard(data: unknown = DASHBOARD) {
     server.use(http.get(`${API}/admin/dashboard`, () => HttpResponse.json(data)));
     wrap(<AdminDashboard />);
   }
 
-  const cards: { name: string; label: string; text: RegExp[] }[] = [
-    { name: "people by role and pending", label: "People", text: [/164/, /12 teachers, 150 students, 2 admins · 6 pending/] },
-    { name: "classes by state", label: "Classes", text: [/^Classes2/, /1 upcoming, 4 ended/] },
-    { name: "chats, completed not yet", label: "Chats, 7 days", text: [/37/, /completed: Not available yet/] },
-    { name: "ICAP mix not yet", label: "ICAP mix, 30 days", text: [/Not available yet/] },
+  it("has the design's subtitle", async () => {
+    renderDashboard();
+    expect(await screen.findByText("Overview of people, classes and literacy test activity.")).toBeInTheDocument();
+  });
+
+  const cards: { name: string; data?: object; label: string; text: string }[] = [
+    { name: "users, approved and pending", label: "Users", text: "Users173164 approved, 6 pending" },
+    { name: "active classes this term", label: "Active classes", text: "Active classes2This term" },
+    { name: "literacy attempts of the last 7 days", label: "Literacy attempts", text: "Literacy attempts37In the last 7 days" },
+    { name: "the average score", label: "Average score", text: "Average score72Best score per student" },
+    {
+      name: "a dash when no score is final yet",
+      data: { ...DASHBOARD, literacy: { attempts_7d: 0, average_score: null } },
+      label: "Average score",
+      text: "Average score—Best score per student",
+    },
+    {
+      name: "a zero average as a real score",
+      data: { ...DASHBOARD, literacy: { attempts_7d: 1, average_score: 0 } },
+      label: "Average score",
+      text: "Average score0Best score per student",
+    },
   ];
   for (const c of cards) {
     it(`shows ${c.name}`, async () => {
-      renderDashboard();
+      renderDashboard(c.data);
       const card = (await screen.findByText(c.label)).parentElement!;
-      for (const t of c.text) expect(card.textContent).toMatch(t);
+      expect(card.textContent).toBe(c.text);
     });
   }
 
-  it("lists what needs attention, null as not available, never 0", async () => {
+  it("shows the design's four cards only, no PRD figures", async () => {
     renderDashboard();
-    const section = await screen.findByRole("region", { name: "Needs attention" });
-    const items = within(section).getAllByRole("listitem").map((li) => li.textContent);
-    expect(items).toEqual([
-      "6Registrations waiting for approval",
-      "3Literacy attempts waiting for grading",
-      "1Unreachable provider connections",
-      "Not available yetFailing classification jobs",
-    ]);
+    await screen.findByText("Average score");
+    for (const gone of ["People", "Classes", "Chats, 7 days", "ICAP mix, 30 days", "Needs attention", "Not available yet"]) {
+      expect(screen.queryByText(gone)).not.toBeInTheDocument();
+    }
   });
 
   it("shows the pending registrations and recent attempts panels", async () => {

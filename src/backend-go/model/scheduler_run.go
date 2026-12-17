@@ -15,8 +15,9 @@ const (
 )
 
 // SchedulerAlertAfter is how many failed runs of a job in a row raise the
-// Scheduler alert (SC-5). The alert card itself is the Admin dashboard's
-// (WP-10); until then the scheduler logs it.
+// Scheduler alert (SC-5): a scheduler.alert log line, and
+// failing_scheduler_jobs in GET /admin/dashboard (D-032), which the
+// Dashboard screen no longer shows (D-034).
 const SchedulerAlertAfter = 3
 
 // SchedulerRun is one run of a scheduled job: what it found and enqueued,

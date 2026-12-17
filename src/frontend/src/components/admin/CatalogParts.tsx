@@ -12,9 +12,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { getErrorMessage } from "@/lib/errors";
-import { ICAP_LEVELS } from "@/lib/catalog";
 import { cn } from "@/lib/utils";
-import type { IcapShares } from "@/types/catalog.types";
 
 // Pieces shared by the admin classes screens.
 
@@ -177,52 +175,6 @@ export function Initial({ name, className }: { name: string; className?: string 
     >
       {name.charAt(0).toUpperCase()}
     </span>
-  );
-}
-
-export function IcapLegend() {
-  return (
-    <ul className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-subtle" aria-label="ICAP levels">
-      {ICAP_LEVELS.map((l) => (
-        <li key={l.key} className="flex items-center gap-1.5">
-          <span aria-hidden className={cn("size-2.5 rounded-[2px]", l.bar)} />
-          {l.letter} = {l.name}
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-/**
- * Four small bars, one per ICAP level. With no shares (nothing classifies
- * ICAP yet) the bars are empty and the cell says so, rather than showing
- * zeros that would read as a measured result.
- */
-export function IcapMeter({ shares, emptyLabel = "Not enough data" }: { shares: IcapShares | null; emptyLabel?: string }) {
-  if (!shares) {
-    return (
-      <div className="flex min-w-[200px] flex-col gap-1" title="ICAP classification is not available yet.">
-        <div className="grid grid-cols-4 gap-1.5" aria-hidden>
-          {ICAP_LEVELS.map((l) => <span key={l.key} className="h-1 rounded-full bg-neutral-soft" />)}
-        </div>
-        <span className="text-2xs text-ink-subtle">{emptyLabel}</span>
-      </div>
-    );
-  }
-  return (
-    <div className="grid min-w-[200px] grid-cols-4 gap-1.5">
-      {ICAP_LEVELS.map((l) => {
-        const pct = Math.round(shares[l.key] * 100);
-        return (
-          <div key={l.key} className="flex flex-col gap-0.5">
-            <span className="h-1 overflow-hidden rounded-full bg-neutral-soft">
-              <span className={cn("block h-full", l.bar)} style={{ width: `${pct}%` }} />
-            </span>
-            <span className="text-2xs text-ink-subtle">{l.letter}-{pct}%</span>
-          </div>
-        );
-      })}
-    </div>
   );
 }
 

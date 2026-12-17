@@ -168,12 +168,3 @@ export function stageFiles(files: File[]): StagedFile[] {
     return { file, ok: true, reason: null };
   });
 }
-
-// ---- ICAP
-
-export const ICAP_LEVELS = [
-  { key: "interactive", letter: "I", name: "Interactive", bar: "bg-primary" },
-  { key: "constructive", letter: "C", name: "Constructive", bar: "bg-[#8FAA5C]" },
-  { key: "active", letter: "A", name: "Active", bar: "bg-[#E3BC52]" },
-  { key: "passive", letter: "P", name: "Passive", bar: "bg-[#CFC8CF]" },
-] as const;

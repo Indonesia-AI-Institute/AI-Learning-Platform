@@ -1,4 +1,5 @@
 import type { User, UserRole, UserStatus } from "./auth.types";
+import type { IcapLevel } from "./icap.types";
 
 export interface UserFilter {
   status?: UserStatus;
@@ -88,18 +89,35 @@ export interface RoleOption {
  * available yet", never 0.
  */
 export interface AdminDashboardData {
-  people: { admins: number; teachers: number; students: number; pending: number };
+  /** total = every account not rejected; approved = the active ones by role (D-034). */
+  people: { total: number; admins: number; teachers: number; students: number; pending: number };
   classes: { active: number; upcoming: number; ended: number };
-  activity: { chats_started_7d: number; chats_completed_7d: number | null };
-  icap_mix: Record<string, number> | null;
+  activity: { chats_started_7d: number; chats_completed_7d: number };
+  icap_mix: AdminIcapMix;
   needs_attention: {
     pending_registrations: number;
     attempts_waiting_grading: number;
-    unreachable_providers: number | null;
-    failing_classification_jobs: number | null;
+    unreachable_providers: number;
+    failing_classification_jobs: number;
+    /** Scheduler jobs whose last 3 runs failed (SC-5, D-032). */
+    failing_scheduler_jobs: number;
   };
+  /** The design's literacy cards (D-034); average_score is null with no final attempt. */
+  literacy: { attempts_7d: number; average_score: number | null };
   pending_registrations: User[];
   recent_attempts: AdminRecentAttempt[];
+}
+
+/**
+ * Chats completed in the last 30 days by ICAP level (D-032): counts, and
+ * whole percents that add up to 100 when any chat is classified. Chats
+ * with no level yet are counted apart.
+ */
+export interface AdminIcapMix {
+  classified: number;
+  not_classified: number;
+  levels: Record<IcapLevel, number>;
+  percent: Record<IcapLevel, number>;
 }
 
 /** A submitted literacy attempt; score and percent stay null until final. */

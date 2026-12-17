@@ -81,6 +81,9 @@ describe("shortDate and createdLine", () => {
   const dates = [
     { name: "this year has no year", iso: "2026-09-03T03:00:00Z", want: "3 Sep" },
     { name: "an earlier year keeps it", iso: "2025-09-03T03:00:00Z", want: "3 Sep 2025" },
+    // 31 Dec 18:00 UTC is already 1 Jan in WIB, and so in this year.
+    { name: "the day and the year are WIB's", iso: "2025-12-31T18:00:00Z", want: "1 Jan" },
+    { name: "every month has its fixed name", iso: "2026-06-15T03:00:00Z", want: "15 Jun" },
   ];
   for (const c of dates) it(c.name, () => expect(shortDate(c.iso, now)).toBe(c.want));
 
@@ -106,6 +109,8 @@ describe("whenLabel and requestedLabel", () => {
     { name: "today early in WIB, yesterday in UTC", iso: "2026-12-10T18:30:00Z", when: "Today, 01:30", requested: "Requested today, 01:30" },
     { name: "yesterday", iso: "2026-12-10T05:00:00Z", when: "Yesterday", requested: "Requested yesterday" },
     { name: "earlier", iso: "2026-12-07T05:00:00Z", when: "Mon 7 Dec", requested: "Requested Mon 7 Dec" },
+    // en-GB on newer ICU (CI's Linux) says "Sept": the name is spelled by us.
+    { name: "September is Sep everywhere", iso: "2026-09-03T05:00:00Z", when: "Thu 3 Sep", requested: "Requested Thu 3 Sep" },
   ];
   for (const c of cases) {
     it(c.name, () => {

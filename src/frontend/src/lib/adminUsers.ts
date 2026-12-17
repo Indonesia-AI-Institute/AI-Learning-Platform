@@ -60,11 +60,25 @@ const STATUS_VERB: Record<UserStatus, string> = {
   pending: "Returned to pending",
 };
 
-/** "3 Sep" this year, "3 Sep 2025" before it. */
+// Month and weekday names are spelled here, not by the locale: ICU versions
+// differ ("Sep" on macOS, "Sept" in en-GB on CI's Linux), so a locale name
+// would make the same date read two ways.
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const JAKARTA_DAY = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta", year: "numeric", month: "numeric", day: "numeric" });
+
+/** The school's calendar day (Asia/Jakarta) of a moment. */
+function jakartaDay(d: Date): { year: number; month: number; day: number; weekday: string } {
+  const p = Object.fromEntries(JAKARTA_DAY.formatToParts(d).map((x) => [x.type, x.value]));
+  const year = Number(p.year), month = Number(p.month), day = Number(p.day);
+  return { year, month, day, weekday: WEEKDAYS[new Date(Date.UTC(year, month - 1, day)).getUTCDay()] };
+}
+
+/** "3 Sep" this year, "3 Sep 2025" before it, in the school's day (Asia/Jakarta). */
 export function shortDate(iso: string, now = new Date()): string {
-  const d = new Date(iso);
-  const sameYear = d.getFullYear() === now.getFullYear();
-  return d.toLocaleDateString("en-GB", { day: "numeric", month: "short", ...(sameYear ? {} : { year: "numeric" }) });
+  const d = jakartaDay(new Date(iso));
+  const label = `${d.day} ${MONTHS[d.month - 1]}`;
+  return d.year === jakartaDay(now).year ? label : `${label} ${d.year}`;
 }
 
 /**
@@ -114,7 +128,8 @@ export function whenLabel(iso: string, now: Date = new Date()): string {
     return `Today, ${d.toLocaleTimeString("en-GB", { timeZone: "Asia/Jakarta", hour: "2-digit", minute: "2-digit" })}`;
   }
   if (day(d) === yesterday) return "Yesterday";
-  return d.toLocaleDateString("en-GB", { timeZone: "Asia/Jakarta", weekday: "short", day: "numeric", month: "short" }).replace(",", "");
+  const j = jakartaDay(d);
+  return `${j.weekday} ${j.day} ${MONTHS[j.month - 1]}`;
 }
 
 /** "Requested today, 09:14", "Requested yesterday", "Requested Mon 12 Oct". */

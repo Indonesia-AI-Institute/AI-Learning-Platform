@@ -3,40 +3,30 @@
 import { useMemo, useState } from "react";
 
 import { AIProvidersTab } from "@/components/admin/AIProvidersTab";
+import { WebToolsTab } from "@/components/admin/WebToolsTab";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { EmptyState } from "@/components/ui/empty-state";
-import { Switch } from "@/components/ui/switch";
 import { useAdminSettings, useAIConnections, useSaveSettings } from "@/hooks/useAISettings";
 import { useLeaveGuard } from "@/hooks/useLeaveGuard";
 import { useRequireAdmin } from "@/hooks/useRequireAdmin";
-import { draftErrors, draftFrom, isDirty, saveBody, type SettingsDraft } from "@/lib/aiSettings";
+import { draftErrors, draftFrom, errorTab, isDirty, saveBody, type SettingsDraft } from "@/lib/aiSettings";
 import { getErrorMessage } from "@/lib/errors";
 import { cn } from "@/lib/utils";
-import type { LiteracySettings } from "@/types/admin.types";
 
-// PRD p.30: the tabs share one save bar. Web search and fetch comes with
-// WP-5b (D-022).
+// PRD p.30: the tabs share one save bar. Two tabs as the design (D-035):
+// the literacy switch (P-0) is on the admin Literacy test page.
 const TABS = [
-  { id: "general", name: "General" },
   { id: "ai", name: "AI providers" },
+  { id: "web", name: "Web search and fetch" },
 ] as const;
 type TabId = (typeof TABS)[number]["id"];
 
-/** What the gate does right now, in the admin's words (D-019). */
-export function gateNote(s: LiteracySettings): string {
-  if (s.gate_active) return "On now: students who have not submitted the test can only open the test.";
-  if (s.reason === "no_questions") {
-    return "Not holding anyone yet: the question bank has no questions, so students are let through.";
-  }
-  return "Off: students can use the app without taking the test.";
-}
-
 export function AdminSettingsScreen() {
   const { allowed } = useRequireAdmin();
-  const [tab, setTab] = useState<TabId>("general");
+  const [tab, setTab] = useState<TabId>("ai");
   // The unsaved draft of both tabs; null while it matches what is saved.
   const [draft, setDraft] = useState<SettingsDraft | null>(null);
   const [tried, setTried] = useState(false);
@@ -65,8 +55,11 @@ export function AdminSettingsScreen() {
   const submit = () => {
     if (!draft || !saved) return;
     setTried(true);
-    if (Object.keys(errors).length > 0) {
-      setTab("ai");
+    const wrong = errorTab(errors);
+    if (wrong) {
+      // Stay on this tab when it has an error; otherwise show the one that does.
+      const here = Object.keys(errors).some((k) => (tab === "web") === k.startsWith("web."));
+      if (!here) setTab(wrong);
       return;
     }
     save.mutate(saveBody(draft, saved), {
@@ -117,33 +110,8 @@ export function AdminSettingsScreen() {
             <EmptyState>Loading settings...</EmptyState>
           ) : failed || !settings.data || !current ? (
             <Alert variant="error">Settings could not be loaded. Please try again.</Alert>
-          ) : tab === "general" ? (
-            <section aria-labelledby="literacy-h" className="flex flex-col gap-3.5 rounded-lg border border-border bg-card p-4">
-              <div className="flex flex-col gap-0.5">
-                <h2 id="literacy-h" className="font-display text-[15px] font-semibold">Literacy test</h2>
-                <span className="max-w-[640px] text-xs leading-normal text-muted-foreground">
-                  Measure each student&apos;s baseline once, before they use the tutor.
-                </span>
-              </div>
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex flex-col gap-0.5">
-                  <label htmlFor="require-literacy" className="text-sm font-semibold">
-                    Require the literacy test
-                  </label>
-                  <span className="text-xs text-muted-foreground">
-                    When on, students who have not submitted the literacy test are limited to the
-                    test page.
-                  </span>
-                </div>
-                <Switch
-                  id="require-literacy"
-                  checked={current.requireLiteracyTest}
-                  onCheckedChange={(on) => change({ ...current, requireLiteracyTest: on })}
-                  disabled={save.isPending}
-                />
-              </div>
-              <p className="text-xs font-medium text-ink-body">{gateNote(settings.data.general)}</p>
-            </section>
+          ) : tab === "web" ? (
+            <WebToolsTab draft={current} errors={tried ? errors : {}} onChange={change} />
           ) : (
             <AIProvidersTab
               draft={current}

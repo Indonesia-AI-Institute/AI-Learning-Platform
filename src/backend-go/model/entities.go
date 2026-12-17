@@ -218,8 +218,12 @@ type TutorAgent struct {
 	OwnerID       *uuid.UUID `gorm:"type:uuid"`
 	IsShared      bool
 	IsDefault     bool
-	CreatedAt     time.Time
-	UpdatedAt     time.Time
+	// WebSearch and WebFetch let this agent's tutor use the web tools when
+	// Admin Settings has them on (AGENT-FIELDS, D-035).
+	WebSearch bool
+	WebFetch  bool
+	CreatedAt time.Time
+	UpdatedAt time.Time
 }
 
 func (TutorAgent) TableName() string { return "tutor_agents" }
@@ -302,8 +306,11 @@ type ChatHistory struct {
 	// MessageMetadata is a JSON column; kept as text so it round-trips
 	// exactly as written.
 	MessageMetadata *string `gorm:"type:json"`
-	CreatedAt       time.Time
-	UpdatedAt       time.Time
+	// Sources are the web pages a tutor reply's tool calls brought in
+	// (D-035); nil when it used none.
+	Sources   Sources `gorm:"type:jsonb"`
+	CreatedAt time.Time
+	UpdatedAt time.Time
 }
 
 func (ChatHistory) TableName() string { return "chat_histories" }

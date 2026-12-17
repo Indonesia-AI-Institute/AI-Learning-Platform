@@ -50,6 +50,8 @@ type ChatReviewMessage struct {
 	// Images are the student's images on this message (D-031 Q-1), as
 	// URLs under the API prefix.
 	Images []string `json:"images,omitempty"`
+	// Sources are the web pages a tutor reply's tools brought in (D-035).
+	Sources Sources `json:"sources,omitempty"`
 }
 
 type ChatAIClassification struct {

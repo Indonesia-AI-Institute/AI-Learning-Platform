@@ -64,6 +64,12 @@ func (m *memHistory) Update(_ context.Context, id uuid.UUID, f map[string]any) e
 	if v, ok := f["status"].(model.MessageStatus); ok {
 		r.Status = v
 	}
+	if v, ok := f["sources"].(model.Sources); ok {
+		r.Sources = v
+	}
+	if v, ok := f["output_tokens"].(int); ok {
+		r.OutputTokens = v
+	}
 	return nil
 }
 

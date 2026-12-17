@@ -15,6 +15,9 @@ export interface TutorAgent {
   approach: string;
   guardrails: string;
   response_style: string;
+  /** The web tools' switches (AGENT-FIELDS, D-035): they work only while Admin Settings has the tool on. */
+  web_search: boolean;
+  web_fetch: boolean;
   owner_id: string | null;
   owner_name: string | null;
   owner_role: UserRole | null;
@@ -33,4 +36,12 @@ export interface AgentInput {
   approach: string;
   guardrails: string;
   response_style: string;
+  web_search: boolean;
+  web_fetch: boolean;
+}
+
+/** GET /agents/web-tools: whether Admin Settings has each web tool on. */
+export interface AgentWebTools {
+  search: boolean;
+  fetch: boolean;
 }

@@ -1,5 +1,5 @@
 import api from "@/lib/api";
-import type { AgentInput, TutorAgent } from "@/types/agent.types";
+import type { AgentInput, AgentWebTools, TutorAgent } from "@/types/agent.types";
 
 // Tutor agents. /admin/agents: an admin's Shared agents (and every agent).
 // /agents: the task form's picker for anyone who manages classes, and a
@@ -15,6 +15,9 @@ export const agentService = {
     const response = await api.get<TutorAgent[]>("/agents");
     return response.data;
   },
+
+  // Whether Settings has web search and fetch on, for the form's switches.
+  webTools: async (): Promise<AgentWebTools> => (await api.get<AgentWebTools>("/agents/web-tools")).data,
 
   create: async (data: AgentInput): Promise<TutorAgent> => {
     const response = await api.post<TutorAgent>("/admin/agents", data);

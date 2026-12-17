@@ -2,6 +2,7 @@
 
 import { MessageCircle } from "lucide-react";
 import { ChatImages } from "@/components/chat/ChatImages";
+import { ChatSources } from "@/components/chat/ChatSources";
 import { MarkdownContent } from "@/components/chat/MarkdownContent";
 import { ChatMessage as ChatMessageType } from "@/types/chat.types";
 
@@ -51,6 +52,7 @@ export function ChatMessage({ message }: ChatMessageProps) {
         <div className="min-w-0 rounded-[4px_16px_16px_16px] border border-border bg-card px-3 py-2">
           <span className="sr-only">Tutor: </span>
           <MarkdownContent content={message.content} />
+          <ChatSources sources={message.sources} />
         </div>
       </div>
       <MessageTime value={message.created_at} />

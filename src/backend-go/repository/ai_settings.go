@@ -24,16 +24,45 @@ type Audit struct {
 // model's limits and the literacy gate (the columns one Settings save
 // writes).
 type AIJobs struct {
-	RequireLiteracyTest bool
-	ChatConnectionID    *uuid.UUID
-	ChatModel           *string
-	ChatTemperature     float64
-	ChatMaxTokens       int
-	ChatMultimodal      bool
-	ICAPConnectionID    *uuid.UUID
-	ICAPModel           *string
-	EssayConnectionID   *uuid.UUID
-	EssayModel          *string
+	ChatConnectionID  *uuid.UUID
+	ChatModel         *string
+	ChatTemperature   float64
+	ChatMaxTokens     int
+	ChatMultimodal    bool
+	ICAPConnectionID  *uuid.UUID
+	ICAPModel         *string
+	EssayConnectionID *uuid.UUID
+	EssayModel        *string
+	// WebSearch and WebFetch are the Web search and fetch tab (D-035);
+	// nil leaves its columns as they are.
+	WebSearch *WebSearch
+	WebFetch  *WebFetch
+}
+
+// WebSearch is Settings' Web search columns, the key sealed.
+type WebSearch struct {
+	Enabled  bool
+	Provider string
+	KeyEnc   []byte
+	KeyMask  *string
+	EngineID *string
+	URL      *string
+	Results  int
+	Safe     bool
+	Blocked  []string
+}
+
+// WebFetch is Settings' Web fetch columns, the key sealed.
+type WebFetch struct {
+	Enabled bool
+	Mode    string
+	Reader  string
+	KeyEnc  []byte
+	KeyMask *string
+	Timeout int
+	MaxMB   int
+	Robots  bool
+	Allowed []string
 }
 
 // AISettingsRepository stores Admin Settings for AI (PRD P-1..P-5, D-027).
@@ -122,17 +151,44 @@ func (r *aiSettingsRepository) Settings(ctx context.Context) (*model.SchoolSetti
 		return s, err
 	}
 	// The revision inserts the row; if it is ever missing, the defaults.
-	return &model.SchoolSettings{ID: 1, RequireLiteracyTest: true, ChatTemperature: 1, ChatMaxTokens: 1024, ChatMultimodal: true}, nil
+	return &model.SchoolSettings{ID: 1, RequireLiteracyTest: true, ChatTemperature: 1, ChatMaxTokens: 1024, ChatMultimodal: true,
+		WebSearchProvider: model.SearchTavily, WebSearchResults: 5, WebSearchSafe: true, WebFetchMode: model.FetchDirect,
+		WebFetchReader: model.ReaderJina, WebFetchTimeout: 15, WebFetchMaxMB: 2, WebFetchRobots: true}, nil
 }
 
 func jobColumns(j AIJobs) map[string]any {
-	return map[string]any{
-		"require_literacy_test": j.RequireLiteracyTest,
-		"chat_connection_id":    j.ChatConnectionID, "chat_model": j.ChatModel,
+	cols := map[string]any{
+		"chat_connection_id": j.ChatConnectionID, "chat_model": j.ChatModel,
 		"chat_temperature": j.ChatTemperature, "chat_max_tokens": j.ChatMaxTokens, "chat_multimodal": j.ChatMultimodal,
 		"icap_connection_id": j.ICAPConnectionID, "icap_model": j.ICAPModel,
 		"essay_connection_id": j.EssayConnectionID, "essay_model": j.EssayModel,
 	}
+	if w := j.WebSearch; w != nil {
+		for k, v := range map[string]any{
+			"web_search_enabled": w.Enabled, "web_search_provider": w.Provider, "web_search_key_enc": w.KeyEnc,
+			"web_search_key_mask": w.KeyMask, "web_search_engine_id": w.EngineID, "web_search_url": w.URL,
+			"web_search_results": w.Results, "web_search_safe": w.Safe, "web_search_blocked": model.TextArray(orEmpty(w.Blocked)),
+		} {
+			cols[k] = v
+		}
+	}
+	if w := j.WebFetch; w != nil {
+		for k, v := range map[string]any{
+			"web_fetch_enabled": w.Enabled, "web_fetch_mode": w.Mode, "web_fetch_reader": w.Reader, "web_fetch_key_enc": w.KeyEnc,
+			"web_fetch_key_mask": w.KeyMask, "web_fetch_timeout": w.Timeout, "web_fetch_max_mb": w.MaxMB,
+			"web_fetch_robots": w.Robots, "web_fetch_allowed": model.TextArray(orEmpty(w.Allowed)),
+		} {
+			cols[k] = v
+		}
+	}
+	return cols
+}
+
+func orEmpty(a []string) []string {
+	if a == nil {
+		return []string{}
+	}
+	return a
 }
 
 func (r *aiSettingsRepository) SaveSettings(ctx context.Context, jobs AIJobs, prompts []model.AIPrompt, by uuid.UUID, a Audit) error {

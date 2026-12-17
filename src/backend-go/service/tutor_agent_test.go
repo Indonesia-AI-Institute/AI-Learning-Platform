@@ -73,6 +73,10 @@ func (m *memAgents) Update(_ context.Context, id uuid.UUID, f map[string]any) er
 			a.Guardrails = v.(string)
 		case "response_style":
 			a.ResponseStyle = v.(string)
+		case "web_search":
+			a.WebSearch = v.(bool)
+		case "web_fetch":
+			a.WebFetch = v.(bool)
 		}
 	}
 	return nil
@@ -302,6 +306,62 @@ func TestResolveFallsBackToTheDefault(t *testing.T) {
 			a, err := NewTutorAgentService(repo).Resolve(context.Background(), id)
 			if err != nil || a == nil || a.ID != pickAgent(c.want, def, shared, private) {
 				t.Fatalf("got %+v, %v", a, err)
+			}
+		})
+	}
+}
+
+// An agent's web switches (AGENT-FIELDS, D-035): off unless set, kept by
+// an edit that leaves them out, copied by Duplicate.
+func TestAgentWebSwitches(t *testing.T) {
+	on, off := true, false
+	type step struct {
+		op           string // create, update, duplicate
+		search, fetc *bool
+		want         [2]bool
+	}
+	cases := []struct {
+		name  string
+		steps []step
+	}{
+		{"created off by default", []step{{op: "create", want: [2]bool{false, false}}}},
+		{"created on", []step{{op: "create", search: &on, fetc: &on, want: [2]bool{true, true}}}},
+		{"edit without them keeps them", []step{
+			{op: "create", search: &on, want: [2]bool{true, false}},
+			{op: "update", want: [2]bool{true, false}},
+		}},
+		{"edit turns one off and one on", []step{
+			{op: "create", search: &on, want: [2]bool{true, false}},
+			{op: "update", search: &off, fetc: &on, want: [2]bool{false, true}},
+		}},
+		{"duplicate copies them", []step{
+			{op: "create", search: &on, fetc: &on, want: [2]bool{true, true}},
+			{op: "duplicate", want: [2]bool{true, true}},
+		}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			repo, _, _, _ := agentFixture()
+			svc := NewTutorAgentService(repo)
+			ctx := context.Background()
+			var a *model.TutorAgent
+			for i, s := range c.steps {
+				in := AgentInput{Name: "Lab coach", Persona: "You coach.", WebSearch: s.search, WebFetch: s.fetc}
+				var err error
+				switch s.op {
+				case "create":
+					a, err = svc.Create(ctx, testAdmin, in)
+				case "update":
+					a, err = svc.Update(ctx, a.ID, in)
+				case "duplicate":
+					a, err = svc.Duplicate(ctx, testAdmin, a.ID)
+				}
+				if err != nil {
+					t.Fatalf("step %d: %v", i, err)
+				}
+				if got := [2]bool{a.WebSearch, a.WebFetch}; got != s.want {
+					t.Fatalf("step %d: switches %v, want %v", i, got, s.want)
+				}
 			}
 		})
 	}

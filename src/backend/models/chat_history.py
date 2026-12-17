@@ -10,7 +10,7 @@ from sqlalchemy import (
     String,
     Text,
 )
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import relationship
 
 
@@ -101,6 +101,10 @@ class ChatHistory(BaseModel):
         JSON,
         nullable=True,
     )
+
+    # The pages a tutor reply searched or read: [{kind, title, url}]
+    # (D-035 Q-4); null when it used no web tool.
+    sources = Column(JSONB, nullable=True)
 
     session = relationship(
         "ChatSession",

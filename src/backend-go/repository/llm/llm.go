@@ -18,6 +18,28 @@ type Message struct {
 	// p.26, D-012). Only user turns carry them; litellm writes them in each
 	// provider's format (provider.go).
 	Images []Image `json:"-"`
+	// ToolCalls are an assistant turn's calls to the tutor's web tools
+	// (D-035); ToolCallID is the call a "tool" turn answers.
+	ToolCalls  []ToolCall `json:"-"`
+	ToolCallID string     `json:"-"`
+}
+
+// Tool is a function the model may call. Parameters is its JSON Schema.
+type Tool struct {
+	Name        string
+	Description string
+	Parameters  map[string]any
+}
+
+// ToolCall is one call the model made. Arguments is the JSON it wrote,
+// which may not be valid.
+type ToolCall struct {
+	ID        string
+	Name      string
+	Arguments string
+	// state is the provider's own data for the call (such as Gemini's
+	// thought signature), sent back with it unchanged.
+	state any
 }
 
 // Image is a picture sent inline (base64): the providers cannot reach
@@ -31,6 +53,8 @@ type Image struct {
 type Params struct {
 	Temperature *float64
 	MaxTokens   *int
+	// Tools are offered to the model, which may answer with ToolCalls.
+	Tools []Tool
 }
 
 type Usage struct {
@@ -44,6 +68,10 @@ type Response struct {
 	Content      *string
 	Usage        *Usage
 	FinishReason *string
+	ToolCalls    []ToolCall
+	// Model and Provider name what answered, as a stream's "start" does.
+	Model    string
+	Provider string
 }
 
 // Event is one item of a stream: "start" (Model and Provider set), "token"

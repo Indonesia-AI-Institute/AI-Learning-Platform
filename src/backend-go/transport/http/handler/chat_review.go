@@ -121,7 +121,8 @@ func chatReviewResponse(r *repository.ChatReview) model.ChatReviewResponse {
 	}
 	for i := range r.Messages {
 		m := &r.Messages[i]
-		out.Messages[i] = model.ChatReviewMessage{Role: m.Role.APIValue(), Content: m.Content, CreatedAt: utils.PyTime{Time: m.CreatedAt}}
+		out.Messages[i] = model.ChatReviewMessage{Role: m.Role.APIValue(), Content: m.Content, CreatedAt: utils.PyTime{Time: m.CreatedAt},
+			Sources: m.Sources}
 		for _, id := range r.Images[m.ID] {
 			out.Messages[i].Images = append(out.Messages[i].Images, service.ChatImageURL(id))
 		}

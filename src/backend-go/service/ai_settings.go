@@ -15,6 +15,7 @@ import (
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/model"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/repository"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/repository/llm"
+	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/repository/web"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/utils"
 )
 
@@ -110,7 +111,12 @@ type AISettingsService struct {
 	// or prompt: it queues every Failed classification again (D-028 Q-3).
 	icapChanged func(ctx context.Context) (int, error)
 	now         func() time.Time
+	// web runs Test search and Test fetch (D-035).
+	web *web.Client
 }
+
+// SetWebClient replaces the web client (tests point it at httptest).
+func (s *AISettingsService) SetWebClient(c *web.Client) { s.web = c }
 
 // OnICAPChange sets what runs after the ICAP settings change.
 func (s *AISettingsService) OnICAPChange(f func(ctx context.Context) (int, error)) { s.icapChanged = f }
@@ -118,7 +124,7 @@ func (s *AISettingsService) OnICAPChange(f func(ctx context.Context) (int, error
 func NewAISettingsService(repo repository.AISettingsRepository, box *utils.SecretBox, internalHosts []string,
 	test ConnectionTester, literacy LiteracySettingsReader) *AISettingsService {
 	return &AISettingsService{repo: repo, box: box, internalHosts: internalHosts, test: test, literacy: literacy,
-		now: func() time.Time { return time.Now().UTC() }}
+		now: func() time.Time { return time.Now().UTC() }, web: web.NewClient()}
 }
 
 // ConnectionView is a connection as the table shows it: never the key.
@@ -397,12 +403,14 @@ type PromptView struct {
 	DefaultPrompt string
 }
 
-// SettingsView is the Settings page: General and AI providers.
+// SettingsView is the Settings page: the literacy gate (read only, D-035),
+// AI providers and Web search and fetch.
 type SettingsView struct {
 	Literacy *LiteracySettings
 	Chat     ChatModelView
 	ICAP     PromptView
 	Essay    PromptView
+	Web      WebView
 }
 
 func defaultPrompt(kind string) string {
@@ -433,7 +441,8 @@ func (s *AISettingsService) Get(ctx context.Context) (*SettingsView, error) {
 		return nil, err
 	}
 	out := &SettingsView{Literacy: lit,
-		Chat: ChatModelView{st.ChatConnectionID, st.ChatModel, st.ChatTemperature, st.ChatMaxTokens, st.ChatMultimodal}}
+		Chat: ChatModelView{st.ChatConnectionID, st.ChatModel, st.ChatTemperature, st.ChatMaxTokens, st.ChatMultimodal},
+		Web:  webView(st)}
 	for _, p := range []struct {
 		kind string
 		conn *uuid.UUID
@@ -465,11 +474,14 @@ type PromptInput struct {
 	Prompt       string
 }
 
+// SettingsInput is a Save changes body. The literacy switch is not here:
+// it is saved on the Literacy test page (D-035), so a Settings save never
+// writes back a value it read before that page changed it.
 type SettingsInput struct {
-	RequireLiteracyTest *bool
-	Chat                *ChatInput
-	ICAP                *PromptInput
-	Essay               *PromptInput
+	Chat  *ChatInput
+	ICAP  *PromptInput
+	Essay *PromptInput
+	Web   *WebInput
 }
 
 // checkJob validates a job's connection and model: both or neither, a
@@ -524,7 +536,7 @@ func (s *AISettingsService) Save(ctx context.Context, admin *model.User, in Sett
 	if err != nil {
 		return nil, err
 	}
-	jobs := repository.AIJobs{RequireLiteracyTest: st.RequireLiteracyTest,
+	jobs := repository.AIJobs{
 		ChatConnectionID: st.ChatConnectionID, ChatModel: st.ChatModel, ChatTemperature: st.ChatTemperature,
 		ChatMaxTokens: st.ChatMaxTokens, ChatMultimodal: st.ChatMultimodal,
 		ICAPConnectionID: st.ICAPConnectionID, ICAPModel: st.ICAPModel,
@@ -534,10 +546,6 @@ func (s *AISettingsService) Save(ctx context.Context, admin *model.User, in Sett
 		if !same {
 			fields = append(fields, name)
 		}
-	}
-	if in.RequireLiteracyTest != nil {
-		changed("require_literacy_test", *in.RequireLiteracyTest == jobs.RequireLiteracyTest)
-		jobs.RequireLiteracyTest = *in.RequireLiteracyTest
 	}
 	if c := in.Chat; c != nil {
 		if c.Temperature < 0 || c.Temperature > 1 {
@@ -557,6 +565,9 @@ func (s *AISettingsService) Save(ctx context.Context, admin *model.User, in Sett
 		changed("chat.multimodal", c.Multimodal == jobs.ChatMultimodal)
 		jobs.ChatConnectionID, jobs.ChatModel, jobs.ChatTemperature, jobs.ChatMaxTokens, jobs.ChatMultimodal =
 			conn, mdl, c.Temperature, c.MaxTokens, c.Multimodal
+	}
+	if err := s.saveWeb(st, in.Web, &jobs, changed); err != nil {
+		return nil, err
 	}
 	var prompts []model.AIPrompt
 	for _, p := range []struct {

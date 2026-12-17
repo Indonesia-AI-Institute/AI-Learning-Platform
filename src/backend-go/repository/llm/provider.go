@@ -131,6 +131,16 @@ func (p *provider) request(msgs []Message, params Params) litellm.Request {
 	} else {
 		req.Messages = convert(msgs)
 	}
+	for _, t := range params.Tools {
+		schema, err := litellm.SchemaFrom(t.Parameters)
+		if err != nil {
+			continue
+		}
+		req.Tools = append(req.Tools, litellm.Tool{Name: t.Name, Description: t.Description, Parameters: schema})
+	}
+	if len(req.Tools) > 0 {
+		req.ToolChoice = &litellm.ToolChoice{Mode: litellm.ToolChoiceAuto}
+	}
 	return req
 }
 
@@ -150,8 +160,24 @@ func message(m Message, imagesFirst bool) litellm.Message {
 	switch m.Role {
 	case "system":
 		return litellm.System(m.Content)
+	case "tool":
+		return litellm.ToolResultText(m.ToolCallID, m.Content)
 	case "assistant":
-		return litellm.AssistantText(m.Content)
+		if len(m.ToolCalls) == 0 {
+			return litellm.AssistantText(m.Content)
+		}
+		var blocks []litellm.Block
+		if m.Content != "" {
+			blocks = append(blocks, litellm.Text(m.Content))
+		}
+		for _, c := range m.ToolCalls {
+			b := litellm.ToolUseBlock{ID: c.ID, Name: c.Name, Arguments: c.Arguments}
+			if st, ok := c.state.(*litellm.ProviderState); ok {
+				b.State = st
+			}
+			blocks = append(blocks, b)
+		}
+		return litellm.Assistant(blocks...)
 	}
 	if len(m.Images) == 0 {
 		return litellm.UserText(m.Content)
@@ -202,7 +228,10 @@ func (p *provider) Generate(ctx context.Context, msgs []Message, params Params) 
 	if err != nil {
 		return nil, fmt.Errorf("%s generate error: %w", p.s.label, p.apiError(err))
 	}
-	out := &Response{}
+	out := &Response{Model: p.s.model, Provider: p.s.label}
+	for _, c := range resp.ToolCalls() {
+		out.ToolCalls = append(out.ToolCalls, ToolCall{ID: c.ID, Name: c.Name, Arguments: c.Arguments, state: c.State})
+	}
 	// Content stays nil when the reply carries no text, as a null content
 	// did before.
 	for _, b := range resp.Blocks {

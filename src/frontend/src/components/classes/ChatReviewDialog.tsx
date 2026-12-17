@@ -5,6 +5,7 @@ import { Bot } from "lucide-react";
 
 import { Initial, TEXTAREA } from "@/components/admin/CatalogParts";
 import { ChatImages } from "@/components/chat/ChatImages";
+import { ChatSources } from "@/components/chat/ChatSources";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -105,6 +106,7 @@ function ReviewBody({ review: r, onClose }: { review: ChatReview; onClose: () =>
                       student ? "rounded-tr-sm border-[#E5CCE3] bg-accent" : "rounded-tl-sm border-border bg-card"
                     )}>
                       {m.content}
+                      {!student && <ChatSources sources={m.sources} />}
                     </div>
                   </div>
                 </div>

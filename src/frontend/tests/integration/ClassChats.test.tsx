@@ -45,7 +45,8 @@ const review = {
   prompts: 2,
   messages: [
     { role: "user", content: "Why does the block slide?", created_at: "2026-12-14T02:00:00Z" },
-    { role: "assistant", content: "What forces act on it?", created_at: "2026-12-14T02:00:05Z" },
+    { role: "assistant", content: "What forces act on it?", created_at: "2026-12-14T02:00:05Z",
+      sources: [{ kind: "search", title: "Inclined plane", url: "https://en.wikipedia.org/wiki/Inclined_plane" }] },
     { role: "user", content: "Gravity and friction, so it slides when gravity wins.", created_at: "2026-12-14T02:01:00Z" },
   ],
   ai: { status: "Ready", level: "constructive", reason: "The student explains in their own words.", at: "2026-12-14T03:01:00Z" },
@@ -178,6 +179,10 @@ describe("ChatReviewDialog", () => {
     expect(within(dialog).queryByText("What forces act on it?")).toBeNull();
     await user.click(within(dialog).getByRole("tab", { name: "Chats" }));
     expect(within(dialog).getByText("What forces act on it?")).toBeInTheDocument();
+    // The reply's web sources (D-035) open in a new tab.
+    const source = within(within(dialog).getByRole("navigation", { name: "Sources" })).getByRole("link", { name: /Inclined plane/ });
+    expect(source).toHaveAttribute("href", "https://en.wikipedia.org/wiki/Inclined_plane");
+    expect(source).toHaveAttribute("rel", "noopener noreferrer");
     expect(within(dialog).getByText("AI tutor")).toBeInTheDocument();
     const ai = within(dialog).getByRole("region", { name: "AI classification" });
     expect(within(ai).getByText("Constructive")).toBeInTheDocument();

@@ -479,6 +479,7 @@ func TestTeacherAgentRoutes(t *testing.T) {
 		body  bool
 	}{
 		{"GET /agents", false},
+		{"GET /agents/web-tools", false},
 		{"POST /agents", true},
 		{"PUT /agents/:agent_id", true},
 		{"DELETE /agents/:agent_id", false},
@@ -553,6 +554,8 @@ func TestAISettingsRoutes(t *testing.T) {
 		{"PUT /admin/ai-connections/:connection_id", true},
 		{"DELETE /admin/ai-connections/:connection_id", false},
 		{"POST /admin/ai-connections/:connection_id/test", false},
+		{"POST /admin/settings/web/test-search", true},
+		{"POST /admin/settings/web/test-fetch", true},
 	}
 	for _, c := range cases {
 		t.Run(c.route, func(t *testing.T) {

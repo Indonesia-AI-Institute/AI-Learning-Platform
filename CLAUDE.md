@@ -217,9 +217,10 @@ don't "fix" them without a product decision:
   are download only, for the class's managers and enrolled students: the
   tutor does not read them and nothing indexes them (PRD T-11). The ICAP fields on the admin class
   screens are always `null`, and so are the admin Dashboard's ICAP mix
-  and chats completed (shown "Not available yet", D-021); Admin Settings
-  has General and AI providers, Web search and fetch comes with WP-5b
-  (D-022). The ICAP job classifies completed chats with the ICAP
+  and chats completed (shown "Not available yet", D-021). Admin Settings
+  has AI providers and Web search and fetch (WP-5b, D-035); tutors use
+  the web only when Settings and the agent both have the tool on, and
+  the literacy switch is on the admin Literacy test page. The ICAP job classifies completed chats with the ICAP
   classifier model (WP-6, D-028); teachers and admins read and revise
   it on the class detail's Chats tab (WP-8, D-030). Students take the
   literacy test (D-019) from the bank an admin writes (A-7, D-026); the

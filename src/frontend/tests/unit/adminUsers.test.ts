@@ -1,9 +1,8 @@
 import { describe, it, expect } from "bun:test";
 import {
-  classesLabel, figure, isPersonalEmail, literacyResult, passwordFits, requestedLabel, roleLock, whenLabel,
+  aiLiteracy, classesLabel, createdLine, detailStatus, figure, isPersonalEmail, passwordFits, requestedLabel, shortDate, whenLabel,
 } from "@/lib/adminUsers";
-import type { AdminUserLiteracy, RoleOption } from "@/types/admin.types";
-import type { UserRole } from "@/types/auth.types";
+import type { AdminUserDetail, AdminUserLiteracy } from "@/types/admin.types";
 
 // D-021 point 4: a hint only, from a fixed list of public mail domains.
 describe("isPersonalEmail", () => {
@@ -49,43 +48,53 @@ describe("passwordFits", () => {
   for (const c of cases) it(c.name, () => expect(passwordFits(c.p)).toBe(c.want));
 });
 
-// PRD A-4, D-021: one result; a score only once it is final.
-describe("literacyResult", () => {
+// D-036: the design's AI literacy figure is the literacy test out of 100,
+// shown only once final.
+describe("aiLiteracy", () => {
   const base: AdminUserLiteracy = { status: "not_taken", score: null, max_score: null, percent: null, submitted_at: null };
-  const cases: { name: string; l: AdminUserLiteracy | null; want: { value: string; note: string } }[] = [
-    { name: "no test for the role", l: null, want: { value: "—", note: "No literacy test for this role" } },
-    { name: "not taken", l: base, want: { value: "—", note: "Not taken yet" } },
-    { name: "in progress", l: { ...base, status: "in_progress" }, want: { value: "—", note: "In progress" } },
-    { name: "grading", l: { ...base, status: "grading" }, want: { value: "—", note: "Waiting for essay grading" } },
-    {
-      name: "final",
-      l: { ...base, status: "final", score: 15, max_score: 20, percent: 75 },
-      want: { value: "15 / 20", note: "75%" },
-    },
-    { name: "final, zero is a score", l: { ...base, status: "final", score: 0, max_score: 20, percent: 0 }, want: { value: "0 / 20", note: "0%" } },
+  const cases: { name: string; l: AdminUserLiteracy | null; want: { value: string | null; note: string | null } }[] = [
+    { name: "no test for the role", l: null, want: { value: null, note: "Not taken yet" } },
+    { name: "not taken", l: base, want: { value: null, note: "Not taken yet" } },
+    { name: "in progress", l: { ...base, status: "in_progress" }, want: { value: null, note: "In progress" } },
+    { name: "grading", l: { ...base, status: "grading" }, want: { value: null, note: "Waiting for essay grading" } },
+    { name: "final", l: { ...base, status: "final", score: 15, max_score: 20, percent: 75 }, want: { value: "75", note: null } },
+    { name: "final, rounded", l: { ...base, status: "final", score: 2, max_score: 3, percent: 66.7 }, want: { value: "67", note: null } },
+    { name: "final, zero is a score", l: { ...base, status: "final", score: 0, max_score: 20, percent: 0 }, want: { value: "0", note: null } },
   ];
-  for (const c of cases) it(c.name, () => expect(literacyResult(c.l)).toEqual(c.want));
+  for (const c of cases) it(c.name, () => expect(aiLiteracy(c.l)).toEqual(c.want));
 });
 
-describe("roleLock", () => {
-  const opt = (role: UserRole, allowed: boolean, reason: string | null = null): RoleOption => ({ role, allowed, reason });
-  const cases: { name: string; current: UserRole; options: RoleOption[]; want: string | null }[] = [
-    { name: "no options yet", current: "student", options: [], want: null },
-    { name: "all open", current: "student", options: [opt("student", true), opt("teacher", true), opt("admin", true)], want: null },
-    {
-      name: "one other open",
-      current: "teacher",
-      options: [opt("student", false, "owns 1 class"), opt("teacher", true), opt("admin", true)],
-      want: null,
-    },
-    {
-      name: "every other blocked",
-      current: "student",
-      options: [opt("student", true), opt("teacher", false, "enrolled"), opt("admin", false, "enrolled")],
-      want: "enrolled",
-    },
+// D-036: the design's status pill; a pending password change is a status here.
+describe("detailStatus", () => {
+  const cases: { name: string; u: Pick<AdminUserDetail, "status" | "must_change_password">; want: string }[] = [
+    { name: "active", u: { status: "active", must_change_password: false }, want: "Active" },
+    { name: "must reset", u: { status: "active", must_change_password: true }, want: "Must reset password" },
+    { name: "suspended", u: { status: "suspended", must_change_password: true }, want: "Suspended" },
+    { name: "pending", u: { status: "pending", must_change_password: false }, want: "Pending approval" },
+    { name: "rejected", u: { status: "rejected", must_change_password: false }, want: "Rejected" },
   ];
-  for (const c of cases) it(c.name, () => expect(roleLock(c.current, c.options)).toBe(c.want));
+  for (const c of cases) it(c.name, () => expect(detailStatus(c.u).label).toBe(c.want));
+});
+
+describe("shortDate and createdLine", () => {
+  const now = new Date("2026-12-17T08:00:00Z");
+  const dates = [
+    { name: "this year has no year", iso: "2026-09-03T03:00:00Z", want: "3 Sep" },
+    { name: "an earlier year keeps it", iso: "2025-09-03T03:00:00Z", want: "3 Sep 2025" },
+  ];
+  for (const c of dates) it(c.name, () => expect(shortDate(c.iso, now)).toBe(c.want));
+
+  const user = (over: Partial<AdminUserDetail>) => ({
+    status: "active", created_at: "2026-09-01T03:00:00Z", status_changed_at: null, status_changed_by_name: null, ...over,
+  }) as AdminUserDetail;
+  const year = new Date().getFullYear();
+  const lines = [
+    { name: "approved by an admin", u: user({ status_changed_at: `${year}-09-03T03:00:00Z`, status_changed_by_name: "Ratna Dewi" }), want: "Approved by Ratna Dewi, 3 Sep" },
+    { name: "suspended uses its own verb", u: user({ status: "suspended", status_changed_at: `${year}-09-03T03:00:00Z`, status_changed_by_name: "Ratna Dewi" }), want: "Suspended by Ratna Dewi, 3 Sep" },
+    { name: "no record: the created day", u: user({ created_at: `${year}-09-01T03:00:00Z` }), want: "1 Sep" },
+    { name: "admin unreadable: the created day", u: user({ created_at: `${year}-09-01T03:00:00Z`, status_changed_at: `${year}-09-03T03:00:00Z` }), want: "1 Sep" },
+  ];
+  for (const c of lines) it(c.name, () => expect(createdLine(c.u)).toBe(c.want));
 });
 
 // D-021: a figure with no data behind it is never 0.

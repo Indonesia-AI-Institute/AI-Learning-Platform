@@ -246,9 +246,29 @@ type SchoolSettings struct {
 	ICAPModel           *string    `gorm:"column:icap_model"`
 	EssayConnectionID   *uuid.UUID `gorm:"type:uuid"`
 	EssayModel          *string
-	UpdatedBy           *uuid.UUID `gorm:"type:uuid"`
-	CreatedAt           time.Time
-	UpdatedAt           time.Time
+	// Web search and fetch (P-6, P-7, D-035). The keys are sealed with
+	// ENCRYPTION_KEY like a connection's; the masks are what the screen shows.
+	WebSearchEnabled  bool
+	WebSearchProvider string
+	WebSearchKeyEnc   []byte
+	WebSearchKeyMask  *string
+	WebSearchEngineID *string
+	WebSearchURL      *string `gorm:"column:web_search_url"`
+	WebSearchResults  int
+	WebSearchSafe     bool
+	WebSearchBlocked  TextArray `gorm:"type:text[]"`
+	WebFetchEnabled   bool
+	WebFetchMode      string
+	WebFetchReader    string
+	WebFetchKeyEnc    []byte
+	WebFetchKeyMask   *string
+	WebFetchTimeout   int
+	WebFetchMaxMB     int `gorm:"column:web_fetch_max_mb"`
+	WebFetchRobots    bool
+	WebFetchAllowed   TextArray  `gorm:"type:text[]"`
+	UpdatedBy         *uuid.UUID `gorm:"type:uuid"`
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
 }
 
 func (SchoolSettings) TableName() string { return "school_settings" }

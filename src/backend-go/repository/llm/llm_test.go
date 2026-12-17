@@ -529,3 +529,60 @@ func TestImagesInPayloads(t *testing.T) {
 		})
 	}
 }
+
+// The tutor's web tools (D-035): offered tools go out in each dialect's
+// form, a tool call comes back parsed, and a turn's call and its result go
+// back to the provider in the next request.
+func TestToolCalls(t *testing.T) {
+	tool := Tool{Name: "web_search", Description: "Search the web.", Parameters: map[string]any{
+		"type": "object", "properties": map[string]any{"query": map[string]any{"type": "string"}}, "required": []string{"query"}}}
+	history := []Message{
+		{Role: "user", Content: "who won?"},
+		{Role: "assistant", ToolCalls: []ToolCall{{ID: "call_1", Name: "web_search", Arguments: `{"query":"winner"}`}}},
+		{Role: "tool", ToolCallID: "call_1", Content: "1. Result"},
+	}
+	cases := []struct {
+		name     string
+		dialect  dialect
+		reply    string
+		wantSent []string // fragments of the request body
+	}{
+		{"chat completions", chatCompletions,
+			`{"choices":[{"message":{"role":"assistant","content":null,"tool_calls":[{"id":"call_2","type":"function","function":{"name":"web_search","arguments":"{\"query\":\"newton\"}"}}]},"finish_reason":"tool_calls"}]}`,
+			[]string{`"tools":[{"function":{"description":"Search the web.","name":"web_search"`, `"tool_choice":"auto"`,
+				`"tool_calls":[{"function":{"arguments":"{\"query\":\"winner\"}","name":"web_search"},"id":"call_1","type":"function"}]`,
+				`{"content":"1. Result","role":"tool","tool_call_id":"call_1"}`}},
+		{"anthropic", anthropicMessages,
+			`{"type":"message","role":"assistant","content":[{"type":"tool_use","id":"call_2","name":"web_search","input":{"query":"newton"}}],"stop_reason":"tool_use","usage":{"input_tokens":1,"output_tokens":1}}`,
+			[]string{`"tools":[{"description":"Search the web.","input_schema":`, `"tool_choice":{"type":"auto"}`,
+				`{"id":"call_1","input":{"query":"winner"},"name":"web_search","type":"tool_use"}`,
+				`"tool_use_id":"call_1","type":"tool_result"`}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			var sent []byte
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var body map[string]any
+				_ = json.NewDecoder(r.Body).Decode(&body)
+				sent, _ = json.Marshal(body)
+				w.Header().Set("Content-Type", "application/json")
+				fmt.Fprint(w, c.reply)
+			}))
+			defer srv.Close()
+			p := mustProvider(t, spec{dialect: c.dialect, label: "x", model: "m", apiKey: "k", baseURL: srv.URL, maxTokens: 10, timeout: 5 * time.Second})
+			resp, err := p.Generate(context.Background(), history, Params{Tools: []Tool{tool}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(resp.ToolCalls) != 1 || resp.ToolCalls[0].ID != "call_2" || resp.ToolCalls[0].Name != "web_search" ||
+				resp.ToolCalls[0].Arguments != `{"query":"newton"}` || resp.Model != "m" {
+				t.Fatalf("response %+v", resp)
+			}
+			for _, f := range c.wantSent {
+				if !strings.Contains(string(sent), f) {
+					t.Fatalf("request lacks %s\n%s", f, sent)
+				}
+			}
+		})
+	}
+}

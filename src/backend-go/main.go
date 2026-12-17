@@ -38,6 +38,7 @@ import (
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/repository/agent"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/repository/llm"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/repository/storage"
+	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/repository/web"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/scheduler"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/service"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/transport/http/handler"
@@ -288,6 +289,8 @@ func newServer(bg context.Context, cfg *utils.Config, db *gorm.DB, rdb redis.Uni
 	classCopyService := service.NewClassCopyService(classService, repository.NewClassCopyRepository(db), store)
 	taskService.SetInstructions(taskImageService)
 	conversationService.SetTaskImages(taskImageService, aiSettingsService.ChatMultimodal)
+	// The tutor's web search and fetch (D-035).
+	conversationService.SetWebTools(aiSettingsService.WebTools, web.NewClient())
 	// Students' own images (D-031 Q-1) and summaries of long chats (Q-2).
 	chatImageService := service.NewChatImageService(repository.NewChatImageRepository(db), sessionService, store,
 		aiSettingsService.ChatMultimodal)
@@ -323,6 +326,7 @@ func newServer(bg context.Context, cfg *utils.Config, db *gorm.DB, rdb redis.Uni
 	setupHandler := handler.NewSetupHandler(setupService)
 	adminHandler := handler.NewAdminHandler(userAdminService, adminDashboardService)
 	agentHandler := handler.NewAgentHandler(tutorAgentService)
+	agentHandler.SetWebAvailable(aiSettingsService.WebAvailable)
 	catalogHandler := handler.NewCatalogHandler(catalogService, materialService, classCopyService)
 	taskImageHandler := handler.NewTaskImageHandler(taskImageService)
 	literacyHandler := handler.NewLiteracyHandler(literacyService, teacherDashboardService)

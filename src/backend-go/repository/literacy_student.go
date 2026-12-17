@@ -74,10 +74,24 @@ func (r *literacyTestRepository) Settings(ctx context.Context) (*model.SchoolSet
 
 func (r *literacyTestRepository) SetRequireLiteracy(ctx context.Context, on bool, by uuid.UUID) error {
 	// The revision inserts the one row; an upsert would have to fill the
-	// AI columns' limits too.
-	return r.db.WithContext(ctx).Model(&model.SchoolSettings{}).Where("id = 1").Updates(map[string]any{
-		"require_literacy_test": on, "updated_by": by, "updated_at": time.Now().UTC(),
-	}).Error
+	// AI columns' limits too. A change writes its audit row (PRD p.31), now
+	// that the switch is saved on the Literacy test page (D-035).
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var was bool
+		if err := tx.Model(&model.SchoolSettings{}).Where("id = 1").Select("require_literacy_test").
+			Clauses(clause.Locking{Strength: "UPDATE"}).Scan(&was).Error; err != nil {
+			return err
+		}
+		if err := tx.Model(&model.SchoolSettings{}).Where("id = 1").Updates(map[string]any{
+			"require_literacy_test": on, "updated_by": by, "updated_at": time.Now().UTC(),
+		}).Error; err != nil {
+			return err
+		}
+		if was == on {
+			return nil
+		}
+		return writeAudit(tx, Audit{Actor: &by, Area: model.AuditSettings, Fields: []string{"require_literacy_test"}})
+	})
 }
 
 func (r *literacyTestRepository) LiveQuestions(ctx context.Context) ([]model.LiteracyQuestion, error) {

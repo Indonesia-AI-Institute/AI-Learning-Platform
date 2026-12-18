@@ -1,6 +1,29 @@
 # CHANGELOG
 
 
+## v3.7.0 (2026-12-18)
+
+### Features
+
+- Record the PRD's analytics events (WP-11)
+  ([`ba0ff70`](https://github.com/Indonesia-AI-Institute/AI-Learning-Platform/commit/ba0ff709865dcf8eb03ea987313c69d175644a43))
+
+Every event in the PRD catalog (p.35-38, 43 events in 8 areas) is now recorded server-side into a
+  new analytics_events table (Alembic c8f3a1d7e5b2), per D-040.
+
+- events package: the catalog with each event's properties and types, closed code sets for
+  content-like keys (reason, prompt, buckets), so no message text, answers, names or file names can
+  be stored - Emit runs only after an action succeeds, in a goroutine with a 500 ms limit, and never
+  fails or slows the request - one analytics:event task per event on the low queue (5 retries, ID
+  from event_id); the worker re-validates and inserts with ON CONFLICT (event_id) DO NOTHING, so a
+  retry never counts twice - access tokens carry a sid claim used as session_id; the auth middleware
+  puts user, role and sid in the request context - the task end and its classification_queued record
+  source scheduler - five success metrics as reference SQL in the Go README; no API or screen until
+  a decision after the pilot
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+
 ## v3.6.0 (2026-12-18)
 
 ### Bug Fixes

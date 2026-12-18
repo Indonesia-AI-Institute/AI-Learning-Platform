@@ -1,6 +1,21 @@
 # CHANGELOG
 
 
+## v3.6.0 (2026-12-18)
+
+### Bug Fixes
+
+- Spell month and weekday names in admin dates, not from the locale
+  ([`45495d1`](https://github.com/Indonesia-AI-Institute/AI-Learning-Platform/commit/45495d1e918371ef364265023638316a7812002a))
+
+CI's Linux (newer ICU) writes September as "Sept" in en-GB while macOS writes "Sep", so the user
+  detail's "3 Sep" failed the frontend checks on PR #21. shortDate and whenLabel now take the day
+  from Asia/Jakarta and spell the names themselves, so a date reads the same on every machine;
+  shortDate also uses the school's day and year, as the rest of the admin dates do.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+
 ## v3.5.0 (2026-12-17)
 
 ### Features
@@ -26,6 +41,34 @@ The always-null icap field leaves the admin class student response and the front
   unused meter and legend (D-032 Q-4).
 
 No schema change.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+- Web search and fetch for tutors, Settings and user detail as the designs (WP-5b, PRD P-6, P-7,
+  AGENT-FIELDS, D-035, D-036)
+  ([`bc8a756`](https://github.com/Indonesia-AI-Institute/AI-Learning-Platform/commit/bc8a7560a6d6c5d714145adf12bf61d75e58c5c6))
+
+Admin Settings follows the Admin-Settings design: two tabs, AI providers and Web search and fetch.
+  Tutors can now search the web and read pages when both Settings and the task's agent have the tool
+  on.
+
+- Schema b6e2f9c4d8a1: web search and fetch columns on school_settings, web_search / web_fetch on
+  tutor_agents, chat_histories.sources. - repository/web: Tavily, Brave, SerpAPI, Google
+  Programmable Search and SearXNG; direct fetch or Jina / Firecrawl reader; public addresses only
+  (DNS checked, re-checked on every redirect, no proxy), HTML or text only, size and timeout limits,
+  robots.txt, allowed and blocked domains. - Settings: Web search and Web fetch cards, keys sealed
+  and shown as a mask, Test search and Test fetch on the unsaved draft, one audit row per save. The
+  literacy switch (P-0) moves to the admin Literacy test page, saved at once and audited; PUT
+  /admin/settings no longer writes it. - Tutor replies: up to 3 tool rounds and 5 calls; what the
+  tools returned is a system message after the context, and the reply streams without tools. Sources
+  (fetched pages, then each search's top 3, at most 8) are saved, sent as an SSE event before done,
+  and shown under the reply in the chat and the teacher's review. - Agents: Web search and Web fetch
+  switches, disabled with a note while Settings has the tool off (GET /agents/web-tools); a class
+  copy keeps them. - Admin user detail as the Admin-UserDetail design (D-036): label-left Account
+  rows, role select that saves on change, Reset password shown inline once, Suspend / Reactivate at
+  once, AI literacy N / 100 and General literacy "Not available yet", Open transcript opens the chat
+  review. The API keeps refusing the last admin, a teacher with classes and an enrolled student's
+  role change.
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 

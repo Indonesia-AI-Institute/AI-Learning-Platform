@@ -23,7 +23,7 @@ const TEST_ADMIN = { ...TEST_STUDENT, id: "admin-1", full_name: "Ada Admin", rol
 function agent(over: Record<string, unknown>) {
   return {
     id: "a-x", code: "AGT-0009", name: "Agent", description: null, persona: "p", approach: "", guardrails: "",
-    response_style: "", owner_id: "admin-1", owner_name: "Ada Admin", owner_role: "admin", is_shared: true,
+    response_style: "", web_search: false, web_fetch: false, owner_id: "admin-1", owner_name: "Ada Admin", owner_role: "admin", is_shared: true,
     is_default: false, tasks_count: 0, created_at: "", updated_at: "", ...over,
   };
 }
@@ -167,7 +167,7 @@ describe("AgentsScreen, admin", () => {
     await waitFor(() => expect(posted).not.toBeNull());
     expect(posted).toEqual({
       name: "Writing coach", description: null, persona: "You coach {student_name}",
-      approach: "", guardrails: "", response_style: "",
+      approach: "", guardrails: "", response_style: "", web_search: false, web_fetch: false,
     });
   });
 

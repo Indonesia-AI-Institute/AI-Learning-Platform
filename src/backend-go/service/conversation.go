@@ -79,6 +79,18 @@ type ConversationService struct {
 	summarize Summarizer
 	// timeout is ReplyTimeout; tests shorten it.
 	timeout time.Duration
+	// webSettings and webRunner are the tutor's web tools (D-035); nil
+	// gives the tutor none.
+	webSettings func(context.Context) (*WebTools, error)
+	webRunner   WebRunner
+}
+
+// tutorTurn is the tutor for one reply: the agent, the task's images and
+// the tutor agent's web switches.
+type tutorTurn struct {
+	ag     agent.Agent
+	images []uuid.UUID
+	web    webSwitch
 }
 
 // Summarizer asks the Chat model for a reply to msgs, for the summary of a
@@ -160,22 +172,22 @@ func NewConversationService(sessions *SessionService, history repository.ChatHis
 // tutor agent at all, the base agent keeps its own YAML prompt. It also
 // returns the images the task's instructions show, in their order.
 func (c *ConversationService) taskAgent(ctx context.Context, user *model.User, sess *model.ChatSession,
-	base agent.Agent) (agent.Agent, []uuid.UUID, error) {
+	base agent.Agent) (*tutorTurn, error) {
 	prompted, ok := base.(agent.Prompted)
 	if !ok || c.tutors == nil {
-		return base, nil, nil
+		return &tutorTurn{ag: base}, nil
 	}
 	task, err := c.sessions.tasks.Get(ctx, sess.TaskID)
 	if err != nil || task == nil {
-		return base, nil, err
+		return &tutorTurn{ag: base}, err
 	}
 	tutor, err := c.tutors.Resolve(ctx, &task.AgentID)
 	if err != nil || tutor == nil {
-		return base, nil, err
+		return &tutorTurn{ag: base}, err
 	}
 	class, err := c.sessions.classes.Get(ctx, task.ClassID)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	// The prompt takes the instructions as text (PRD p.26); the images
 	// travel separately, when the model can see them.
@@ -188,7 +200,8 @@ func (c *ConversationService) taskAgent(ctx context.Context, user *model.User, s
 	if class != nil {
 		pc.ClassName = class.Name
 	}
-	return prompted.WithPrompt(AssemblePrompt(tutor, pc)), images, nil
+	return &tutorTurn{ag: prompted.WithPrompt(AssemblePrompt(tutor, pc)), images: images,
+		web: webSwitch{search: tutor.WebSearch, fetch: tutor.WebFetch}}, nil
 }
 
 // trimContext keeps the newest messages whose estimated size fits.
@@ -347,7 +360,14 @@ type SessionStream struct {
 	release     context.CancelFunc
 	assistantID uuid.UUID
 	started     time.Time
+	// sources are the web pages the tool rounds brought in (D-035), sent
+	// before "done" and saved with the reply; extra is the rounds' usage.
+	sources model.Sources
+	extra   llm.Usage
 }
+
+// Sources are the reply's web sources; nil when it used none.
+func (s *SessionStream) Sources() model.Sources { return s.sources }
 
 // StartSessionStream records the student's message and opens the tutor's
 // reply stream. The chat is classified once, as a whole, after it is
@@ -356,7 +376,7 @@ type SessionStream struct {
 // answer with an HTTP error instead of a broken stream.
 func (c *ConversationService) StartSessionStream(ctx context.Context, user *model.User, sessionID uuid.UUID,
 	content string, imageIDs []uuid.UUID) (*SessionStream, error) {
-	sess, ag, images, err := c.turn(ctx, user, sessionID)
+	sess, tt, err := c.turn(ctx, user, sessionID)
 	if err != nil {
 		return nil, err
 	}
@@ -381,7 +401,7 @@ func (c *ConversationService) StartSessionStream(ctx context.Context, user *mode
 			return nil, err
 		}
 	}
-	return c.reply(ctx, sess, ag, images)
+	return c.reply(ctx, sess, tt)
 }
 
 // RetrySessionStream asks the tutor again for the message already stored,
@@ -389,7 +409,7 @@ func (c *ConversationService) StartSessionStream(ctx context.Context, user *mode
 // message is kept; D-031 Q-3). Nothing is stored twice; the failed reply
 // stays out of the context, as every aborted reply does.
 func (c *ConversationService) RetrySessionStream(ctx context.Context, user *model.User, sessionID uuid.UUID) (*SessionStream, error) {
-	sess, ag, images, err := c.turn(ctx, user, sessionID)
+	sess, tt, err := c.turn(ctx, user, sessionID)
 	if err != nil {
 		return nil, err
 	}
@@ -407,48 +427,68 @@ func (c *ConversationService) RetrySessionStream(ctx context.Context, user *mode
 	default:
 		return nil, conflictErr(msgNothingToRetry)
 	}
-	return c.reply(ctx, sess, ag, images)
+	return c.reply(ctx, sess, tt)
 }
 
 // turn checks the student may write in the chat now and resolves its tutor.
-func (c *ConversationService) turn(ctx context.Context, user *model.User, sessionID uuid.UUID) (*model.ChatSession, agent.Agent, []uuid.UUID, error) {
+func (c *ConversationService) turn(ctx context.Context, user *model.User, sessionID uuid.UUID) (*model.ChatSession, *tutorTurn, error) {
 	sess, err := c.sessions.Detail(ctx, user, sessionID)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, err
 	}
 	if err := c.sessions.CanSend(ctx, user, sess); err != nil {
-		return nil, nil, nil, err
+		return nil, nil, err
 	}
 	ag, err := c.agents.Get(tutorAgent)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, err
 	}
-	ag, images, err := c.taskAgent(ctx, user, sess, ag)
+	tt, err := c.taskAgent(ctx, user, sess, ag)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, err
 	}
-	return sess, ag, images, nil
+	return sess, tt, nil
 }
 
 // reply opens the tutor's reply to the stored conversation: an assistant
 // row in "streaming" state, then the provider's stream. The provider must
 // accept within the timeout.
-func (c *ConversationService) reply(ctx context.Context, sess *model.ChatSession, ag agent.Agent, images []uuid.UUID) (*SessionStream, error) {
+func (c *ConversationService) reply(ctx context.Context, sess *model.ChatSession, tt *tutorTurn) (*SessionStream, error) {
 	db := context.WithoutCancel(ctx)
 	msgs, err := c.buildContext(db, sess)
 	if err != nil {
 		return nil, err
 	}
-	msgs = withImages(msgs, c.tutorImages(db, images))
+	msgs = withImages(msgs, c.tutorImages(db, tt.images))
 	assistant := &model.ChatHistory{SessionID: sess.ID, Role: model.MessageRoleAssistant, Status: model.MessageStreaming}
 	if err := c.addMessage(db, assistant); err != nil {
 		return nil, err
 	}
 
 	started := time.Now()
+	// The web tools' rounds come first (D-035); the reply's own limit
+	// counts from their end.
+	var tools toolOutcome
+	if w := c.toolsFor(db, tt.web); w != nil {
+		if tu, ok := tt.ag.(agent.ToolUser); ok {
+			tools = c.useTools(ctx, tu, msgs, w)
+			if ctx.Err() != nil {
+				c.abort(db, assistant.ID)
+				return nil, ctx.Err()
+			}
+		}
+	}
+	out := &SessionStream{c: c, assistantID: assistant.ID, started: started, sources: tools.sources, extra: tools.usage}
+	if tools.answer != nil {
+		out.stream, out.release = &textStream{resp: tools.answer}, func() {}
+		return out, nil
+	}
+	if tools.msgs != nil {
+		msgs = tools.msgs
+	}
 	streamCtx, release := context.WithCancel(ctx)
 	timer := time.AfterFunc(c.timeout, release)
-	stream, err := ag.OpenStream(streamCtx, msgs)
+	stream, err := tt.ag.OpenStream(streamCtx, msgs)
 	timedOut := !timer.Stop()
 	if err != nil || timedOut {
 		release()
@@ -461,7 +501,8 @@ func (c *ConversationService) reply(ctx context.Context, sess *model.ChatSession
 		}
 		return nil, err
 	}
-	return &SessionStream{c: c, stream: stream, release: release, assistantID: assistant.ID, started: started}, nil
+	out.stream, out.release = stream, release
+	return out, nil
 }
 
 type recvResult struct {
@@ -551,14 +592,18 @@ func (s *SessionStream) Run(ctx context.Context, emit func(token string) error) 
 	flush()
 	meta, _ := json.Marshal(map[string]any{"finish_reason": finish})
 	metaStr := pyJSONSpacing(meta)
-	return h.Update(db, s.assistantID, map[string]any{
+	cols := map[string]any{
 		"content":          string(full),
 		"status":           model.MessageCompleted,
-		"input_tokens":     usage.PromptTokens,
-		"output_tokens":    usage.CompletionTokens,
+		"input_tokens":     usage.PromptTokens + s.extra.PromptTokens,
+		"output_tokens":    usage.CompletionTokens + s.extra.CompletionTokens,
 		"latency_ms":       int(time.Since(s.started).Milliseconds()),
 		"message_metadata": metaStr,
-	})
+	}
+	if len(s.sources) > 0 {
+		cols["sources"] = s.sources
+	}
+	return h.Update(db, s.assistantID, cols)
 }
 
 // pyJSONSpacing writes a one-key object the way Python's json.dumps does

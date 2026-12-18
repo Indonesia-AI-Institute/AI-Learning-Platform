@@ -1,6 +1,6 @@
 "use client";
 
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { AgentScope } from "@/lib/agents";
 import { agentService } from "@/services/agent.service";
 import type { AgentInput } from "@/types/agent.types";
@@ -40,4 +40,9 @@ export function useTutorAgents(scope: AgentScope = "admin") {
   });
 
   return { create, update, remove, makeDefault, duplicate };
+}
+
+/** Whether Admin Settings has each web tool on (D-035), for the agent form. */
+export function useAgentWebTools(enabled: boolean) {
+  return useQuery({ queryKey: ["agentWebTools"], queryFn: agentService.webTools, enabled });
 }

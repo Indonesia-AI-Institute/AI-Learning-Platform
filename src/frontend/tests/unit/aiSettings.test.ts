@@ -3,6 +3,9 @@ import { describe, expect, it } from "bun:test";
 import {
   changedSections,
   characters,
+  cleanDomain,
+  domainList,
+  errorTab,
   connectionErrors,
   connectionForm,
   connectionRequest,
@@ -22,6 +25,16 @@ const SAVED: AdminSettings = {
   chat: { connection_id: "c-1", model: "gpt-4o-mini", temperature: 1, max_tokens: 1024, multimodal: true },
   icap: { connection_id: "c-1", model: "gpt-4o-mini", prompt: "icap v2", version: 2, default_prompt: "icap default" },
   essay: { connection_id: null, model: null, prompt: "essay default", version: 0, default_prompt: "essay default" },
+  web: {
+    search: {
+      enabled: true, provider: "tavily", key_mask: "tvl…1234", engine_id: null, url: null, results: 5, safe_search: true,
+      blocked_domains: ["spam.com"],
+    },
+    fetch: {
+      enabled: false, mode: "direct", reader: "jina", key_mask: null, timeout: 15, max_page_mb: 2, respect_robots: true,
+      allowed_domains: [],
+    },
+  },
 };
 
 const CONN: AIConnection = {
@@ -93,7 +106,13 @@ describe("saveBody", () => {
   const cases: { name: string; d: SettingsDraft; dirty: boolean; want: object }[] = [
     { name: "nothing changed", d: saved, dirty: false, want: {} },
     { name: "same numbers typed differently", d: edit((d) => { d.chat.temperature = "1.0"; }), dirty: false, want: {} },
-    { name: "literacy switch", d: edit((d) => { d.requireLiteracyTest = false; }), dirty: true, want: { general: { require_literacy_test: false } } },
+    { name: "same domains typed differently", d: edit((d) => { d.web.search.blocked = " Spam.com \n\n"; }), dirty: false, want: {} },
+    { name: "web search", d: edit((d) => { d.web.search.results = "8"; d.web.search.apiKey = " tvly-new "; }), dirty: true,
+      want: { web: { search: { enabled: true, provider: "tavily", api_key: "tvly-new", engine_id: null, url: null, results: 8,
+        safe_search: true, blocked_domains: ["spam.com"] } } } },
+    { name: "web fetch alone", d: edit((d) => { d.web.fetch.allowed = "wikipedia.org"; }), dirty: true,
+      want: { web: { fetch: { enabled: false, mode: "direct", reader: "jina", api_key: null, timeout: 15, max_page_mb: 2,
+        respect_robots: true, allowed_domains: ["wikipedia.org"] } } } },
     { name: "chat model", d: edit((d) => { d.chat.temperature = "0.4"; d.chat.model = " gpt-4o "; }), dirty: true,
       want: { chat: { connection_id: "c-1", model: "gpt-4o", temperature: 0.4, max_tokens: 1024, multimodal: true } } },
     { name: "prompt edit", d: edit((d) => { d.icap.prompt = "icap v3"; }), dirty: true,
@@ -108,7 +127,7 @@ describe("saveBody", () => {
     });
   }
   it("tells the sections apart", () => {
-    expect(changedSections(edit((d) => { d.essay.prompt = "x"; }), saved)).toEqual({ general: false, chat: false, icap: false, essay: true });
+    expect(changedSections(edit((d) => { d.essay.prompt = "x"; }), saved)).toEqual({ chat: false, icap: false, essay: true, search: false, fetch: false });
   });
 });
 
@@ -119,4 +138,54 @@ describe("characters", () => {
     { name: "counts code points", text: "é😀", want: "2 characters" },
   ];
   for (const c of cases) it(c.name, () => expect(characters(c.text)).toBe(c.want));
+});
+
+// P-6 and P-7 (D-035), mirroring the API's draftSearch and draftFetch.
+describe("web draft errors", () => {
+  const cases: { name: string; d: SettingsDraft; want: Record<string, string> }[] = [
+    { name: "stored key of the same provider", d: edit(() => {}), want: {} },
+    { name: "another provider needs its own key", d: edit((d) => { d.web.search.provider = "brave"; }), want: { "web.search.key": MSG.key } },
+    { name: "a new key for it", d: edit((d) => { d.web.search.provider = "brave"; d.web.search.apiKey = "bk"; }), want: {} },
+    { name: "no key needed while off", d: edit((d) => { d.web.search.provider = "brave"; d.web.search.enabled = false; }), want: {} },
+    { name: "searxng needs its URL", d: edit((d) => { d.web.search.provider = "searxng"; }), want: { "web.search.url": MSG.webURL } },
+    { name: "searxng URL must be one", d: edit((d) => { d.web.search.provider = "searxng"; d.web.search.url = "searx"; }), want: { "web.search.url": MSG.webURLFull } },
+    { name: "google needs the engine ID", d: edit((d) => { d.web.search.provider = "google"; d.web.search.apiKey = "g"; }), want: { "web.search.engineId": MSG.webEngineID } },
+    { name: "results 0", d: edit((d) => { d.web.search.results = "0"; }), want: { "web.search.results": MSG.webResults } },
+    { name: "results not whole", d: edit((d) => { d.web.search.results = "2.5"; }), want: { "web.search.results": MSG.webResults } },
+    { name: "a bad blocked domain", d: edit((d) => { d.web.search.blocked = "spam.com\nhttp://x.org"; }), want: { "web.search.blocked": MSG.webDomain } },
+    { name: "201 domains", d: edit((d) => { d.web.fetch.allowed = Array.from({ length: 201 }, (_, i) => `d${i}.org`).join("\n"); }),
+      want: { "web.fetch.allowed": MSG.webDomains } },
+    { name: "timeout 0", d: edit((d) => { d.web.fetch.timeout = "0"; }), want: { "web.fetch.timeout": MSG.webTimeout } },
+    { name: "page size 6", d: edit((d) => { d.web.fetch.maxMb = "6"; }), want: { "web.fetch.maxMb": MSG.webMaxMB } },
+    { name: "reader needs its key", d: edit((d) => { d.web.fetch.enabled = true; d.web.fetch.mode = "reader"; }), want: { "web.fetch.key": MSG.webReaderKey } },
+  ];
+  for (const c of cases) it(c.name, () => expect(draftErrors(c.d)).toEqual(c.want));
+});
+
+describe("domains", () => {
+  const clean = [
+    { name: "trims and lowers", in: " Example.COM. ", want: "example.com" },
+    { name: "punycode", in: "xn--bcher-kva.example", want: "xn--bcher-kva.example" },
+    { name: "scheme", in: "https://example.com", want: null },
+    { name: "path", in: "example.com/a", want: null },
+    { name: "port", in: "example.com:80", want: null },
+    { name: "single label", in: "localhost", want: null },
+    { name: "leading dash", in: "-x.com", want: null },
+  ];
+  for (const c of clean) it(`cleanDomain ${c.name}`, () => expect(cleanDomain(c.in)).toBe(c.want));
+  const lists = [
+    { name: "blank lines and repeats", in: "a.org\n\n A.org\nb.org", want: ["a.org", "b.org"] },
+    { name: "empty", in: "", want: [] },
+    { name: "one bad line", in: "a.org\nnot a domain", want: null },
+  ];
+  for (const c of lists) it(`domainList ${c.name}`, () => expect(domainList(c.in)).toEqual(c.want));
+});
+
+describe("errorTab", () => {
+  const cases = [
+    { name: "none", e: {}, want: null },
+    { name: "web only", e: { "web.search.key": "x" }, want: "web" },
+    { name: "AI first", e: { "web.search.key": "x", "chat.model": "y" }, want: "ai" },
+  ];
+  for (const c of cases) it(c.name, () => expect(errorTab(c.e)).toBe(c.want as "ai" | "web" | null));
 });

@@ -27,6 +27,25 @@ function sseStream(chunks: string[], end: "done" | "error" = "done") {
 const sse = (body: ReadableStream) => new HttpResponse(body, { headers: { "Content-Type": "text/event-stream" } });
 
 describe("useChat — sendMessage streaming", () => {
+  it("keeps the reply's web sources, sent before done (D-035)", async () => {
+    const sources = [{ kind: "fetch", title: "Newton's laws", url: "https://en.wikipedia.org/wiki/Newton" }];
+    server.use(http.post(STREAM_URL, () => sse(new ReadableStream({
+      start(c) {
+        const e = new TextEncoder();
+        c.enqueue(e.encode(`data: ${JSON.stringify({ t: "Force is mass times acceleration." })}\n\n`));
+        c.enqueue(e.encode(`data: ${JSON.stringify({ sources })}\n\n`));
+        c.enqueue(e.encode(`data: ${JSON.stringify({ done: true })}\n\n`));
+        c.close();
+      },
+    }))));
+    const { result } = renderHook(() => useChat({ sessionId: "session-1" }), { wrapper: withQueryClient() });
+    act(() => {
+      result.current.sendMessage("What is F=ma?");
+    });
+    await waitFor(() => expect(result.current.isStreaming).toBe(false));
+    expect(result.current.messages[1]).toMatchObject({ role: "assistant", content: "Force is mass times acceleration.", sources });
+  });
+
   it("appends the user message immediately, then streams and finalizes the assistant reply", async () => {
     // Spaces and newlines inside tokens arrive intact (JSON events).
     server.use(http.post(STREAM_URL, () => sse(sseStream(["Hello,", " ", "world", "!\n\n", "- item"]))));

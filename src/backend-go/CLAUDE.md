@@ -41,7 +41,9 @@ one, PRD p.7; `service.AssemblePrompt`, handed over through
 `injectSystemPrompt`. See the README's "Tutor agents" section. A long
 chat's summary of its oldest turns (D-031 Q-2) is a second system
 message *after* that prompt, built by `ConversationService.buildContext`,
-never part of the agent's prompt. There is no client system prompt and
+never part of the agent's prompt. What the web tools returned (D-035,
+`service/web_tools.go`) is a system message after the context too,
+never folded into the prompt. There is no client system prompt and
 no `/chat/direct/*` any more (D-031 Q-5).
 
 **5. Validation and errors are pydantic-shaped.** Use `utils.Errors` and the
@@ -187,4 +189,7 @@ provider is imported once (`AISettingsService.Start`, an advisory lock,
 only into an empty table). Every save and connection change writes a
 `settings_audit` row with field names only. A connection a job uses
 cannot be removed (409 with `used_by`); http:// is allowed only for
-`LLM_INTERNAL_HOSTS`.
+`LLM_INTERNAL_HOSTS`. Web search and fetch keys (D-035) are sealed the
+same way. Every page the tutor fetches goes through `repository/web`'s
+guard (public addresses only, checked on every redirect): never fetch a
+user- or model-supplied URL with a plain `http.Client`.

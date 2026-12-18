@@ -453,6 +453,8 @@ type ChatMessageItem struct {
 	// Images are the student's images on this message (D-031 Q-1), as
 	// URLs under the API prefix.
 	Images []string `json:"images,omitempty"`
+	// Sources are the web pages a tutor reply's tools brought in (D-035).
+	Sources Sources `json:"sources,omitempty"`
 }
 
 type ChatHistoryResponse struct {
@@ -466,7 +468,7 @@ func NewChatHistoryResponse(sessionID uuid.UUID, msgs []ChatHistory, images map[
 	items := make([]ChatMessageItem, len(msgs))
 	for i, m := range msgs {
 		items[i] = ChatMessageItem{ID: m.ID, Role: m.Role.APIValue(), Content: m.Content,
-			CreatedAt: utils.PyTime{Time: m.CreatedAt}, Images: images[m.ID]}
+			CreatedAt: utils.PyTime{Time: m.CreatedAt}, Images: images[m.ID], Sources: m.Sources}
 	}
 	return ChatHistoryResponse{SessionID: sessionID, Messages: items}
 }
@@ -539,6 +541,8 @@ type TutorAgentResponse struct {
 	Approach      string       `json:"approach"`
 	Guardrails    string       `json:"guardrails"`
 	ResponseStyle string       `json:"response_style"`
+	WebSearch     bool         `json:"web_search"`
+	WebFetch      bool         `json:"web_fetch"`
 	OwnerID       *uuid.UUID   `json:"owner_id"`
 	OwnerName     *string      `json:"owner_name"`
 	OwnerRole     *string      `json:"owner_role"`
@@ -553,7 +557,7 @@ func NewTutorAgentResponse(a *TutorAgent, ownerName *string, ownerRole *UserRole
 	r := TutorAgentResponse{
 		ID: a.ID, Code: fmt.Sprintf("AGT-%04d", a.Number), Name: a.Name, Description: a.Description,
 		Persona: a.Persona, Approach: a.Approach, Guardrails: a.Guardrails, ResponseStyle: a.ResponseStyle,
-		OwnerID: a.OwnerID, OwnerName: ownerName, IsShared: a.IsShared, IsDefault: a.IsDefault, TasksCount: tasks,
+		WebSearch: a.WebSearch, WebFetch: a.WebFetch, OwnerID: a.OwnerID, OwnerName: ownerName, IsShared: a.IsShared, IsDefault: a.IsDefault, TasksCount: tasks,
 		CreatedAt: utils.PyTime{Time: a.CreatedAt}, UpdatedAt: utils.PyTime{Time: a.UpdatedAt},
 	}
 	if ownerRole != nil {
@@ -561,4 +565,11 @@ func NewTutorAgentResponse(a *TutorAgent, ownerName *string, ownerRole *UserRole
 		r.OwnerRole = &role
 	}
 	return r
+}
+
+// AgentWebToolsResponse is whether Admin Settings has each web tool on, so
+// the agent form can explain a switch that does nothing yet (D-035).
+type AgentWebToolsResponse struct {
+	Search bool `json:"search"`
+	Fetch  bool `json:"fetch"`
 }

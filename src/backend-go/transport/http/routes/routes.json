@@ -372,6 +372,11 @@
       "handler": "Agent.Usable"
     },
     {
+      "method": "GET",
+      "path": "/agents/web-tools",
+      "handler": "Agent.WebTools"
+    },
+    {
       "method": "POST",
       "path": "/agents",
       "handler": "Agent.CreateMine"
@@ -630,6 +635,16 @@
       "method": "POST",
       "path": "/admin/ai-connections/:connection_id/test",
       "handler": "AISettings.TestConnection"
+    },
+    {
+      "method": "POST",
+      "path": "/admin/settings/web/test-search",
+      "handler": "AISettings.TestSearch"
+    },
+    {
+      "method": "POST",
+      "path": "/admin/settings/web/test-fetch",
+      "handler": "AISettings.TestFetch"
     }
   ]
 }

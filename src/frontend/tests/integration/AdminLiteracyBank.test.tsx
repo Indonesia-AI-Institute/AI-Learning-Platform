@@ -36,11 +36,21 @@ const TEACHERS = [
   { user_id: "t-2", full_name: "Siti Rahma", email: "siti@school.id", classes: [], revisions: 0, is_grader: false },
 ];
 
-function setup({ items = QUESTIONS } = {}) {
+type Gate = { require_literacy_test: boolean; gate_active: boolean; reason: "off" | "no_questions" | null };
+const GATE_ON: Gate = { require_literacy_test: true, gate_active: true, reason: null };
+
+function setup({ items = QUESTIONS, gate = GATE_ON } = {}) {
   const sent: { method: string; path: string; body: unknown }[] = [];
   let bank = [...items];
   server.use(
     http.get(`${API}/auth/me`, () => HttpResponse.json(ADMIN)),
+    http.get(`${API}/admin/settings/literacy`, () => HttpResponse.json(gate)),
+    http.put(`${API}/admin/settings/literacy`, async ({ request }) => {
+      const body = (await request.json()) as { require_literacy_test: boolean };
+      sent.push({ method: "PUT", path: "settings/literacy", body });
+      const on = body.require_literacy_test;
+      return HttpResponse.json({ require_literacy_test: on, gate_active: on, reason: on ? null : "off" });
+    }),
     http.get(`${API}/literacy/results`, () => HttpResponse.json({
       can_grade: true, class: "all", tiles: { submitted: 3, needs_grading: 2, students: 40 }, classes: [], items: [], total: 0, skip: 0, limit: 10,
     })),
@@ -202,5 +212,33 @@ describe("Admin literacy test: question bank and graders (A-7, A-8, D-026)", () 
     render(<Wrapper><TeacherLiteracyScreen initialTab="bank" /></Wrapper>);
     expect(await screen.findByText("No literacy tests submitted yet.")).toBeInTheDocument();
     expect(screen.queryByRole("tab")).toBeNull();
+  });
+
+  // P-0 on this page (D-035): saved as it is switched, with what the gate does now.
+  const gates = [
+    { name: "on and holding", gate: GATE_ON, note: "On now: students who have not submitted the test can only open the test." },
+    { name: "on with no questions", gate: { require_literacy_test: true, gate_active: false, reason: "no_questions" as const },
+      note: "Not holding anyone yet: the question bank has no questions, so students are let through." },
+    { name: "off", gate: { require_literacy_test: false, gate_active: false, reason: "off" as const },
+      note: "Off: students can use the app without taking the test." },
+  ];
+  for (const c of gates) {
+    it(`explains the literacy gate when ${c.name}`, async () => {
+      setup({ gate: c.gate });
+      expect(await screen.findByText(c.note)).toBeInTheDocument();
+      expect(screen.getByRole("switch", { name: "Require the literacy test" })).toHaveAttribute(
+        "aria-checked", String(c.gate.require_literacy_test),
+      );
+    });
+  }
+
+  it("saves the literacy requirement as it is switched", async () => {
+    const { sent } = setup();
+    const user = userEvent.setup();
+    const toggle = await screen.findByRole("switch", { name: "Require the literacy test" });
+    await waitFor(() => expect(toggle).toBeEnabled());
+    await user.click(toggle);
+    await waitFor(() => expect(sent).toEqual([{ method: "PUT", path: "settings/literacy", body: { require_literacy_test: false } }]));
+    expect(await screen.findByText("Off: students can use the app without taking the test.")).toBeInTheDocument();
   });
 });

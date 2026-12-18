@@ -140,6 +140,7 @@ func planCopy(src *repository.CopySource, owner, by uuid.UUID, now time.Time) *c
 		cp := model.TutorAgent{
 			ID: uuid.New(), Name: a.Name, Description: a.Description, Persona: a.Persona, Approach: a.Approach,
 			Guardrails: a.Guardrails, ResponseStyle: a.ResponseStyle, OwnerID: &owner,
+			WebSearch: a.WebSearch, WebFetch: a.WebFetch,
 			IsShared: false, IsDefault: false, CreatedAt: now, UpdatedAt: now,
 		}
 		p.Agents = append(p.Agents, cp)

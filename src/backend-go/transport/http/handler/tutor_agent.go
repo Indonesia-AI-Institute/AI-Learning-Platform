@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"net/http"
 
 	"github.com/labstack/echo/v4"
@@ -15,9 +16,34 @@ import (
 // AgentHandler is tutor agents: the Shared ones under /admin/agents (admin
 // only), and under /agents the picker list (anyone who manages classes) and
 // a teacher's own Private agents. See the access map in routes.go.
-type AgentHandler struct{ svc *service.TutorAgentService }
+type AgentHandler struct {
+	svc *service.TutorAgentService
+	// webAvailable is whether Settings has each web tool on (D-035).
+	webAvailable func(ctx context.Context) (search, fetch bool, err error)
+}
 
 func NewAgentHandler(svc *service.TutorAgentService) *AgentHandler { return &AgentHandler{svc: svc} }
+
+// SetWebAvailable lets the agent form read whether Settings has each web
+// tool on (AISettingsService.WebAvailable).
+func (h *AgentHandler) SetWebAvailable(f func(ctx context.Context) (bool, bool, error)) {
+	h.webAvailable = f
+}
+
+// WebTools is GET /agents/web-tools: whether Admin Settings has web search
+// and fetch on, for the agent form's switches (a teacher cannot read
+// Settings).
+func (h *AgentHandler) WebTools(c echo.Context) error {
+	out := model.AgentWebToolsResponse{}
+	if h.webAvailable != nil {
+		search, fetch, err := h.webAvailable(c.Request().Context())
+		if err != nil {
+			return err
+		}
+		out.Search, out.Fetch = search, fetch
+	}
+	return c.JSON(http.StatusOK, out)
+}
 
 func agentRows(rows []repository.AgentRow) []model.TutorAgentResponse {
 	out := make([]model.TutorAgentResponse, len(rows))

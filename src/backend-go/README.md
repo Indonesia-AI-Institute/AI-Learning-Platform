@@ -473,8 +473,8 @@ classifier and its `/analytics/*/classifications` routes are gone
 
 | Route | Who | Body and answer |
 |---|---|---|
-| `GET /admin/settings` | admin | `general` (the literacy gate), `chat` (`connection_id`, `model`, `temperature`, `max_tokens`, `multimodal`), `icap` and `essay` (`connection_id`, `model`, `prompt`, `version`, `default_prompt`) |
-| `PUT /admin/settings` | admin | any of `general`, `chat`, `icap`, `essay`; a section left out stays. Temperature 0–1, max tokens 256–8,192, a connection needs a model ID (≤ 200) and the other way round, a prompt 1–20,000 characters; `422` with the PRD's message. A changed prompt becomes its next version; one `settings_audit` row lists the changed fields |
+| `GET /admin/settings` | admin | `general` (the literacy gate, read only: it is saved through `PUT /admin/settings/literacy`, D-035), `web` (below), `chat` (`connection_id`, `model`, `temperature`, `max_tokens`, `multimodal`), `icap` and `essay` (`connection_id`, `model`, `prompt`, `version`, `default_prompt`) |
+| `PUT /admin/settings` | admin | any of `chat`, `icap`, `essay`, `web`; a section left out stays. Temperature 0–1, max tokens 256–8,192, a connection needs a model ID (≤ 200) and the other way round, a prompt 1–20,000 characters; `422` with the PRD's message. A changed prompt becomes its next version; one `settings_audit` row lists the changed fields |
 | `GET /admin/ai-connections` | admin | `connections`: `id`, `name`, `type` (`openai`, `gemini`, `claude`, `openrouter`, `compatible`), `base_url`, `key_mask`, `status` (`connected`, `unreachable`, `not_tested`), `status_message`, `tested_at`, `used_by` |
 | `POST /admin/ai-connections`, `PUT /admin/ai-connections/{id}` | admin | `type`, `name` (unique ignoring case, ≤ 60), `api_key` (required on create except `compatible`; blank on edit keeps it), `base_url` (blank = the type's default; `https://` unless the host is in `LLM_INTERNAL_HOSTS`). A new type, key or address is Not tested again |
 | `DELETE /admin/ai-connections/{id}` | admin | `204`; `409 {"detail": {"message", "used_by"}}` while a job uses it |
@@ -485,6 +485,42 @@ with none set the reply fails with `502` (the chat shows its send-failed
 note) and the log says `No chat model is set in Admin Settings.` The Admin
 Dashboard's `unreachable_providers` counts connections whose last test
 failed.
+
+## Web search and fetch (PRD P-6, P-7, AGENT-FIELDS; WP-5b, D-035)
+
+Settings' second tab, on the `school_settings` row (revision
+`b6e2f9c4d8a1`). Keys are sealed like a connection's and shown only as
+`key_mask`; a blank key keeps the stored one, and changing the provider
+or reader clears it.
+
+| Route | Who | Body and answer |
+|---|---|---|
+| `PUT /admin/settings` `web.search` | admin | `enabled`, `provider` (`tavily`, `brave`, `serpapi`, `google`, `searxng`), `api_key` (needed while on, except SearXNG), `engine_id` (Google), `url` (SearXNG; `http://` only for `LLM_INTERNAL_HOSTS`), `results` 1–10, `safe_search`, `blocked_domains` (≤ 200) |
+| `PUT /admin/settings` `web.fetch` | admin | `enabled`, `mode` (`direct`, `reader`), `reader` (`jina`, `firecrawl`), `api_key` (reader mode), `timeout` 1–30 s, `max_page_mb` 1–5, `respect_robots`, `allowed_domains` (≤ 200; empty = any public site) |
+| `POST /admin/settings/web/test-search` | admin | `{search, query?}`, the draft as the tab has it: `{ok, message, count, ms}` ("5 results in 380 ms.") |
+| `POST /admin/settings/web/test-fetch` | admin | `{fetch, url}`: `{ok, message, bytes, ms}` ("Fetched 38 KB in 520 ms.") or why not |
+| `GET`/`PUT /admin/settings/literacy` | admin | `{require_literacy_test}` (P-0, on the Literacy test page); a change writes a `settings_audit` row |
+| `GET /agents/web-tools` | teacher, admin | `{search, fetch}`: whether Settings has each tool on, for the agent form's switches |
+
+An agent has `web_search` and `web_fetch` (default off; a class copy
+keeps them). A reply uses a tool only when Settings **and** the task's
+agent have it on (`service/web_tools.go`): up to 3 rounds and 5 calls
+through `GenerateTools`; what the tools returned goes in as a system
+message after the context ("You used web tools…"), and the reply then
+streams without tools, so every provider takes it. A provider that
+refuses tools on the first round falls back to a plain reply
+(`web_tools.unsupported` in the log). Up to 8 sources (fetched pages
+first, then the top 3 results of each search, deduplicated by URL; D-036) are saved in `chat_histories.sources` and
+sent as `{"sources": [...]}` just before `{"done": true}`; the history
+and the chat review return them.
+
+Fetching (`repository/web`) takes http(s) only; it resolves the host and
+refuses loopback, private, link-local (cloud metadata), ULA, multicast and
+reserved addresses, dials the checked IP, re-checks each of at most 3
+redirects, uses no proxy, reads only HTML or plain text up to the size
+limit, honours robots.txt (`AILearningPlatformBot`) when on, and gives the
+tutor at most 20,000 characters. A reader service gets the URL only after
+the same check.
 
 ## Adding a route
 

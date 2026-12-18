@@ -27,7 +27,9 @@ type fakeAISettings struct {
 }
 
 func newFakeAISettings() *fakeAISettings {
-	return &fakeAISettings{settings: model.SchoolSettings{ID: 1, RequireLiteracyTest: true, ChatTemperature: 1, ChatMaxTokens: 1024, ChatMultimodal: true}}
+	return &fakeAISettings{settings: model.SchoolSettings{ID: 1, RequireLiteracyTest: true, ChatTemperature: 1, ChatMaxTokens: 1024, ChatMultimodal: true,
+		WebSearchProvider: model.SearchTavily, WebSearchResults: 5, WebSearchSafe: true, WebFetchMode: model.FetchDirect,
+		WebFetchReader: model.ReaderJina, WebFetchTimeout: 15, WebFetchMaxMB: 2, WebFetchRobots: true}}
 }
 
 func (f *fakeAISettings) audit(a repository.Audit) {
@@ -94,9 +96,19 @@ func (f *fakeAISettings) Settings(context.Context) (*model.SchoolSettings, error
 
 func (f *fakeAISettings) apply(j repository.AIJobs) {
 	s := &f.settings
-	s.RequireLiteracyTest, s.ChatConnectionID, s.ChatModel, s.ChatTemperature, s.ChatMaxTokens, s.ChatMultimodal =
-		j.RequireLiteracyTest, j.ChatConnectionID, j.ChatModel, j.ChatTemperature, j.ChatMaxTokens, j.ChatMultimodal
+	s.ChatConnectionID, s.ChatModel, s.ChatTemperature, s.ChatMaxTokens, s.ChatMultimodal =
+		j.ChatConnectionID, j.ChatModel, j.ChatTemperature, j.ChatMaxTokens, j.ChatMultimodal
 	s.ICAPConnectionID, s.ICAPModel, s.EssayConnectionID, s.EssayModel = j.ICAPConnectionID, j.ICAPModel, j.EssayConnectionID, j.EssayModel
+	if w := j.WebSearch; w != nil {
+		s.WebSearchEnabled, s.WebSearchProvider, s.WebSearchKeyEnc, s.WebSearchKeyMask, s.WebSearchEngineID, s.WebSearchURL =
+			w.Enabled, w.Provider, w.KeyEnc, w.KeyMask, w.EngineID, w.URL
+		s.WebSearchResults, s.WebSearchSafe, s.WebSearchBlocked = w.Results, w.Safe, w.Blocked
+	}
+	if w := j.WebFetch; w != nil {
+		s.WebFetchEnabled, s.WebFetchMode, s.WebFetchReader, s.WebFetchKeyEnc, s.WebFetchKeyMask =
+			w.Enabled, w.Mode, w.Reader, w.KeyEnc, w.KeyMask
+		s.WebFetchTimeout, s.WebFetchMaxMB, s.WebFetchRobots, s.WebFetchAllowed = w.Timeout, w.MaxMB, w.Robots, w.Allowed
+	}
 }
 
 func (f *fakeAISettings) latest(kind string) int {
@@ -141,7 +153,6 @@ func (f *fakeAISettings) ImportOnce(_ context.Context, c *model.AIConnection, jo
 		return false, nil
 	}
 	f.conns = append(f.conns, *c)
-	jobs.RequireLiteracyTest = f.settings.RequireLiteracyTest
 	f.apply(jobs)
 	return true, nil
 }
@@ -493,8 +504,7 @@ func TestSettingsSave(t *testing.T) {
 			return SettingsInput{Essay: &PromptInput{Prompt: strings.Repeat("p", 20_001)}}
 		}, wantErr: MsgPromptLen},
 		{name: "nothing changed writes nothing", in: func(s state) SettingsInput {
-			t := true
-			return SettingsInput{RequireLiteracyTest: &t, ICAP: &PromptInput{Prompt: "saved icap"}}
+			return SettingsInput{ICAP: &PromptInput{Prompt: "saved icap"}}
 		}, wantFields: nil},
 		{name: "chat model set", in: func(s state) SettingsInput { c := chat(s); c.Temperature = 0.4; return SettingsInput{Chat: c} },
 			wantFields: []string{"chat.connection", "chat.model", "chat.temperature"},
@@ -520,8 +530,6 @@ func TestSettingsSave(t *testing.T) {
 					t.Fatalf("essay %+v", v.Essay)
 				}
 			}},
-		{name: "literacy switch", in: func(s state) SettingsInput { off := false; return SettingsInput{RequireLiteracyTest: &off} },
-			wantFields: []string{"require_literacy_test"}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

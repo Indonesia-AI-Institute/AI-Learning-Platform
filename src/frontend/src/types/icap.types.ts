@@ -1,3 +1,4 @@
+import type { WebSource } from "@/types/chat.types";
 // The Chats tab and the chat review modal (PRD T-12..T-14, I-5..I-10;
 // WP-6). Levels arrive in lower case; `lib/icap.ts` names and colours them.
 
@@ -47,6 +48,8 @@ export interface ChatReviewMessage {
   created_at: string;
   /** The student's images, as /chat-images/<id> (D-031 Q-1). */
   images?: string[];
+  /** The tutor reply's web sources (D-035). */
+  sources?: WebSource[];
 }
 
 export interface ChatReview {

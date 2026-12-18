@@ -1,3 +1,4 @@
+import type { WebSource } from "@/types/chat.types";
 /** Shown when the tutor could not reply (PRD p.25 "Failures", p.34). */
 export const TUTOR_FAILED = "The tutor could not reply. Try again.";
 
@@ -35,6 +36,8 @@ export function counterText(text: string): string | null {
 /** One event of a reply stream: a token, the end, or a failure. */
 export interface StreamEvent {
   t?: string;
+  /** The reply's web sources, sent just before done (D-035). */
+  sources?: WebSource[];
   done?: boolean;
   error?: string;
 }

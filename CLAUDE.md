@@ -219,8 +219,9 @@ don't "fix" them without a product decision:
   Dashboard shows the design's cards, not the PRD's (D-034): its API still
   computes chats completed, the ICAP mix of the last 30 days and the
   Scheduler alert (WP-10, D-032), but no screen shows them. Admin Settings
-  has General and AI providers, Web search and fetch comes with WP-5b
-  (D-022). The ICAP job classifies completed chats with the ICAP
+  has AI providers and Web search and fetch (WP-5b, D-035); tutors use
+  the web only when Settings and the agent both have the tool on, and
+  the literacy switch is on the admin Literacy test page. The ICAP job classifies completed chats with the ICAP
   classifier model (WP-6, D-028); teachers and admins read and revise
   it on the class detail's Chats tab (WP-8, D-030). Students take the
   literacy test (D-019) from the bank an admin writes (A-7, D-026); the

@@ -25,6 +25,13 @@ export interface ChatSession {
   updated_at?: string;
 }
 
+/** A web page a tutor reply's tools brought in (D-035). */
+export interface WebSource {
+  kind: "search" | "fetch";
+  title: string;
+  url: string;
+}
+
 export interface ChatMessage {
   id?: string;
   role: "user" | "assistant" | "system";
@@ -33,6 +40,8 @@ export interface ChatMessage {
   /** The student's images: API paths (/chat-images/<id>) or, before the
    *  history comes back, the composer's blob: previews (D-031 Q-1). */
   images?: string[];
+  /** The tutor reply's web sources, when it used the web (D-035). */
+  sources?: WebSource[];
 }
 
 /** An image uploaded for the next message. */

@@ -18,6 +18,9 @@ export const TEST_STUDENT = {
 };
 
 export const handlers = [
+  // The agent form's switches (D-035): both tools off in Settings by default.
+  http.get(`${API_BASE}/agents/web-tools`, () => HttpResponse.json({ search: false, fetch: false })),
+
   http.get(`${API_BASE}/auth/me`, () => HttpResponse.json(TEST_STUDENT)),
 
   http.post(`${API_BASE}/auth/login`, () =>

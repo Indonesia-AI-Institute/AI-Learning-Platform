@@ -169,7 +169,7 @@ function JobPickers({ prefix, job, connections, errors, onChange }: {
 const PROMPT_SECTIONS = {
   icap: {
     title: "ICAP classifier system prompt",
-    note: "Instructions for the AI that classifies each whole student chat as Interactive, Constructive, Active or Passive.",
+    note: "Instructions for the AI that classifies each whole student chat as Interactive, Constructive, Active or Passive. It runs in the background after a chat, and the result and its reasoning appear in the class Chats tab.",
     applies: "Changes apply to chats classified after you save.",
   },
   essay: {
@@ -248,7 +248,7 @@ export function AIProvidersTab({ draft, saved, connections, errors, onChange }: 
       <Section
         id="connections-h"
         title="Provider connections"
-        note="The AI services the platform can call. Keys are stored encrypted and never shown again."
+        note="Add the AI services this platform can call. Supported: OpenAI, Gemini, Claude, OpenRouter and any OpenAI-compatible endpoint. Keys are stored encrypted and never shown again."
         action={
           <Button size="sm" onClick={() => setEditing("new")}>
             <Plus />Add connection
@@ -258,7 +258,7 @@ export function AIProvidersTab({ draft, saved, connections, errors, onChange }: 
         <ConnectionsTable connections={connections} onEdit={setEditing} onRemove={setRemoving} />
       </Section>
 
-      <Section id="chat-h" title="Chat model" note="Answers students in tutor chats. Every tutor reply uses this connection and model.">
+      <Section id="chat-h" title="Chat model" note="Answers students in tutor chats. LLM or multimodal LLM.">
         <JobPickers prefix="chat" job={draft.chat} connections={connections} errors={errors} onChange={chat} />
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-1.5">

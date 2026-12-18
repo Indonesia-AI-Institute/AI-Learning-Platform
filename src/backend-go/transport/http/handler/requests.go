@@ -450,11 +450,13 @@ func parseAgentInput(errs *utils.Errors, raw any) service.AgentInput {
 		return *v
 	}
 	approach, guardrails, style := section("approach"), section("guardrails"), section("response_style")
+	webSearch, _ := errs.Bool(obj, body, "web_search", optionalNil)
+	webFetch, _ := errs.Bool(obj, body, "web_fetch", optionalNil)
 	if errs.Len() > 0 {
 		return service.AgentInput{}
 	}
 	return service.AgentInput{Name: *name, Description: strippedOrNil(desc), Persona: *persona,
-		Approach: approach, Guardrails: guardrails, ResponseStyle: style}
+		Approach: approach, Guardrails: guardrails, ResponseStyle: style, WebSearch: webSearch, WebFetch: webFetch}
 }
 
 // parseInviteRenew reads an optional {"renew": true}; no body at all is

@@ -144,6 +144,7 @@ func adminSettingsResponse(v *service.SettingsView) model.AdminSettingsResponse 
 			MaxTokens: v.Chat.MaxTokens, Multimodal: v.Chat.Multimodal},
 		ICAP:  prompt(v.ICAP),
 		Essay: prompt(v.Essay),
+		Web:   webResponse(v.Web),
 	}
 }
 
@@ -216,17 +217,14 @@ func parsePrompt(errs *utils.Errors, obj map[string]any, name string) *service.P
 	return &service.PromptInput{ConnectionID: conn, Model: mdl, Prompt: *text}
 }
 
-// parseSettings reads a Save changes body: any of general, chat, icap and
-// essay.
+// parseSettings reads a Save changes body: any of chat, icap, essay and
+// web. The literacy switch has its own route (D-035).
 func parseSettings(errs *utils.Errors, raw any) service.SettingsInput {
 	obj, ok := errs.BodyObject(raw)
 	if !ok {
 		return service.SettingsInput{}
 	}
 	var in service.SettingsInput
-	if sec, loc := section(errs, obj, "general"); sec != nil {
-		in.RequireLiteracyTest, _ = errs.Bool(sec, loc, "require_literacy_test", required)
-	}
 	if sec, loc := section(errs, obj, "chat"); sec != nil {
 		conn, _ := errs.UUID(sec, loc, "connection_id", optionalNil)
 		mdl, _ := errs.Str(sec, loc, "model", utils.StrRule{Field: optionalNil, MaxLen: 1000})
@@ -239,6 +237,7 @@ func parseSettings(errs *utils.Errors, raw any) service.SettingsInput {
 	}
 	in.ICAP = parsePrompt(errs, obj, "icap")
 	in.Essay = parsePrompt(errs, obj, "essay")
+	in.Web = parseWeb(errs, obj)
 	return in
 }
 

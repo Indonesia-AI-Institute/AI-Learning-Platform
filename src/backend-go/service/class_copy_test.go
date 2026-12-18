@@ -70,7 +70,7 @@ func newCopyWorld(t *testing.T) *copyWorld {
 
 	w.shared = model.TutorAgent{ID: uuid.New(), Name: "Socratic", IsShared: true}
 	w.private = model.TutorAgent{ID: uuid.New(), Name: "My coach", Persona: "Coach", Approach: "Ask",
-		Guardrails: "No answers", ResponseStyle: "Short", OwnerID: &w.owner.ID}
+		Guardrails: "No answers", ResponseStyle: "Short", OwnerID: &w.owner.ID, WebSearch: true, WebFetch: true}
 
 	due := day("2026-12-20")
 	t1 := model.Task{ID: uuid.New(), ClassID: w.source.ID, Title: "Forces", IsActive: true, AgentID: w.private.ID,
@@ -237,7 +237,8 @@ func TestCopyClassAgents(t *testing.T) {
 			if c.wantCopies == 1 {
 				a := ins.Agents[0]
 				if a.IsShared || a.IsDefault || a.OwnerID == nil || *a.OwnerID != got.OwnerID || a.ID == w.private.ID ||
-					a.Name != w.private.Name || a.Persona != w.private.Persona || a.Guardrails != w.private.Guardrails {
+					a.Name != w.private.Name || a.Persona != w.private.Persona || a.Guardrails != w.private.Guardrails ||
+					!a.WebSearch || !a.WebFetch {
 					t.Fatalf("agent copy %+v", a)
 				}
 				privateFor = a.ID

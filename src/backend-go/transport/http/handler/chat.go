@@ -74,6 +74,7 @@ func llmError(err error) error {
 
 // sse writes a reply as server-sent events, each one JSON so a token's
 // spaces and newlines arrive intact: {"t": token} per token, then
+// {"sources": [...]} when the tutor used the web (D-035), then
 // {"done": true}. A failure after the first token is sent as
 // {"error": "The tutor could not reply. Try again."} and ends the stream
 // (PRD p.25 "Failures"). The status line goes out with the first event, so
@@ -84,9 +85,10 @@ type sse struct {
 }
 
 type sseEvent struct {
-	Token string `json:"t,omitempty"`
-	Done  bool   `json:"done,omitempty"`
-	Error string `json:"error,omitempty"`
+	Token   string        `json:"t,omitempty"`
+	Sources model.Sources `json:"sources,omitempty"`
+	Done    bool          `json:"done,omitempty"`
+	Error   string        `json:"error,omitempty"`
 }
 
 func (s *sse) start() {
@@ -115,6 +117,17 @@ func (s *sse) send(ev sseEvent) error {
 }
 
 func (s *sse) token(t string) error { return s.send(sseEvent{Token: t}) }
+
+// run streams the reply, then its sources, then "done".
+func (s *sse) run(ctx context.Context, stream *service.SessionStream) error {
+	err := stream.Run(ctx, s.token)
+	if src := stream.Sources(); err == nil && len(src) > 0 {
+		if werr := s.send(sseEvent{Sources: src}); werr != nil {
+			panic(http.ErrAbortHandler)
+		}
+	}
+	return s.finish(err)
+}
 
 func (s *sse) finish(err error) error {
 	if err == nil {
@@ -225,8 +238,7 @@ func (h *ChatHandler) StreamSession(c echo.Context) error {
 	if err != nil {
 		return llmError(err)
 	}
-	out := &sse{c: c}
-	return out.finish(stream.Run(ctx, out.token))
+	return (&sse{c: c}).run(ctx, stream)
 }
 
 // RetrySession asks the tutor again for the message already stored, after
@@ -243,8 +255,7 @@ func (h *ChatHandler) RetrySession(c echo.Context) error {
 	if err != nil {
 		return llmError(err)
 	}
-	out := &sse{c: c}
-	return out.finish(stream.Run(ctx, out.token))
+	return (&sse{c: c}).run(ctx, stream)
 }
 
 func (h *ChatHandler) History(c echo.Context) error {

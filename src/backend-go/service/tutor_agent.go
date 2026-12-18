@@ -26,6 +26,10 @@ type AgentInput struct {
 	Approach      string
 	Guardrails    string
 	ResponseStyle string
+	// WebSearch and WebFetch are the agent's tool switches (AGENT-FIELDS,
+	// D-035); nil on an edit keeps them, on a create is off.
+	WebSearch *bool
+	WebFetch  *bool
 }
 
 // TutorAgentService manages tutor agents (admin: Shared; teacher: their
@@ -63,6 +67,7 @@ func (s *TutorAgentService) create(ctx context.Context, owner *model.User, in Ag
 	a := &model.TutorAgent{
 		ID: uuid.New(), Name: in.Name, Description: in.Description, Persona: in.Persona, Approach: in.Approach,
 		Guardrails: in.Guardrails, ResponseStyle: in.ResponseStyle, OwnerID: &owner.ID, IsShared: shared,
+		WebSearch: in.WebSearch != nil && *in.WebSearch, WebFetch: in.WebFetch != nil && *in.WebFetch,
 		CreatedAt: now, UpdatedAt: now,
 	}
 	if err := s.agents.Create(ctx, a); err != nil {
@@ -76,10 +81,17 @@ func (s *TutorAgentService) Update(ctx context.Context, id uuid.UUID, in AgentIn
 	if _, err := s.get(ctx, id); err != nil {
 		return nil, err
 	}
-	err := s.agents.Update(ctx, id, map[string]any{
+	cols := map[string]any{
 		"name": in.Name, "description": in.Description, "persona": in.Persona, "approach": in.Approach,
 		"guardrails": in.Guardrails, "response_style": in.ResponseStyle, "updated_at": utils.Now(),
-	})
+	}
+	if in.WebSearch != nil {
+		cols["web_search"] = *in.WebSearch
+	}
+	if in.WebFetch != nil {
+		cols["web_fetch"] = *in.WebFetch
+	}
+	err := s.agents.Update(ctx, id, cols)
 	if err != nil {
 		return nil, err
 	}
@@ -132,6 +144,7 @@ func copyInput(src *model.TutorAgent) AgentInput {
 	return AgentInput{
 		Name: string(name) + suffix, Description: src.Description, Persona: src.Persona,
 		Approach: src.Approach, Guardrails: src.Guardrails, ResponseStyle: src.ResponseStyle,
+		WebSearch: &src.WebSearch, WebFetch: &src.WebFetch,
 	}
 }
 

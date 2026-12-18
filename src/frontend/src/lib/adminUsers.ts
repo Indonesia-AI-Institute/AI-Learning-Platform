@@ -1,4 +1,4 @@
-import type { AdminUserLiteracy, AdminUserRow, RoleOption } from "@/types/admin.types";
+import type { AdminUserDetail, AdminUserLiteracy, AdminUserRow } from "@/types/admin.types";
 import type { UserRole, UserStatus } from "@/types/auth.types";
 
 // Wording and rules for the admin's user screens (WP-14, D-021). The API
@@ -51,29 +51,71 @@ export function passwordFits(p: string): boolean {
 }
 
 /** One literacy result (A-4): a score only once it is final. */
-export function literacyResult(l: AdminUserLiteracy | null): { value: string; note: string } {
-  if (!l) return { value: "—", note: "No literacy test for this role" };
-  switch (l.status) {
-    case "not_taken":
-      return { value: "—", note: "Not taken yet" };
-    case "in_progress":
-      return { value: "—", note: "In progress" };
-    case "grading":
-      return { value: "—", note: "Waiting for essay grading" };
-    case "final":
-      return l.score !== null && l.max_score !== null
-        ? { value: `${l.score} / ${l.max_score}`, note: l.percent !== null ? `${l.percent}%` : "Final" }
-        : { value: "—", note: "Final" };
+// The audit row records a status change, not the word for it: the verb has
+// to come from the status the change left behind.
+const STATUS_VERB: Record<UserStatus, string> = {
+  active: "Approved",
+  suspended: "Suspended",
+  rejected: "Rejected",
+  pending: "Returned to pending",
+};
+
+// Month and weekday names are spelled here, not by the locale: ICU versions
+// differ ("Sep" on macOS, "Sept" in en-GB on CI's Linux), so a locale name
+// would make the same date read two ways.
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const JAKARTA_DAY = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta", year: "numeric", month: "numeric", day: "numeric" });
+
+/** The school's calendar day (Asia/Jakarta) of a moment. */
+function jakartaDay(d: Date): { year: number; month: number; day: number; weekday: string } {
+  const p = Object.fromEntries(JAKARTA_DAY.formatToParts(d).map((x) => [x.type, x.value]));
+  const year = Number(p.year), month = Number(p.month), day = Number(p.day);
+  return { year, month, day, weekday: WEEKDAYS[new Date(Date.UTC(year, month - 1, day)).getUTCDay()] };
+}
+
+/** "3 Sep" this year, "3 Sep 2025" before it, in the school's day (Asia/Jakarta). */
+export function shortDate(iso: string, now = new Date()): string {
+  const d = jakartaDay(new Date(iso));
+  const label = `${d.day} ${MONTHS[d.month - 1]}`;
+  return d.year === jakartaDay(now).year ? label : `${label} ${d.year}`;
+}
+
+/**
+ * The Created row: "Approved by Ratna Dewi, 3 Sep" when an admin's change is
+ * on record, else the day the account was created. Accounts older than the
+ * audit columns have no record, and a half-line would only look broken.
+ */
+export function createdLine(user: AdminUserDetail): string {
+  if (user.status_changed_at && user.status_changed_by_name) {
+    return `${STATUS_VERB[user.status]} by ${user.status_changed_by_name}, ${shortDate(user.status_changed_at)}`;
+  }
+  return shortDate(user.created_at);
+}
+
+/** The design's one status pill: a pending password change is a status here. */
+export function detailStatus(user: Pick<AdminUserDetail, "status" | "must_change_password">): {
+  label: string;
+  variant: "success" | "warning" | "error";
+} {
+  switch (user.status) {
+    case "suspended":
+      return { label: "Suspended", variant: "error" };
+    case "rejected":
+      return { label: "Rejected", variant: "error" };
+    case "pending":
+      return { label: "Pending approval", variant: "warning" };
+    case "active":
+      return user.must_change_password ? { label: "Must reset password", variant: "warning" } : { label: "Active", variant: "success" };
   }
 }
 
-/** Why the role select is locked, or null while another role is open. */
-export function roleLock(current: UserRole, options: RoleOption[]): string | null {
-  const others = options.filter((o) => o.role !== current);
-  if (others.length === 0 || others.some((o) => o.allowed)) return null;
-  // Every other role is refused; they share a reason in every case the
-  // API knows (own account, last admin, class data), so the first says it.
-  return others[0].reason;
+/** The design's AI literacy figure: the literacy test as N / 100 once final (D-036). */
+export function aiLiteracy(l: AdminUserLiteracy | null): { value: string | null; note: string | null } {
+  if (!l || l.status === "not_taken") return { value: null, note: "Not taken yet" };
+  if (l.status === "in_progress") return { value: null, note: "In progress" };
+  if (l.status === "grading") return { value: null, note: "Waiting for essay grading" };
+  return l.percent === null ? { value: null, note: "Final" } : { value: String(Math.round(l.percent)), note: null };
 }
 
 /** "Today, 09:14", "Yesterday", or "Mon 12 Oct", in the school's day (Asia/Jakarta). */
@@ -86,7 +128,8 @@ export function whenLabel(iso: string, now: Date = new Date()): string {
     return `Today, ${d.toLocaleTimeString("en-GB", { timeZone: "Asia/Jakarta", hour: "2-digit", minute: "2-digit" })}`;
   }
   if (day(d) === yesterday) return "Yesterday";
-  return d.toLocaleDateString("en-GB", { timeZone: "Asia/Jakarta", weekday: "short", day: "numeric", month: "short" }).replace(",", "");
+  const j = jakartaDay(d);
+  return `${j.weekday} ${j.day} ${MONTHS[j.month - 1]}`;
 }
 
 /** "Requested today, 09:14", "Requested yesterday", "Requested Mon 12 Oct". */

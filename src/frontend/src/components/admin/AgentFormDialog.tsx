@@ -15,7 +15,8 @@ import {
 import {
   Form, FormControl, FormDescription, FormField, FormItem, FormLabel, FormMessage,
 } from "@/components/ui/form";
-import { useTutorAgents } from "@/hooks/useTutorAgents";
+import { Switch } from "@/components/ui/switch";
+import { useAgentWebTools, useTutorAgents } from "@/hooks/useTutorAgents";
 import {
   AGENT_SECTIONS, AGENT_VARIABLES, insertAt, previewPrompt, visibilityNote, type AgentScope, type AgentSection,
 } from "@/lib/agents";
@@ -32,10 +33,21 @@ const schema = z.object({
   approach: z.string().trim().max(SECTION_MAX),
   guardrails: z.string().trim().max(SECTION_MAX),
   response_style: z.string().trim().max(SECTION_MAX),
+  web_search: z.boolean(),
+  web_fetch: z.boolean(),
 });
 type Values = z.infer<typeof schema>;
 
-const EMPTY: Values = { name: "", description: "", persona: "", approach: "", guardrails: "", response_style: "" };
+const EMPTY: Values = {
+  name: "", description: "", persona: "", approach: "", guardrails: "", response_style: "", web_search: false, web_fetch: false,
+};
+
+// The agent's web tools (AGENT-FIELDS, D-035): each works only while Admin
+// Settings has it on, so the switch says so instead of doing nothing.
+const WEB_TOOLS = [
+  { key: "web_search", label: "Web search", note: "The tutor can look things up on the web.", off: "Turn on web search in Settings first." },
+  { key: "web_fetch", label: "Web fetch", note: "The tutor can open a link and read the page.", off: "Turn on web fetch in Settings first." },
+] as const;
 
 const TEXTAREA =
   "w-full min-w-0 resize-y rounded-md border border-input bg-card px-3 py-2 text-sm leading-relaxed text-foreground transition-colors placeholder:text-muted-foreground read-only:bg-muted/40 aria-invalid:border-destructive-dot";
@@ -57,6 +69,7 @@ function valuesOf(agent: TutorAgent | null): Values {
   return {
     name: agent.name, description: agent.description ?? "", persona: agent.persona,
     approach: agent.approach, guardrails: agent.guardrails, response_style: agent.response_style,
+    web_search: agent.web_search, web_fetch: agent.web_fetch,
   };
 }
 
@@ -86,6 +99,7 @@ function AgentFormBody({ mode, agent, scope, close }: {
   const [focused, setFocused] = useState<AgentSection>("persona");
   const areas = useRef<Partial<Record<AgentSection, HTMLTextAreaElement | null>>>({});
   const mutation = mode === "edit" ? update : create;
+  const webTools = useAgentWebTools(true);
 
   const insertVariable = (variable: string) => {
     const el = areas.current[focused];
@@ -198,6 +212,35 @@ function AgentFormBody({ mode, agent, scope, close }: {
             ))}
           </div>
         )}
+
+        <fieldset className="flex flex-col gap-2 rounded-md border border-border px-3 py-2.5">
+          <legend className="px-1 text-sm font-medium">Tools</legend>
+          {WEB_TOOLS.map((t) => {
+            const available = !!webTools.data?.[t.key === "web_search" ? "search" : "fetch"];
+            return (
+              <FormField
+                key={t.key}
+                control={form.control}
+                name={t.key}
+                render={({ field }) => (
+                  <FormItem className="flex items-start justify-between gap-3 space-y-0">
+                    <div className="flex flex-col gap-0.5">
+                      <FormLabel>{t.label}</FormLabel>
+                      <FormDescription className="text-xs">{available || readOnly ? t.note : t.off}</FormDescription>
+                    </div>
+                    <FormControl>
+                      <Switch
+                        checked={field.value}
+                        onCheckedChange={field.onChange}
+                        disabled={readOnly || !available}
+                      />
+                    </FormControl>
+                  </FormItem>
+                )}
+              />
+            );
+          })}
+        </fieldset>
 
         <div>
           <Button type="button" variant="link" className="h-auto gap-1.5 px-0 hover:no-underline" onClick={() => setShowPrompt((v) => !v)} aria-expanded={showPrompt}>

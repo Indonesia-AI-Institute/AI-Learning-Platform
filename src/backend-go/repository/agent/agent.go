@@ -21,6 +21,13 @@ type Agent interface {
 	OpenStream(ctx context.Context, msgs []llm.Message) (llm.Stream, error)
 }
 
+// ToolUser is an agent that can be offered tools (the web tools, D-035):
+// its answer may be tool calls instead of text. Its prompt goes first, as
+// in every call (injectSystemPrompt).
+type ToolUser interface {
+	GenerateTools(ctx context.Context, msgs []llm.Message, tools []llm.Tool) (*llm.Response, error)
+}
+
 // config is an agent's YAML file. Temperature and max tokens are not in
 // it: every tutor reply uses the Chat model's from Admin Settings (PRD P-4,
 // D-027 Q-3).

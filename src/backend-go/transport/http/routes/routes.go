@@ -79,6 +79,7 @@ var access = map[string]mw.Access{
 	"POST /admin/agents/:agent_id/default":      mw.Admin,
 	"POST /admin/agents/:agent_id/duplicate":    mw.Admin,
 	"GET /agents":                               mw.Teacher,
+	"GET /agents/web-tools":                     mw.Teacher,
 	"POST /agents":                              mw.Teacher,
 	"PUT /agents/:agent_id":                     mw.Teacher,
 	"DELETE /agents/:agent_id":                  mw.Teacher,
@@ -185,6 +186,9 @@ var access = map[string]mw.Access{
 	"PUT /admin/ai-connections/:connection_id":       mw.Admin,
 	"DELETE /admin/ai-connections/:connection_id":    mw.Admin,
 	"POST /admin/ai-connections/:connection_id/test": mw.Admin,
+	// The Web search and fetch tab's Test buttons (P-6, P-7, D-035).
+	"POST /admin/settings/web/test-search": mw.Admin,
+	"POST /admin/settings/web/test-fetch":  mw.Admin,
 
 	// The student's literacy test and Dashboard (D-019, D-020), and the
 	// P-0 setting.
@@ -260,6 +264,8 @@ var withBody = map[string]bool{
 	"PUT /admin/literacy/graders":                                    true,
 	"PUT /literacy/test/answers/:position":                           true,
 	"PUT /admin/settings/literacy":                                   true,
+	"POST /admin/settings/web/test-search":                           true,
+	"POST /admin/settings/web/test-fetch":                            true,
 }
 
 // routeDef is one entry of routes.json. Handler is "Field.Method": a field of

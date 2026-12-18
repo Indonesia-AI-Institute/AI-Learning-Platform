@@ -134,6 +134,7 @@ export function useChat({ sessionId, initialMessages = [], onLocked }: UseChatOp
       }
 
       let full = "";
+      let sources: ChatMessage["sources"];
       let outcome: "done" | "error" | "broken" = "broken";
       try {
         for await (const ev of readEvents(response.body)) {
@@ -141,6 +142,8 @@ export function useChat({ sessionId, initialMessages = [], onLocked }: UseChatOp
             full += ev.t;
             partialRef.current = full;
             setStreamingContent(full);
+          } else if (ev.sources) {
+            sources = ev.sources;
           } else if (ev.done) {
             outcome = "done";
             break;
@@ -154,7 +157,7 @@ export function useChat({ sessionId, initialMessages = [], onLocked }: UseChatOp
       }
 
       if (outcome === "done") {
-        setMessages((prev) => [...prev, { role: "assistant", content: full, created_at: new Date().toISOString() }]);
+        setMessages((prev) => [...prev, { role: "assistant", content: full, created_at: new Date().toISOString(), sources }]);
       } else {
         setError(TUTOR_FAILED);
         setCanRetry(true);

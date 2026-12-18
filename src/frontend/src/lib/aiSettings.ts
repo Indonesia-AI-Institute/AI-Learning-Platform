@@ -5,6 +5,11 @@ import type {
   ConnectionRequest,
   ConnectionStatus,
   ConnectionType,
+  FetchMode,
+  ReaderService,
+  SearchProvider,
+  WebFetchSave,
+  WebSearchSave,
 } from "@/types/aiSettings.types";
 
 // Admin Settings' rules, mirroring the API (PRD P-1..P-5, D-027): the API
@@ -57,7 +62,58 @@ export const MSG = {
   chooseConn: "Choose a provider connection.",
   prompt: "The prompt cannot be empty.",
   promptLen: "The prompt can be at most 20,000 characters.",
+  // Web search and fetch (P-6, P-7, D-035), mirroring service/web_settings.go.
+  webResults: "Results per search must be between 1 and 10.",
+  webTimeout: "Timeout must be between 1 and 30 seconds.",
+  webMaxMB: "Max page size must be between 1 and 5 MB.",
+  webURL: "Enter the instance URL.",
+  webURLFull: "Enter a full address, such as https://search.example.com.",
+  webEngineID: "Enter the search engine ID.",
+  webReaderKey: "Enter the service API key.",
+  webDomain: "Enter one domain per line, such as example.com.",
+  webDomains: "Enter at most 200 domains.",
+  webSearchOff: "Turn on web search first.",
+  webFetchOff: "Turn on web fetch first.",
+  webURLFirst: "Enter the instance URL first.",
+  webTestURL: "Enter a full URL starting with https://.",
 } as const;
+
+export const SEARCH_PROVIDERS: { value: SearchProvider; label: string }[] = [
+  { value: "tavily", label: "Tavily" },
+  { value: "brave", label: "Brave Search" },
+  { value: "serpapi", label: "SerpAPI" },
+  { value: "google", label: "Google Programmable Search" },
+  { value: "searxng", label: "SearXNG (self-hosted)" },
+];
+
+export const READER_SERVICES: { value: ReaderService; label: string }[] = [
+  { value: "jina", label: "Jina Reader" },
+  { value: "firecrawl", label: "Firecrawl" },
+];
+
+export const MAX_DOMAINS = 200;
+export const SAVED_KEY = "Saved. Enter a new key to replace it";
+
+const LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+
+/** One line of a domain list as the API stores it, or null when it is not a bare host name. */
+export function cleanDomain(line: string): string | null {
+  const d = line.trim().toLowerCase().replace(/\.$/, "");
+  if (!d || d.length > 253 || !d.includes(".")) return null;
+  return d.split(".").every((l) => LABEL.test(l)) ? d : null;
+}
+
+/** A domain textarea as a list: blank lines dropped, each once; null when a line is not a domain. */
+export function domainList(text: string): string[] | null {
+  const out: string[] = [];
+  for (const line of text.split("\n")) {
+    if (!line.trim()) continue;
+    const d = cleanDomain(line);
+    if (!d) return null;
+    if (!out.includes(d)) out.push(d);
+  }
+  return out;
+}
 
 export interface ConnectionForm {
   type: ConnectionType;
@@ -112,11 +168,39 @@ export interface JobDraft {
   model: string;
 }
 
+export interface WebSearchDraft {
+  enabled: boolean;
+  provider: SearchProvider;
+  /** A new key; blank keeps the stored one. */
+  apiKey: string;
+  engineId: string;
+  url: string;
+  results: string;
+  safe: boolean;
+  blocked: string;
+  /** The provider the stored key belongs to, or null: a key is its service's. */
+  keyFor: SearchProvider | null;
+  keyMask: string | null;
+}
+
+export interface WebFetchDraft {
+  enabled: boolean;
+  mode: FetchMode;
+  reader: ReaderService;
+  apiKey: string;
+  timeout: string;
+  maxMb: string;
+  robots: boolean;
+  allowed: string;
+  keyFor: ReaderService | null;
+  keyMask: string | null;
+}
+
 export interface SettingsDraft {
-  requireLiteracyTest: boolean;
   chat: JobDraft & { temperature: string; maxTokens: string; multimodal: boolean };
   icap: JobDraft & { prompt: string };
   essay: JobDraft & { prompt: string };
+  web: { search: WebSearchDraft; fetch: WebFetchDraft };
 }
 
 export function draftFrom(s: AdminSettings): SettingsDraft {
@@ -124,12 +208,41 @@ export function draftFrom(s: AdminSettings): SettingsDraft {
     connectionId: j.connection_id ?? "",
     model: j.model ?? "",
   });
+  const ws = s.web.search;
+  const wf = s.web.fetch;
   return {
-    requireLiteracyTest: s.general.require_literacy_test,
     chat: { ...job(s.chat), temperature: String(s.chat.temperature), maxTokens: String(s.chat.max_tokens), multimodal: s.chat.multimodal },
     icap: { ...job(s.icap), prompt: s.icap.prompt },
     essay: { ...job(s.essay), prompt: s.essay.prompt },
+    web: {
+      search: {
+        enabled: ws.enabled, provider: ws.provider, apiKey: "", engineId: ws.engine_id ?? "", url: ws.url ?? "",
+        results: String(ws.results), safe: ws.safe_search, blocked: ws.blocked_domains.join("\n"),
+        keyFor: ws.key_mask ? ws.provider : null, keyMask: ws.key_mask,
+      },
+      fetch: {
+        enabled: wf.enabled, mode: wf.mode, reader: wf.reader, apiKey: "", timeout: String(wf.timeout),
+        maxMb: String(wf.max_page_mb), robots: wf.respect_robots, allowed: wf.allowed_domains.join("\n"),
+        keyFor: wf.key_mask ? wf.reader : null, keyMask: wf.key_mask,
+      },
+    },
   };
+}
+
+function sameDomains(a: string, b: string) {
+  return JSON.stringify(domainList(a) ?? a) === JSON.stringify(domainList(b) ?? b);
+}
+
+function searchChanged(a: WebSearchDraft, b: WebSearchDraft) {
+  return a.enabled !== b.enabled || a.provider !== b.provider || a.apiKey.trim() !== "" ||
+    a.engineId.trim() !== b.engineId.trim() || a.url.trim() !== b.url.trim() || Number(a.results) !== Number(b.results) ||
+    a.safe !== b.safe || !sameDomains(a.blocked, b.blocked);
+}
+
+function fetchChanged(a: WebFetchDraft, b: WebFetchDraft) {
+  return a.enabled !== b.enabled || a.mode !== b.mode || a.reader !== b.reader || a.apiKey.trim() !== "" ||
+    Number(a.timeout) !== Number(b.timeout) || Number(a.maxMb) !== Number(b.maxMb) || a.robots !== b.robots ||
+    !sameDomains(a.allowed, b.allowed);
 }
 
 function sameJob(a: JobDraft, b: JobDraft) {
@@ -139,7 +252,6 @@ function sameJob(a: JobDraft, b: JobDraft) {
 /** Which sections differ from what is saved. */
 export function changedSections(draft: SettingsDraft, saved: SettingsDraft) {
   return {
-    general: draft.requireLiteracyTest !== saved.requireLiteracyTest,
     chat:
       !sameJob(draft.chat, saved.chat) ||
       Number(draft.chat.temperature) !== Number(saved.chat.temperature) ||
@@ -147,6 +259,8 @@ export function changedSections(draft: SettingsDraft, saved: SettingsDraft) {
       draft.chat.multimodal !== saved.chat.multimodal,
     icap: !sameJob(draft.icap, saved.icap) || draft.icap.prompt !== saved.icap.prompt,
     essay: !sameJob(draft.essay, saved.essay) || draft.essay.prompt !== saved.essay.prompt,
+    search: searchChanged(draft.web.search, saved.web.search),
+    fetch: fetchChanged(draft.web.fetch, saved.web.fetch),
   };
 }
 
@@ -154,9 +268,75 @@ export function isDirty(draft: SettingsDraft, saved: SettingsDraft): boolean {
   return Object.values(changedSections(draft, saved)).some(Boolean);
 }
 
+export type WebErrorKey =
+  | "web.search.key" | "web.search.url" | "web.search.engineId" | "web.search.results" | "web.search.blocked"
+  | "web.fetch.key" | "web.fetch.timeout" | "web.fetch.maxMb" | "web.fetch.allowed";
+
 export type DraftErrors = Partial<
-  Record<"chat.connection" | "chat.model" | "chat.temperature" | "chat.maxTokens" | `${"icap" | "essay"}.${"connection" | "model" | "prompt"}`, string>
+  Record<
+    "chat.connection" | "chat.model" | "chat.temperature" | "chat.maxTokens" | `${"icap" | "essay"}.${"connection" | "model" | "prompt"}` | WebErrorKey,
+    string
+  >
 >;
+
+/** Whether the draft has a key to use: a new one, or the stored one of the same service. */
+export function hasSearchKey(d: WebSearchDraft): boolean {
+  return d.apiKey.trim() !== "" || (d.keyFor !== null && d.keyFor === d.provider);
+}
+
+export function hasReaderKey(d: WebFetchDraft): boolean {
+  return d.apiKey.trim() !== "" || (d.keyFor !== null && d.keyFor === d.reader);
+}
+
+function whole(v: string): number {
+  return v.trim() === "" ? NaN : Number(v);
+}
+
+function domainErrors(text: string): string | undefined {
+  const list = domainList(text);
+  if (!list) return MSG.webDomain;
+  if (list.length > MAX_DOMAINS) return MSG.webDomains;
+  return undefined;
+}
+
+/** P-6 and P-7's rules, mirroring the API's draftSearch and draftFetch. */
+export function webErrors(w: SettingsDraft["web"]): DraftErrors {
+  const e: DraftErrors = {};
+  const s = w.search;
+  const n = whole(s.results);
+  if (!Number.isInteger(n) || n < 1 || n > 10) e["web.search.results"] = MSG.webResults;
+  const blocked = domainErrors(s.blocked);
+  if (blocked) e["web.search.blocked"] = blocked;
+  if (s.enabled && s.provider === "searxng") {
+    if (!s.url.trim()) e["web.search.url"] = MSG.webURL;
+    else if (!/^https?:\/\/[^/\s@?]+/i.test(s.url.trim())) e["web.search.url"] = MSG.webURLFull;
+  }
+  if (s.enabled && s.provider !== "searxng" && !hasSearchKey(s)) e["web.search.key"] = MSG.key;
+  if (s.enabled && s.provider === "google" && !s.engineId.trim()) e["web.search.engineId"] = MSG.webEngineID;
+  const f = w.fetch;
+  const t = whole(f.timeout);
+  if (!Number.isInteger(t) || t < 1 || t > 30) e["web.fetch.timeout"] = MSG.webTimeout;
+  const mb = whole(f.maxMb);
+  if (!Number.isInteger(mb) || mb < 1 || mb > 5) e["web.fetch.maxMb"] = MSG.webMaxMB;
+  const allowed = domainErrors(f.allowed);
+  if (allowed) e["web.fetch.allowed"] = allowed;
+  if (f.enabled && f.mode === "reader" && !hasReaderKey(f)) e["web.fetch.key"] = MSG.webReaderKey;
+  return e;
+}
+
+export function searchSave(s: WebSearchDraft): WebSearchSave {
+  return {
+    enabled: s.enabled, provider: s.provider, api_key: s.apiKey.trim() || null, engine_id: s.engineId.trim() || null,
+    url: s.url.trim() || null, results: Number(s.results), safe_search: s.safe, blocked_domains: domainList(s.blocked) ?? [],
+  };
+}
+
+export function fetchSave(f: WebFetchDraft): WebFetchSave {
+  return {
+    enabled: f.enabled, mode: f.mode, reader: f.reader, api_key: f.apiKey.trim() || null, timeout: Number(f.timeout),
+    max_page_mb: Number(f.maxMb), respect_robots: f.robots, allowed_domains: domainList(f.allowed) ?? [],
+  };
+}
 
 function jobErrors(prefix: "chat" | "icap" | "essay", j: JobDraft, e: DraftErrors) {
   const model = j.model.trim();
@@ -178,7 +358,7 @@ export function draftErrors(d: SettingsDraft): DraftErrors {
     if (!d[k].prompt.trim()) e[`${k}.prompt`] = MSG.prompt;
     else if ([...d[k].prompt].length > MAX_PROMPT) e[`${k}.prompt`] = MSG.promptLen;
   }
-  return e;
+  return { ...e, ...webErrors(d.web) };
 }
 
 /** The Save changes body: only the sections that changed. */
@@ -186,7 +366,6 @@ export function saveBody(draft: SettingsDraft, saved: SettingsDraft): AdminSetti
   const changed = changedSections(draft, saved);
   const job = (j: JobDraft) => ({ connection_id: j.connectionId || null, model: j.model.trim() || null });
   const body: AdminSettingsSave = {};
-  if (changed.general) body.general = { require_literacy_test: draft.requireLiteracyTest };
   if (changed.chat) {
     body.chat = {
       ...job(draft.chat),
@@ -198,7 +377,19 @@ export function saveBody(draft: SettingsDraft, saved: SettingsDraft): AdminSetti
   for (const k of ["icap", "essay"] as const) {
     if (changed[k]) body[k] = { ...job(draft[k]), prompt: draft[k].prompt };
   }
+  if (changed.search || changed.fetch) {
+    body.web = {};
+    if (changed.search) body.web.search = searchSave(draft.web.search);
+    if (changed.fetch) body.web.fetch = fetchSave(draft.web.fetch);
+  }
   return body;
+}
+
+/** Which tab a draft error is on, so Save changes can show it. */
+export function errorTab(errors: DraftErrors): "ai" | "web" | null {
+  const keys = Object.keys(errors);
+  if (keys.length === 0) return null;
+  return keys.some((k) => !k.startsWith("web.")) ? "ai" : "web";
 }
 
 /** "1,234 characters" */

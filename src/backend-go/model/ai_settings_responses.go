@@ -55,4 +55,44 @@ type AdminSettingsResponse struct {
 	Chat    ChatModelSettingsResponse `json:"chat"`
 	ICAP    PromptSettingsResponse    `json:"icap"`
 	Essay   PromptSettingsResponse    `json:"essay"`
+	Web     WebSettingsResponse       `json:"web"`
+}
+
+// WebSettingsResponse is the Web search and fetch tab (P-6, P-7, D-035):
+// the keys only as masks.
+type WebSettingsResponse struct {
+	Search WebSearchSettingsResponse `json:"search"`
+	Fetch  WebFetchSettingsResponse  `json:"fetch"`
+}
+
+type WebSearchSettingsResponse struct {
+	Enabled        bool     `json:"enabled"`
+	Provider       string   `json:"provider"`
+	KeyMask        *string  `json:"key_mask"`
+	EngineID       *string  `json:"engine_id"`
+	URL            *string  `json:"url"`
+	Results        int      `json:"results"`
+	SafeSearch     bool     `json:"safe_search"`
+	BlockedDomains []string `json:"blocked_domains"`
+}
+
+type WebFetchSettingsResponse struct {
+	Enabled        bool     `json:"enabled"`
+	Mode           string   `json:"mode"`
+	Reader         string   `json:"reader"`
+	KeyMask        *string  `json:"key_mask"`
+	Timeout        int      `json:"timeout"`
+	MaxPageMB      int      `json:"max_page_mb"`
+	RespectRobots  bool     `json:"respect_robots"`
+	AllowedDomains []string `json:"allowed_domains"`
+}
+
+// WebTestResponse is a Test search or Test fetch result: the line under
+// the button, and its figures.
+type WebTestResponse struct {
+	OK      bool   `json:"ok"`
+	Message string `json:"message"`
+	Count   int    `json:"count"`
+	Bytes   int    `json:"bytes"`
+	Ms      int64  `json:"ms"`
 }

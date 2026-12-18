@@ -21,6 +21,7 @@ import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
 import { GradersTab } from "@/components/literacy/GradersTab";
+import { LiteracyRequirement } from "@/components/literacy/LiteracyRequirement";
 import { QuestionBankTab } from "@/components/literacy/QuestionBankTab";
 import { Tabs, TabsContent, TabsCount, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
@@ -342,9 +343,10 @@ function AdminLiteracyTabs({ initialTab }: { initialTab: LiteracyTab }) {
         <h2 className="type-page-title text-[26px]">Literacy test</h2>
         <p className="max-w-[820px] text-[14px] text-muted-foreground">
           Every student takes the literacy test once, before using the rest of the platform. Build the question bank,
-          choose who grades and review results. Whether the test is required is set in Settings.
+          choose who grades and review results.
         </p>
       </header>
+      <LiteracyRequirement />
       <Tabs value={tab} onValueChange={change}>
         <TabsList>
           <TabsTrigger value="results">

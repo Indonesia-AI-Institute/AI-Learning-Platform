@@ -44,6 +44,10 @@ class TutorAgent(BaseModel):
 
     is_shared = Column(Boolean, nullable=False, server_default=true())
     is_default = Column(Boolean, nullable=False, server_default=false())
+    # The per-agent web tools (PRD p.8, D-035); they work only while
+    # Settings has them on.
+    web_search = Column(Boolean, nullable=False, server_default=false())
+    web_fetch = Column(Boolean, nullable=False, server_default=false())
 
     __table_args__ = (
         # At most one default agent.

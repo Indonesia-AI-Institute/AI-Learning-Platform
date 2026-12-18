@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/rs/zerolog/log"
 
+	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/events"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/model"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/repository"
 )
@@ -48,6 +49,7 @@ const (
 // gate that holds a student at it until they submit (S-1, A-9, G-1..G-3,
 // P-0).
 type LiteracyTestService struct {
+	events.Hook
 	repo   repository.LiteracyTestRepository
 	essays EssayQueuer
 	now    func() time.Time
@@ -261,8 +263,12 @@ func (s *LiteracyTestService) Start(ctx context.Context, u *model.User) (*TestVi
 			QType: q.Type, QPrompt: q.Prompt, QOptions: q.Options, QCorrectIndex: q.CorrectIndex,
 			QRubric: q.Rubric, QMaxScore: q.MaxScore, CreatedAt: now, UpdatedAt: now}
 	}
-	if _, err := s.repo.CreateAttempt(ctx, attempt, rows); err != nil {
+	created, err := s.repo.CreateAttempt(ctx, attempt, rows)
+	if err != nil {
 		return nil, err
+	}
+	if created {
+		s.Emit(ctx, events.Event{Name: events.LiteracyStarted})
 	}
 	// Re-read: a second tab may have started it first; either way it is
 	// the student's one attempt.
@@ -325,6 +331,7 @@ func (s *LiteracyTestService) Save(ctx context.Context, u *model.User, position 
 // questions score zero.
 func (s *LiteracyTestService) Submit(ctx context.Context, u *model.User) (*TestView, error) {
 	var essays []uuid.UUID
+	minutes := 0
 	err := s.repo.UpdateStudentAttempt(ctx, u.ID, func(a *model.LiteracyAttempt, answers []model.LiteracyAnswer) ([]int, error) {
 		if a.Status == model.AttemptSubmitted {
 			return nil, conflictErr(MsgAlreadyTaken)
@@ -351,6 +358,7 @@ func (s *LiteracyTestService) Submit(ctx context.Context, u *model.User) (*TestV
 		now := s.now().UTC()
 		score := model.ScoreAnswers(answers)
 		a.Status, a.SubmittedAt = model.AttemptSubmitted, &now
+		minutes = events.Minutes(now.Sub(a.StartedAt).Seconds())
 		a.MCScore, a.MCMax, a.EssayScore, a.EssayMax = score.MC, score.MCMax, score.Essay, score.EssayMax
 		a.IsFinal, a.FinalAt = score.Final, nil
 		if score.Final {
@@ -361,6 +369,7 @@ func (s *LiteracyTestService) Submit(ctx context.Context, u *model.User) (*TestV
 	if err := testError(err); err != nil {
 		return nil, err
 	}
+	s.Emit(ctx, events.Event{Name: events.LiteracySubmitted, Properties: events.Props{"minutes": minutes}})
 	// After the commit, so the job reads the submitted attempt. A failure
 	// does not fail the submit: essay_grading_check queues it later.
 	if err := s.essays.QueueEssays(ctx, essays); err != nil {

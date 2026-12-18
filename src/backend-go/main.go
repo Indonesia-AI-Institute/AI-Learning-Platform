@@ -33,6 +33,7 @@ import (
 	"github.com/rs/zerolog/log"
 	"gorm.io/gorm"
 
+	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/events"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/queue"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/repository"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/repository/agent"
@@ -333,8 +334,17 @@ func newServer(bg context.Context, cfg *utils.Config, db *gorm.DB, rdb redis.Uni
 	studentHandler := handler.NewStudentHandler(literacyTestService, studentDashboardService)
 	bankHandler := handler.NewLiteracyBankHandler(literacyBankService)
 	aiSettingsHandler := handler.NewAISettingsHandler(aiSettingsService)
-	chatReviewHandler := handler.NewChatReviewHandler(service.NewChatReviewService(
-		repository.NewChatReviewRepository(db), classRepo))
+	chatReviewService := service.NewChatReviewService(repository.NewChatReviewRepository(db), classRepo)
+	chatReviewHandler := handler.NewChatReviewHandler(chatReviewService)
+	// Analytics events go on the low queue; a worker writes them (WP-11).
+	emitter := events.NewQueueEmitter(queue.NewClient(rdb), events.SourceAPI)
+	for _, h := range []interface{ SetEvents(events.Emitter) }{
+		authService, userAdminService, classService, enrollmentService, taskService, sessionService,
+		conversationService, materialService, chatReviewService, literacyTestService, literacyService,
+		aiSettingsService,
+	} {
+		h.SetEvents(emitter)
+	}
 	// [HANDLERS-INIT]
 
 	router := routes.Router{
@@ -473,7 +483,13 @@ func runWorker(cfg *utils.Config) error {
 	caller := service.NewJobCaller(llm.OptionsFromConfig(cfg))
 	icap := service.NewICAPService(icapRepo, aiSettings.JobTarget, caller)
 	essays := service.NewEssayGradingService(repository.NewEssayRepository(db), aiSettings.JobTarget, caller)
-	return worker.Run(ctx, srv, worker.NewMux(sweep, ends, icap, essays))
+	// The worker's own events (task end, classification, essays) and the
+	// writer of every event (WP-11).
+	emitter := events.NewQueueEmitter(queue.NewClient(rdb), events.SourceWorker)
+	chats.SetEvents(emitter)
+	icap.SetEvents(emitter)
+	essays.SetEvents(emitter)
+	return worker.Run(ctx, srv, worker.NewMux(sweep, ends, icap, essays, repository.NewAnalyticsEventRepository(db)))
 }
 
 func runScheduler(cfg *utils.Config) error {

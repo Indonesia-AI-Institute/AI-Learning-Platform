@@ -1,4 +1,5 @@
 from .ai_settings import AIConnection, AIPrompt, SettingsAudit
+from .analytics_event import AnalyticsEvent
 from .chat_history import ChatHistory
 from .chat_image import ChatImage
 from .chat_session import ChatClassificationRevision, ChatSession

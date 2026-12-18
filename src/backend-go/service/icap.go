@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/rs/zerolog/log"
 
+	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/events"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/model"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/queue"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/repository"
@@ -38,6 +39,7 @@ const (
 
 // ICAPService runs the classify_chat job.
 type ICAPService struct {
+	events.Hook
 	repo    repository.ICAPRepository
 	targets JobTargets
 	call    JobCaller
@@ -96,12 +98,32 @@ func (s *ICAPService) Classify(ctx context.Context, chatID uuid.UUID, lastTry bo
 		if !lastTry {
 			return err
 		}
-		return s.repo.SaveFailure(ctx, chatID, code, s.now())
+		if err := s.repo.SaveFailure(ctx, chatID, code, s.now()); err != nil {
+			return err
+		}
+		s.Emit(ctx, icapEvent(events.ClassificationFailed, src,
+			events.Props{"attempts": queue.Attempt(ctx), "error_code": code}))
+		return nil
 	}
 	log.Info().Str("chat_id", chatID.String()).Str("level", string(level)).Int("prompt_version", version).Msg("icap.ready")
-	return s.repo.SaveResult(ctx, chatID, repository.ICAPResult{
-		Level: level, Reason: reason, Model: target.Model, PromptVersion: version, SourceHash: hash, At: s.now(),
-	})
+	now := s.now()
+	if err := s.repo.SaveResult(ctx, chatID, repository.ICAPResult{
+		Level: level, Reason: reason, Model: target.Model, PromptVersion: version, SourceHash: hash, At: now,
+	}); err != nil {
+		return err
+	}
+	p := events.Props{"level": string(level), "prompt_version": version}
+	if q := src.Chat.AIQueuedAt; q != nil {
+		p["seconds_since_queued"] = int(now.Sub(*q).Seconds())
+	}
+	s.Emit(ctx, icapEvent(events.ClassificationReady, src, p))
+	return nil
+}
+
+// icapEvent is a classification event of the chat's student (PRD p.38).
+func icapEvent(name string, src *repository.ICAPSource, p events.Props) events.Event {
+	return events.Event{Name: name, UserID: events.ID(src.Chat.StudentID), Role: model.RoleStudent.APIValue(),
+		ClassID: events.ID(src.Task.ClassID), TaskID: events.ID(src.Chat.TaskID), Properties: p}
 }
 
 // classify sends the transcript in one call, or in chunks for a long chat,

@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/rs/zerolog/log"
 
+	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/events"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/model"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/queue"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/repository"
@@ -33,6 +34,7 @@ const (
 
 // EssayGradingService runs the grade_essay job.
 type EssayGradingService struct {
+	events.Hook
 	repo    repository.EssayRepository
 	targets JobTargets
 	call    JobCaller
@@ -78,7 +80,7 @@ func (s *EssayGradingService) Grade(ctx context.Context, answerID uuid.UUID, las
 	// A blank essay scores 0 with no AI call (D-029 Q-2).
 	if essay == "" {
 		log.Info().Str("answer_id", answerID.String()).Msg("essay.blank")
-		return s.save(ctx, src, essayGrade{score: 0, feedback: model.EssayBlankFeedback})
+		return s.graded(ctx, src, essayGrade{score: 0, feedback: model.EssayBlankFeedback})
 	}
 	target, prompt, version, err := s.targets(ctx, model.PromptEssay)
 	if isConfigError(err) {
@@ -103,12 +105,31 @@ func (s *EssayGradingService) Grade(ctx context.Context, answerID uuid.UUID, las
 		if !lastTry {
 			return err
 		}
-		return s.saveError(ctx, src, code, true)
+		if err := s.saveError(ctx, src, code, true); err != nil {
+			return err
+		}
+		s.Emit(ctx, essayEvent(events.EssayGradingFailed, src, events.Props{"attempts": queue.Attempt(ctx)}))
+		return nil
 	}
 	m := target.Model
 	grade.model, grade.version = &m, &version
 	log.Info().Str("answer_id", answerID.String()).Int("score", grade.score).Int("prompt_version", version).Msg("essay.graded")
-	return s.save(ctx, src, grade)
+	return s.graded(ctx, src, grade)
+}
+
+// graded saves g and records essay_graded.
+func (s *EssayGradingService) graded(ctx context.Context, src *repository.EssaySource, g essayGrade) error {
+	if err := s.save(ctx, src, g); err != nil {
+		return err
+	}
+	s.Emit(ctx, essayEvent(events.EssayGraded, src, events.Props{"score": g.score, "attempts": queue.Attempt(ctx)}))
+	return nil
+}
+
+// essayEvent is an essay event of the attempt's student (PRD p.38).
+func essayEvent(name string, src *repository.EssaySource, p events.Props) events.Event {
+	return events.Event{Name: name, UserID: events.ID(src.Attempt.StudentID), Role: model.RoleStudent.APIValue(),
+		Properties: p}
 }
 
 // needsAIGrade: an essay of a submitted attempt with no AI grade yet. A

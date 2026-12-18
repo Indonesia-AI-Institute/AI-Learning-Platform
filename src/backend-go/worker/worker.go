@@ -14,6 +14,8 @@ import (
 	"github.com/redis/go-redis/v9"
 	"github.com/rs/zerolog/log"
 
+	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/events"
+	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/model"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/queue"
 )
 
@@ -39,6 +41,12 @@ type EssayGrader interface {
 	Grade(ctx context.Context, answerID uuid.UUID, lastTry bool) error
 }
 
+// EventWriter stores one analytics event (WP-11); a second write of the
+// same event_id is a no-op.
+type EventWriter interface {
+	Insert(ctx context.Context, e *model.AnalyticsEvent) error
+}
+
 // isLastTry is whether Asynq will not retry this run: the retries done
 // have reached the task's maximum. Outside a worker it is false.
 var isLastTry = func(ctx context.Context) bool {
@@ -48,9 +56,12 @@ var isLastTry = func(ctx context.Context) bool {
 }
 
 // NewMux registers the handler of every task type the worker runs.
-func NewMux(images Sweeper, ends TaskEnder, icap Classifier, essays EssayGrader) *asynq.ServeMux {
+func NewMux(images Sweeper, ends TaskEnder, icap Classifier, essays EssayGrader, writer EventWriter) *asynq.ServeMux {
 	mux := asynq.NewServeMux()
 	mux.HandleFunc(queue.TypePing, handlePing)
+	mux.HandleFunc(queue.TypeAnalyticsEvent, func(ctx context.Context, t *asynq.Task) error {
+		return writeEvent(ctx, writer, t.Payload())
+	})
 	mux.HandleFunc(queue.TypeClassifyChat, func(ctx context.Context, t *asynq.Task) error {
 		var p queue.ClassifyChat
 		if err := json.Unmarshal(t.Payload(), &p); err != nil {
@@ -87,6 +98,32 @@ func NewMux(images Sweeper, ends TaskEnder, icap Classifier, essays EssayGrader)
 		return nil
 	})
 	return mux
+}
+
+// writeEvent stores one analytics event. An event that does not decode or
+// is not in the catalog never will be: it is dropped, not retried. A
+// write that fails on the last try is logged and dropped too (D-040 Q-3),
+// by name only.
+func writeEvent(ctx context.Context, writer EventWriter, payload []byte) error {
+	var e events.Event
+	if err := json.Unmarshal(payload, &e); err != nil {
+		return fmt.Errorf("analytics:event payload: %v: %w", err, asynq.SkipRetry)
+	}
+	if e.EventID == uuid.Nil || e.OccurredAt.IsZero() || e.Source == "" {
+		return fmt.Errorf("analytics:event envelope incomplete: %w", asynq.SkipRetry)
+	}
+	if err := events.Validate(e); err != nil {
+		return fmt.Errorf("analytics:event %v: %w", err, asynq.SkipRetry)
+	}
+	row := e.Row()
+	if err := writer.Insert(ctx, &row); err != nil {
+		if isLastTry(ctx) {
+			log.Error().Err(err).Str("event", e.Name).Msg("analytics.event_dropped")
+			return nil
+		}
+		return err
+	}
+	return nil
 }
 
 // handlePing is the test job: it proves a task goes from the queue to a

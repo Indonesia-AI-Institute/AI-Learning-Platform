@@ -43,6 +43,19 @@ func NewTutorAgentService(agents repository.TutorAgentRepository) *TutorAgentSer
 	return &TutorAgentService{agents: agents}
 }
 
+// Visibility is the agent's visibility for analytics: shared or private
+// (PRD p.10), empty when it cannot be read.
+func (s *TutorAgentService) Visibility(ctx context.Context, id uuid.UUID) string {
+	a, err := s.agents.Get(ctx, id)
+	if err != nil || a == nil {
+		return ""
+	}
+	if a.IsShared {
+		return "shared"
+	}
+	return "private"
+}
+
 func (s *TutorAgentService) List(ctx context.Context) ([]repository.AgentRow, error) {
 	return s.agents.List(ctx)
 }

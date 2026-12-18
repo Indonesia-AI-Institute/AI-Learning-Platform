@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/rs/zerolog/log"
 
+	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/events"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/model"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/repository"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/repository/storage"
@@ -25,6 +26,7 @@ import (
 // managers upload and delete; its enrolled students list and download
 // (PRD S-7, SS-5; WP-9).
 type MaterialService struct {
+	events.Hook
 	materials   repository.MaterialRepository
 	classes     repository.ClassRepository
 	enrollments repository.EnrollmentRepository
@@ -197,7 +199,15 @@ func (s *MaterialService) Upload(ctx context.Context, user *model.User, classID 
 	case err != nil:
 		return nil, err
 	}
+	s.fileEvent(ctx, events.MaterialUploaded, m)
 	return s.row(ctx, m.ID)
+}
+
+// fileEvent records an upload or download: the file's type and size
+// bucket, never its name.
+func (s *MaterialService) fileEvent(ctx context.Context, name string, m *model.ClassMaterial) {
+	s.Emit(ctx, events.Event{Name: name, ClassID: events.ID(m.ClassID),
+		Properties: events.Props{"file_type": m.FileType, "size_bucket": events.SizeBucket(m.SizeBytes)}})
 }
 
 func (s *MaterialService) row(ctx context.Context, id uuid.UUID) (*repository.MaterialRow, error) {
@@ -263,6 +273,7 @@ func (s *MaterialService) Open(ctx context.Context, user *model.User, id uuid.UU
 	if err != nil {
 		return nil, nil, err
 	}
+	s.fileEvent(ctx, events.MaterialDownloaded, m)
 	return m, obj, nil
 }
 

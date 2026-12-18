@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/events"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/model"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/repository"
 )
@@ -46,6 +47,7 @@ const (
 // LiteracyService is the teacher and admin side of the literacy test:
 // results, the attempt page, grade revisions and the graders (AS-6, A-8).
 type LiteracyService struct {
+	events.Hook
 	repo repository.LiteracyRepository
 	now  func() time.Time
 }
@@ -184,6 +186,7 @@ func (s *LiteracyService) Revise(ctx context.Context, u *model.User, attemptID, 
 	if n := utf8.RuneCountInString(reason); n < 10 || n > 500 {
 		return nil, valueErr(MsgRevisionReason)
 	}
+	var from *int
 	err := s.repo.UpdateAnswer(ctx, attemptID, answerID, func(a *model.LiteracyAttempt, ans *model.LiteracyAnswer) error {
 		if a.Status != model.AttemptSubmitted {
 			return valueErr(msgNoAttempt)
@@ -193,6 +196,12 @@ func (s *LiteracyService) Revise(ctx context.Context, u *model.User, attemptID, 
 		}
 		if score < 0 || score > ans.QMaxScore {
 			return valueErr(MsgRevisionScore(ans.QMaxScore))
+		}
+		// from_score is the score the grader saw: an earlier revision, or
+		// the AI's (none while Pending or Failed).
+		from = ans.AIScore
+		if ans.RevisedScore != nil {
+			from = ans.RevisedScore
 		}
 		now := s.now().UTC()
 		st := model.EssayRevised
@@ -204,6 +213,11 @@ func (s *LiteracyService) Revise(ctx context.Context, u *model.User, attemptID, 
 	if err := updateError(err); err != nil {
 		return nil, err
 	}
+	p := events.Props{"to_score": score}
+	if from != nil {
+		p["from_score"] = *from
+	}
+	s.Emit(ctx, events.Event{Name: events.EssayRevised, Properties: p})
 	return s.Attempt(ctx, u, attemptID)
 }
 

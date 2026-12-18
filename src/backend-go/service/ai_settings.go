@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/rs/zerolog/log"
 
+	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/events"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/model"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/repository"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/repository/llm"
@@ -102,6 +103,7 @@ type LiteracySettingsReader interface {
 }
 
 type AISettingsService struct {
+	events.Hook
 	repo          repository.AISettingsRepository
 	box           *utils.SecretBox
 	internalHosts []string
@@ -265,6 +267,7 @@ func (s *AISettingsService) CreateConnection(ctx context.Context, admin *model.U
 	if err := s.repo.CreateConnection(ctx, c, repository.Audit{Actor: &admin.ID, Area: model.AuditConnection, Subject: &c.Name, Fields: fields}); err != nil {
 		return nil, err
 	}
+	s.Emit(ctx, events.Event{Name: events.ProviderAdded, Properties: events.Props{"provider_type": string(c.Type)}})
 	return &ConnectionView{AIConnection: *c, UsedBy: []string{}}, nil
 }
 
@@ -378,6 +381,12 @@ func (s *AISettingsService) TestConnection(ctx context.Context, admin *model.Use
 	if err := s.repo.UpdateConnection(ctx, c, repository.Audit{Actor: &admin.ID, Area: model.AuditConnection, Subject: &c.Name, Fields: []string{"test"}}); err != nil {
 		return nil, err
 	}
+	result := events.ResultFailed
+	if c.Status == model.ConnConnected {
+		result = events.ResultOK
+	}
+	s.Emit(ctx, events.Event{Name: events.ProviderTested,
+		Properties: events.Props{"provider_type": string(c.Type), "result": result}})
 	st, err := s.repo.Settings(ctx)
 	if err != nil {
 		return nil, err
@@ -605,6 +614,14 @@ func (s *AISettingsService) Save(ctx context.Context, admin *model.User, in Sett
 		if err := s.repo.SaveSettings(ctx, jobs, prompts, admin.ID,
 			repository.Audit{Actor: &admin.ID, Area: model.AuditSettings, Fields: fields}); err != nil {
 			return nil, err
+		}
+		// The field names, as the audit row has them (PRD p.31).
+		s.Emit(ctx, events.Event{Name: events.SettingsSaved, Properties: events.Props{"fields_changed": fields}})
+		for _, p := range prompts {
+			if _, version, err := s.prompt(ctx, p.Kind); err == nil {
+				s.Emit(ctx, events.Event{Name: events.PromptUpdated,
+					Properties: events.Props{"prompt": p.Kind, "version": version}})
+			}
 		}
 		if s.icapChanged != nil && slices.ContainsFunc(fields, func(f string) bool {
 			return strings.HasPrefix(f, model.PromptICAP+".")

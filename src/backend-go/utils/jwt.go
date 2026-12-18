@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/google/uuid"
 )
 
 // AccessTokenTTL matches ACCESS_TOKEN_EXPIRE_MINUTES in the Python backend.
@@ -14,7 +15,20 @@ const AccessTokenTTL = 60 * time.Minute
 
 type AccessClaims struct {
 	Role string `json:"role"`
+	// SessionID is one sign-in (sid, WP-11 D-040 Q-1): every analytics
+	// event made with this token carries it. Tokens issued before it
+	// existed have none.
+	SessionID string `json:"sid,omitempty"`
 	jwt.RegisteredClaims
+}
+
+// Sid is the token's sign-in ID, nil when it has none or it is malformed.
+func (c *AccessClaims) Sid() *uuid.UUID {
+	id, err := uuid.Parse(c.SessionID)
+	if err != nil {
+		return nil
+	}
+	return &id
 }
 
 type JWT struct {
@@ -26,19 +40,22 @@ func NewJWT(secret string, ttl time.Duration) *JWT {
 	return &JWT{secret: []byte(secret), ttl: ttl}
 }
 
-// CreateAccessToken issues an HS256 token with the same claims as the
-// Python backend: sub (user id), role, iat and exp.
-func (j *JWT) CreateAccessToken(userID, role string) (string, error) {
+// CreateAccessToken issues an HS256 token with the Python backend's
+// claims (sub = user id, role, iat, exp) and a new sign-in ID, sid, which
+// it also returns.
+func (j *JWT) CreateAccessToken(userID, role string) (string, uuid.UUID, error) {
 	now := time.Now()
+	sid := uuid.New()
 	claims := AccessClaims{
-		Role: role,
+		Role: role, SessionID: sid.String(),
 		RegisteredClaims: jwt.RegisteredClaims{
 			Subject:   userID,
 			IssuedAt:  jwt.NewNumericDate(now),
 			ExpiresAt: jwt.NewNumericDate(now.Add(j.ttl)),
 		},
 	}
-	return jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(j.secret)
+	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(j.secret)
+	return token, sid, err
 }
 
 // DecodeAccessToken verifies the signature (HS256 only, as pinned in the

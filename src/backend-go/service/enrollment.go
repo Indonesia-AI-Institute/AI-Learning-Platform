@@ -8,12 +8,14 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
+	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/events"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/model"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/repository"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/utils"
 )
 
 type EnrollmentService struct {
+	events.Hook
 	enrollments repository.EnrollmentRepository
 	classes     repository.ClassRepository
 	now         func() time.Time
@@ -51,6 +53,8 @@ func (s *EnrollmentService) Enroll(ctx context.Context, student *model.User, cla
 		}
 		return nil, err
 	}
+	s.Emit(ctx, events.Event{Name: events.ClassJoined, ClassID: events.ID(classID),
+		Properties: events.Props{"class_state": string(model.ClassState(c.StartDate, c.EndDate, s.now()))}})
 	return e, nil
 }
 

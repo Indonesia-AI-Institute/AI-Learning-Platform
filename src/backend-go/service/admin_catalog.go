@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/events"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/model"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/repository"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/utils"
@@ -213,6 +214,8 @@ func (s *AdminCatalogService) InviteCode(ctx context.Context, classID uuid.UUID,
 			return "", time.Time{}, err
 		}
 		if ok {
+			s.classes.Emit(ctx, events.Event{Name: events.InvitationCodeGenerated, ClassID: events.ID(classID),
+				Properties: byRole(ctx)})
 			return code, expires, nil
 		}
 	}
@@ -240,13 +243,38 @@ func (s *AdminCatalogService) ClassForInviteCode(ctx context.Context, raw string
 		return nil, err
 	}
 	now := s.now()
-	if c == nil || c.InviteExpiresAt == nil || !c.InviteExpiresAt.After(now) {
+	switch {
+	case c == nil:
+		s.joinFailed(ctx, nil, events.JoinInvalidCode)
 		return nil, valueErr(MsgBadInvite)
-	}
-	if model.ClassState(c.StartDate, c.EndDate, now) == model.ClassEnded {
+	case c.InviteExpiresAt == nil || !c.InviteExpiresAt.After(now):
+		// The student is told only that the code is not valid; the
+		// event keeps the reason.
+		s.joinFailed(ctx, c, events.JoinExpiredCode)
+		return nil, valueErr(MsgBadInvite)
+	case model.ClassState(c.StartDate, c.EndDate, now) == model.ClassEnded:
+		s.joinFailed(ctx, c, events.JoinClassEnded)
 		return nil, conflictErr(msgClassEnded)
 	}
 	return c, nil
+}
+
+// joinFailed records class_join_failed; c is nil for an unknown code.
+func (s *AdminCatalogService) joinFailed(ctx context.Context, c *model.Class, reason string) {
+	e := events.Event{Name: events.ClassJoinFailed, Properties: events.Props{"reason": reason}}
+	if c != nil {
+		e.ClassID = events.ID(c.ID)
+	}
+	s.classes.Emit(ctx, e)
+}
+
+// byRole is the by_role property: the acting user's role.
+func byRole(ctx context.Context) events.Props {
+	p := events.Props{}
+	if a, ok := events.ActorFrom(ctx); ok {
+		p["by_role"] = a.Role
+	}
+	return p
 }
 
 // ---- students and chats
@@ -269,5 +297,6 @@ func (s *AdminCatalogService) RemoveStudent(ctx context.Context, classID, studen
 	if !ok {
 		return valueErr(msgNoStudent)
 	}
+	s.classes.Emit(ctx, events.Event{Name: events.StudentRemoved, ClassID: events.ID(classID), Properties: byRole(ctx)})
 	return nil
 }

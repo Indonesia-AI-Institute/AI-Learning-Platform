@@ -1,0 +1,339 @@
+[
+  {
+    "event_id": "c55143ce-21cb-4d60-8dd4-2dc687a007f0",
+    "name": "user_logged_in",
+    "occurred_at": "2026-12-18T02:49:36.113632+00:00",
+    "source": "api",
+    "role": "admin",
+    "actor": "admin",
+    "run_class": null,
+    "has_task": false,
+    "session_id": "d8638cf4-3869-4881-a9e2-101bce669782",
+    "properties": {
+      "role": "admin"
+    },
+    "written": true
+  },
+  {
+    "event_id": "8dbb2f72-8f69-4b36-82b7-5e79fec39e47",
+    "name": "user_deactivated",
+    "occurred_at": "2026-12-18T02:49:36.649846+00:00",
+    "source": "api",
+    "role": "admin",
+    "actor": "admin",
+    "run_class": null,
+    "has_task": false,
+    "session_id": "d8638cf4-3869-4881-a9e2-101bce669782",
+    "properties": {
+      "by_admin": "560059ec-8171-4e9f-ab26-be5c73fa3236",
+      "target_user_id": "0c1da568-0121-4f39-8a3f-1f7787456e90"
+    },
+    "written": true
+  },
+  {
+    "event_id": "e412485c-2446-43c3-88bd-c4e8dfa5b45d",
+    "name": "user_login_failed",
+    "occurred_at": "2026-12-18T02:49:37.343747+00:00",
+    "source": "api",
+    "role": "student",
+    "actor": "student",
+    "run_class": null,
+    "has_task": false,
+    "session_id": null,
+    "properties": {
+      "reason": "deactivated"
+    },
+    "written": true
+  },
+  {
+    "event_id": "4edd0552-60c4-4ba9-af8b-28290fb91f65",
+    "name": "user_reactivated",
+    "occurred_at": "2026-12-18T02:49:39.965644+00:00",
+    "source": "api",
+    "role": "admin",
+    "actor": "admin",
+    "run_class": null,
+    "has_task": false,
+    "session_id": "d8638cf4-3869-4881-a9e2-101bce669782",
+    "properties": {
+      "by_admin": "560059ec-8171-4e9f-ab26-be5c73fa3236",
+      "target_user_id": "0c1da568-0121-4f39-8a3f-1f7787456e90"
+    },
+    "written": true
+  },
+  {
+    "event_id": "99d4a227-fef7-4d30-86b4-54f867b16782",
+    "name": "user_login_failed",
+    "occurred_at": "2026-12-18T02:49:40.414667+00:00",
+    "source": "api",
+    "role": "student",
+    "actor": "student",
+    "run_class": null,
+    "has_task": false,
+    "session_id": null,
+    "properties": {
+      "reason": "wrong_password"
+    },
+    "written": true
+  },
+  {
+    "event_id": "aba94a43-3276-475c-a568-395064a7ef3f",
+    "name": "user_logged_in",
+    "occurred_at": "2026-12-18T02:49:41.730513+00:00",
+    "source": "api",
+    "role": "student",
+    "actor": "student",
+    "run_class": null,
+    "has_task": false,
+    "session_id": "85d15ff8-ab2a-40ed-8f8e-528d559c5a32",
+    "properties": {
+      "role": "student"
+    },
+    "written": true
+  },
+  {
+    "event_id": "299b86d3-cdd9-4851-91cf-df270a7323b9",
+    "name": "user_logged_in",
+    "occurred_at": "2026-12-18T02:49:42.88115+00:00",
+    "source": "api",
+    "role": "teacher",
+    "actor": "teacher",
+    "run_class": null,
+    "has_task": false,
+    "session_id": "e031314c-0cf1-4b96-bdc3-45f9c594435c",
+    "properties": {
+      "role": "teacher"
+    },
+    "written": true
+  },
+  {
+    "event_id": "07260057-c60d-4290-8667-84ca963dd93e",
+    "name": "class_created",
+    "occurred_at": "2026-12-18T02:49:42.942302+00:00",
+    "source": "api",
+    "role": "teacher",
+    "actor": "teacher",
+    "run_class": true,
+    "has_task": false,
+    "session_id": "e031314c-0cf1-4b96-bdc3-45f9c594435c",
+    "properties": {
+      "by_role": "teacher"
+    },
+    "written": true
+  },
+  {
+    "event_id": "65754e3a-d838-4a0c-9e3a-2bcb96463d4d",
+    "name": "task_created",
+    "occurred_at": "2026-12-18T02:49:42.972011+00:00",
+    "source": "api",
+    "role": "teacher",
+    "actor": "teacher",
+    "run_class": true,
+    "has_task": true,
+    "session_id": "e031314c-0cf1-4b96-bdc3-45f9c594435c",
+    "properties": {
+      "has_image": false,
+      "has_due_date": false,
+      "agent_visibility": "shared"
+    },
+    "written": true
+  },
+  {
+    "event_id": "b6c2e319-de54-49f4-b65a-997ba4b6442a",
+    "name": "invitation_code_generated",
+    "occurred_at": "2026-12-18T02:49:42.980645+00:00",
+    "source": "api",
+    "role": "teacher",
+    "actor": "teacher",
+    "run_class": true,
+    "has_task": false,
+    "session_id": "e031314c-0cf1-4b96-bdc3-45f9c594435c",
+    "properties": {
+      "by_role": "teacher"
+    },
+    "written": true
+  },
+  {
+    "event_id": "1bfeec31-1f6b-44c6-b7f1-c3f070539078",
+    "name": "class_join_failed",
+    "occurred_at": "2026-12-18T02:49:43.690888+00:00",
+    "source": "api",
+    "role": "student",
+    "actor": "student",
+    "run_class": null,
+    "has_task": false,
+    "session_id": "85d15ff8-ab2a-40ed-8f8e-528d559c5a32",
+    "properties": {
+      "reason": "invalid_code"
+    },
+    "written": true
+  },
+  {
+    "event_id": "295ec27e-b09b-4eba-aa2d-a84cff5b623a",
+    "name": "class_joined",
+    "occurred_at": "2026-12-18T02:49:45.700037+00:00",
+    "source": "api",
+    "role": "student",
+    "actor": "student",
+    "run_class": true,
+    "has_task": false,
+    "session_id": "85d15ff8-ab2a-40ed-8f8e-528d559c5a32",
+    "properties": {
+      "class_state": "active"
+    },
+    "written": true
+  },
+  {
+    "event_id": "06e42f97-cc14-489d-975d-5fb9aa05757a",
+    "name": "chat_started",
+    "occurred_at": "2026-12-18T02:49:48.864548+00:00",
+    "source": "api",
+    "role": "student",
+    "actor": "student",
+    "run_class": true,
+    "has_task": true,
+    "session_id": "85d15ff8-ab2a-40ed-8f8e-528d559c5a32",
+    "properties": {
+      "task_id": "15cc9a6f-fcf5-4f03-8bcf-352bb61ae145"
+    },
+    "written": true
+  },
+  {
+    "event_id": "229c02c7-b61a-4438-b448-7532afa7267d",
+    "name": "task_opened",
+    "occurred_at": "2026-12-18T02:49:49.127352+00:00",
+    "source": "api",
+    "role": "student",
+    "actor": "student",
+    "run_class": true,
+    "has_task": true,
+    "session_id": "85d15ff8-ab2a-40ed-8f8e-528d559c5a32",
+    "properties": {
+      "status": "not_started"
+    },
+    "written": true
+  },
+  {
+    "event_id": "29e660b3-524c-4ccd-a781-60a5284a3620",
+    "name": "message_sent",
+    "occurred_at": "2026-12-18T02:49:49.186214+00:00",
+    "source": "api",
+    "role": "student",
+    "actor": "student",
+    "run_class": true,
+    "has_task": true,
+    "session_id": "85d15ff8-ab2a-40ed-8f8e-528d559c5a32",
+    "properties": {
+      "has_image": false,
+      "length_bucket": "50-199"
+    },
+    "written": true
+  },
+  {
+    "event_id": "ce3a1d7b-f8e5-464b-965b-02ddc61a9717",
+    "name": "tutor_reply_completed",
+    "occurred_at": "2026-12-18T02:49:52.516218+00:00",
+    "source": "api",
+    "role": "student",
+    "actor": "student",
+    "run_class": true,
+    "has_task": true,
+    "session_id": "85d15ff8-ab2a-40ed-8f8e-528d559c5a32",
+    "properties": {
+      "total_ms": 3327,
+      "first_token_ms": 2904
+    },
+    "written": true
+  },
+  {
+    "event_id": "f7e05467-9262-4a35-abdb-775dce74a4ff",
+    "name": "task_opened",
+    "occurred_at": "2026-12-18T02:49:52.521491+00:00",
+    "source": "api",
+    "role": "student",
+    "actor": "student",
+    "run_class": true,
+    "has_task": true,
+    "session_id": "85d15ff8-ab2a-40ed-8f8e-528d559c5a32",
+    "properties": {
+      "status": "in_progress"
+    },
+    "written": true
+  },
+  {
+    "event_id": "fa0ba84f-46d4-46aa-ae83-151a8d40d34f",
+    "name": "classification_queued",
+    "occurred_at": "2026-12-18T02:49:54.957995+00:00",
+    "source": "api",
+    "role": "student",
+    "actor": "student",
+    "run_class": true,
+    "has_task": true,
+    "session_id": "85d15ff8-ab2a-40ed-8f8e-528d559c5a32",
+    "properties": {
+      "trigger": "complete_task"
+    },
+    "written": true
+  },
+  {
+    "event_id": "0a0a6d16-d6f0-423c-9d85-924937615d29",
+    "name": "task_completed",
+    "occurred_at": "2026-12-18T02:49:54.958606+00:00",
+    "source": "api",
+    "role": "student",
+    "actor": "student",
+    "run_class": true,
+    "has_task": true,
+    "session_id": "85d15ff8-ab2a-40ed-8f8e-528d559c5a32",
+    "properties": {
+      "prompts": 1,
+      "minutes_active": 0
+    },
+    "written": true
+  },
+  {
+    "event_id": "f8f4a90c-b313-41f1-af04-04bc12fe8789",
+    "name": "user_logged_out",
+    "occurred_at": "2026-12-18T02:49:55.703231+00:00",
+    "source": "api",
+    "role": "student",
+    "actor": "student",
+    "run_class": null,
+    "has_task": false,
+    "session_id": "85d15ff8-ab2a-40ed-8f8e-528d559c5a32",
+    "properties": {
+      "session_minutes": 0
+    },
+    "written": true
+  },
+  {
+    "event_id": "e9590401-d1de-4741-b4f5-690382693f03",
+    "name": "user_logged_out",
+    "occurred_at": "2026-12-18T02:49:55.752227+00:00",
+    "source": "api",
+    "role": "teacher",
+    "actor": "teacher",
+    "run_class": null,
+    "has_task": false,
+    "session_id": "e031314c-0cf1-4b96-bdc3-45f9c594435c",
+    "properties": {
+      "session_minutes": 0
+    },
+    "written": true
+  },
+  {
+    "event_id": "fd7d18c0-144f-4009-84ea-a91e5b717a19",
+    "name": "user_logged_out",
+    "occurred_at": "2026-12-18T02:49:55.835146+00:00",
+    "source": "api",
+    "role": "admin",
+    "actor": "admin",
+    "run_class": null,
+    "has_task": false,
+    "session_id": "d8638cf4-3869-4881-a9e2-101bce669782",
+    "properties": {
+      "session_minutes": 0
+    },
+    "written": true
+  }
+]

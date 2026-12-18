@@ -1,0 +1,176 @@
+{
+  "ok": true,
+  "checks": [
+    {
+      "name": "three temporary accounts",
+      "ok": true,
+      "detail": [
+        "admin",
+        "teacher-a",
+        "student"
+      ]
+    },
+    {
+      "name": "a default tutor agent exists",
+      "ok": true,
+      "detail": "472bb505-5fc0-498c-8f1b-4b81f175e1a9"
+    },
+    {
+      "name": "admin suspends the student",
+      "ok": true,
+      "detail": 200
+    },
+    {
+      "name": "admin reactivates the student",
+      "ok": true,
+      "detail": 200
+    },
+    {
+      "name": "teacher creates the class",
+      "ok": true,
+      "detail": 201
+    },
+    {
+      "name": "teacher creates the task",
+      "ok": true,
+      "detail": 201
+    },
+    {
+      "name": "teacher gets an invitation code",
+      "ok": true,
+      "detail": 200
+    },
+    {
+      "name": "the student is enrolled",
+      "ok": true
+    },
+    {
+      "name": "one tutor reply stored",
+      "ok": true,
+      "detail": "COMPLETED|223"
+    },
+    {
+      "name": "every event of the run was written by the worker",
+      "ok": true,
+      "detail": {
+        "missing": [],
+        "total": 22
+      }
+    },
+    {
+      "name": "sign-in refusals keep their reasons (deactivated, wrong_password)",
+      "ok": true,
+      "detail": [
+        {
+          "reason": "deactivated"
+        },
+        {
+          "reason": "wrong_password"
+        }
+      ]
+    },
+    {
+      "name": "three sign-ins and three sign-outs, each with a session",
+      "ok": true,
+      "detail": {
+        "in": 3,
+        "out": 3
+      }
+    },
+    {
+      "name": "the student's events after sign-in share one session_id",
+      "ok": true,
+      "detail": [
+        "85d15ff8-ab2a-40ed-8f8e-528d559c5a32"
+      ]
+    },
+    {
+      "name": "admin actions name the admin and the account",
+      "ok": true
+    },
+    {
+      "name": "wrong code: class_join_failed invalid_code",
+      "ok": true
+    },
+    {
+      "name": "class_joined: active",
+      "ok": true
+    },
+    {
+      "name": "message_sent: a length bucket, no text",
+      "ok": true,
+      "detail": {
+        "has_image": false,
+        "length_bucket": "50-199"
+      }
+    },
+    {
+      "name": "tutor_reply_completed: timings",
+      "ok": true,
+      "detail": {
+        "total_ms": 3327,
+        "first_token_ms": 2904
+      }
+    },
+    {
+      "name": "classification_queued: complete_task, the student",
+      "ok": true
+    },
+    {
+      "name": "task_completed: prompts 1",
+      "ok": true,
+      "detail": {
+        "prompts": 1,
+        "minutes_active": 0
+      }
+    },
+    {
+      "name": "every event is from the API",
+      "ok": true,
+      "detail": [
+        "api"
+      ]
+    },
+    {
+      "name": "no content in any property (message, password, email, title)",
+      "ok": true
+    },
+    {
+      "name": "no ICAP call: the job stored \"no model\"",
+      "ok": true,
+      "detail": "pending|no_model"
+    },
+    {
+      "name": "no console errors",
+      "ok": true,
+      "detail": []
+    }
+  ],
+  "logout": {
+    "student": "ui",
+    "teacher": "ui",
+    "admin": "ui"
+  },
+  "event_counts": {
+    "user_logged_in": 3,
+    "user_deactivated": 1,
+    "user_login_failed": 2,
+    "user_reactivated": 1,
+    "class_created": 1,
+    "task_created": 1,
+    "invitation_code_generated": 1,
+    "class_join_failed": 1,
+    "class_joined": 1,
+    "chat_started": 1,
+    "task_opened": 2,
+    "message_sent": 1,
+    "tutor_reply_completed": 1,
+    "classification_queued": 1,
+    "task_completed": 1,
+    "user_logged_out": 3
+  },
+  "icap_job": "pending|no_model",
+  "icap_restored": "UPDATE 1\nnvidia/nemotron-3-ultra-550b-a55b:free",
+  "cleanup_class_left": "DELETE 1\n0",
+  "events_deleted": "22"
+}

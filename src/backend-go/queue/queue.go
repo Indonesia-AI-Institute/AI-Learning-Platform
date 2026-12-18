@@ -44,6 +44,9 @@ const (
 	// TypeGradeEssay grades one literacy essay answer (PRD p.17, WP-7);
 	// payload GradeEssay.
 	TypeGradeEssay = "grade_essay"
+	// TypeAnalyticsEvent writes one analytics event (PRD p.35, WP-11) on
+	// the low queue; payload events.Event.
+	TypeAnalyticsEvent = "analytics:event"
 )
 
 // Sources: who enqueued a task (PRD p.38, SC-8). Sent as the task's
@@ -88,6 +91,9 @@ var typeLimits = map[string]limits{
 	TypeClassifyChat: {ClassifyChatRetries, 5 * time.Minute},
 	// Invalid output is retried up to 3 times (PRD p.17, D-029).
 	TypeGradeEssay: {GradeEssayRetries, 2 * time.Minute},
+	// One insert; a failing database gets a few tries, then the event is
+	// dropped (D-040 Q-3).
+	TypeAnalyticsEvent: {5, 10 * time.Second},
 }
 
 var defaultLimits = limits{3, 10 * time.Minute}
@@ -183,4 +189,14 @@ func WaitForRedis(ctx context.Context, rdb redis.UniversalClient) error {
 		}
 		wait = min(wait*2, 30*time.Second)
 	}
+}
+
+// Attempt is which run of its task this is, from 1: retries done plus
+// one. Outside a worker it is 1.
+func Attempt(ctx context.Context) int {
+	n, ok := asynq.GetRetryCount(ctx)
+	if !ok {
+		return 1
+	}
+	return n + 1
 }

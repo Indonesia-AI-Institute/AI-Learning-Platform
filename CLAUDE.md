@@ -230,6 +230,11 @@ don't "fix" them without a product decision:
   Chat model's "Accepts images" is on in Admin Settings (D-012, D-027);
   otherwise it gets their captions. The same switch lets students attach
   images to a message (WP-9, D-031).
+- **Analytics events are recorded, not shown.** Every PRD catalog event
+  goes to `analytics_events` through the `low` queue (WP-11, D-040; see
+  `src/backend-go/README.md` "Analytics events"); the success metrics are
+  reference SQL in that README, with no API or screen until a decision
+  after the pilot.
 - **No rate limiting anywhere** (login, register, chat streaming). Needs a
   library choice and real limit values, not a quick patch.
 

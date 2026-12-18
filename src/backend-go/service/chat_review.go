@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/events"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/model"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/repository"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/utils"
@@ -26,6 +27,7 @@ const (
 )
 
 type ChatReviewService struct {
+	events.Hook
 	repo    repository.ChatReviewRepository
 	classes repository.ClassRepository
 	now     func() time.Time
@@ -75,7 +77,8 @@ func (s *ChatReviewService) review(ctx context.Context, u *model.User, chatID uu
 // still Pending; each save is kept in the history. The AI result is never
 // touched (I-10).
 func (s *ChatReviewService) Revise(ctx context.Context, u *model.User, chatID uuid.UUID, level, reason string) (*repository.ChatReview, error) {
-	if _, err := s.review(ctx, u, chatID, MsgReviseOwner); err != nil {
+	before, err := s.review(ctx, u, chatID, MsgReviseOwner)
+	if err != nil {
 		return nil, err
 	}
 	l, ok := model.ParseICAPLevel(level)
@@ -89,5 +92,21 @@ func (s *ChatReviewService) Revise(ctx context.Context, u *model.User, chatID uu
 	if err := s.repo.Revise(ctx, chatID, l, reason, u.ID, s.now()); err != nil {
 		return nil, err
 	}
+	// from_level is the level the teacher saw: their earlier revision, or
+	// the AI's (empty while it is Pending).
+	from := ""
+	if lv := before.Chat.EffectiveLevel; lv != nil {
+		from = string(*lv)
+	} else if lv := before.Chat.TeacherLevel; lv != nil {
+		from = string(*lv)
+	} else if lv := before.Chat.AILevel; lv != nil {
+		from = string(*lv)
+	}
+	p := events.Props{"to_level": string(l)}
+	if from != "" {
+		p["from_level"] = from
+	}
+	s.Emit(ctx, events.Event{Name: events.ClassificationRevised, ClassID: events.ID(before.ClassID),
+		TaskID: events.ID(before.Chat.TaskID), Properties: p})
 	return s.repo.Review(ctx, chatID)
 }

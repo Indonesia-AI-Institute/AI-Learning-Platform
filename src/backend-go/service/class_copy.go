@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/rs/zerolog/log"
 
+	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/events"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/model"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/repository"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/repository/storage"
@@ -97,6 +98,8 @@ func (s *ClassCopyService) Copy(ctx context.Context, user *model.User, sourceID 
 		s.remove(ctx, copied)
 		return nil, err
 	}
+	s.classes.Emit(ctx, events.Event{Name: events.ClassCopied, ClassID: events.ID(plan.Class.ID),
+		Properties: events.Props{"by_role": user.Role.APIValue(), "source_class_id": sourceID.String()}})
 	return plan.Class, nil
 }
 

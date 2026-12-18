@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/rs/zerolog/log"
 
+	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/events"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/model"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/repository"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/utils"
@@ -15,6 +16,8 @@ import (
 // SessionService runs the chats: one per student per task (PRD p.6,
 // D-024), with a derived status (PRD p.7).
 type SessionService struct {
+	// Hook also records the task end's events (TaskEndService).
+	events.Hook
 	sessions    repository.SessionRepository
 	tasks       repository.TaskRepository
 	classes     repository.ClassRepository
@@ -47,7 +50,7 @@ func (s *SessionService) SetChatQueuer(q ChatQueuer) { s.queuer = q }
 // finish is what follows a chat's completion, by the student or the task's
 // end: its analytics are summed up and it is queued for classification.
 // Neither fails the completion, which has already happened.
-func (s *SessionService) finish(ctx context.Context, chat *model.ChatSession) {
+func (s *SessionService) finish(ctx context.Context, chat *model.ChatSession, class *model.Class) {
 	if s.analytics != nil {
 		if err := s.analytics.Finalize(ctx, chat); err != nil {
 			log.Error().Err(err).Str("chat_id", chat.ID.String()).Msg("chat.finalize_failed")
@@ -55,7 +58,21 @@ func (s *SessionService) finish(ctx context.Context, chat *model.ChatSession) {
 	}
 	if err := s.queuer.QueueChat(ctx, chat.ID); err != nil {
 		log.Error().Err(err).Str("chat_id", chat.ID.String()).Msg("chat.queue_failed")
+		return
 	}
+	// A chat the task's end locked was queued by the ended-task check
+	// (SC-8): the scheduler's event, though the worker runs it.
+	trigger, source := events.TriggerCompleteTask, ""
+	if chat.CompletedBy != nil && *chat.CompletedBy == model.CompletedByTaskEnd {
+		trigger, source = events.TriggerEndedTaskCheck, events.SourceScheduler
+	}
+	e := events.Event{Name: events.ClassificationQueued, UserID: events.ID(chat.StudentID),
+		Role: model.RoleStudent.APIValue(), TaskID: events.ID(chat.TaskID), Source: source,
+		Properties: events.Props{"trigger": trigger}}
+	if class != nil {
+		e.ClassID = events.ID(class.ID)
+	}
+	s.Emit(ctx, e)
 }
 
 // ChatView is a chat with what the screens show about it.
@@ -255,6 +272,10 @@ func (s *SessionService) Start(ctx context.Context, user *model.User, taskID uui
 	if err != nil {
 		return nil, false, err
 	}
+	if created {
+		s.Emit(ctx, events.Event{Name: events.ChatStarted, ClassID: events.ID(class.ID), TaskID: events.ID(taskID),
+			Properties: events.Props{"task_id": taskID.String()}})
+	}
 	v, err := s.view(ctx, chat, task, class)
 	return v, created, err
 }
@@ -332,8 +353,18 @@ func (s *SessionService) Complete(ctx context.Context, user *model.User, id uuid
 	if chat, err = s.sessions.Get(ctx, id); err != nil {
 		return nil, err
 	}
-	s.finish(context.WithoutCancel(ctx), chat)
-	return s.view(ctx, chat, task, class)
+	s.finish(context.WithoutCancel(ctx), chat, class)
+	v, err = s.view(ctx, chat, task, class)
+	if err != nil {
+		return nil, err
+	}
+	minutes := 0
+	if chat.CompletedAt != nil {
+		minutes = events.Minutes(chat.CompletedAt.Sub(chat.CreatedAt).Seconds())
+	}
+	s.Emit(ctx, events.Event{Name: events.TaskCompleted, ClassID: events.ID(class.ID), TaskID: events.ID(task.ID),
+		Properties: events.Props{"prompts": v.Prompts, "minutes_active": minutes}})
+	return v, nil
 }
 
 // SaveContextSummary stores the summary of a chat's oldest turns, up to

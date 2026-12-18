@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/rs/zerolog/log"
 
+	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/events"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/model"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/repository"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/repository/agent"
@@ -64,6 +65,7 @@ const (
 )
 
 type ConversationService struct {
+	events.Hook
 	sessions   *SessionService
 	history    repository.ChatHistoryRepository
 	agents     *agent.Registry
@@ -91,6 +93,9 @@ type tutorTurn struct {
 	ag     agent.Agent
 	images []uuid.UUID
 	web    webSwitch
+	// classID is the task's class, for the chat's analytics events; nil
+	// when the task was not read.
+	classID *uuid.UUID
 }
 
 // Summarizer asks the Chat model for a reply to msgs, for the summary of a
@@ -183,7 +188,7 @@ func (c *ConversationService) taskAgent(ctx context.Context, user *model.User, s
 	}
 	tutor, err := c.tutors.Resolve(ctx, &task.AgentID)
 	if err != nil || tutor == nil {
-		return &tutorTurn{ag: base}, err
+		return &tutorTurn{ag: base, classID: events.ID(task.ClassID)}, err
 	}
 	class, err := c.sessions.classes.Get(ctx, task.ClassID)
 	if err != nil {
@@ -201,7 +206,7 @@ func (c *ConversationService) taskAgent(ctx context.Context, user *model.User, s
 		pc.ClassName = class.Name
 	}
 	return &tutorTurn{ag: prompted.WithPrompt(AssemblePrompt(tutor, pc)), images: images,
-		web: webSwitch{search: tutor.WebSearch, fetch: tutor.WebFetch}}, nil
+		web: webSwitch{search: tutor.WebSearch, fetch: tutor.WebFetch}, classID: events.ID(task.ClassID)}, nil
 }
 
 // trimContext keeps the newest messages whose estimated size fits.
@@ -364,6 +369,9 @@ type SessionStream struct {
 	// before "done" and saved with the reply; extra is the rounds' usage.
 	sources model.Sources
 	extra   llm.Usage
+	// sess and turn name the chat in the reply's analytics events.
+	sess *model.ChatSession
+	turn *tutorTurn
 }
 
 // Sources are the reply's web sources; nil when it used none.
@@ -401,7 +409,35 @@ func (c *ConversationService) StartSessionStream(ctx context.Context, user *mode
 			return nil, err
 		}
 	}
+	c.Emit(ctx, chatEvent(events.MessageSent, sess, tt, events.Props{
+		"length_bucket": events.LengthBucket(utf8.RuneCountInString(content)), "has_image": len(imageIDs) > 0}))
 	return c.reply(ctx, sess, tt)
+}
+
+// chatEvent is an event of a chat turn: the chat's task and class.
+func chatEvent(name string, sess *model.ChatSession, tt *tutorTurn, p events.Props) events.Event {
+	e := events.Event{Name: name, TaskID: events.ID(sess.TaskID), Properties: p}
+	if tt != nil {
+		e.ClassID = tt.classID
+	}
+	return e
+}
+
+// replyEnded records a tutor reply that did not complete: stopped when
+// the student left (the request's context ended), else failed.
+func (c *ConversationService) replyEnded(ctx context.Context, sess *model.ChatSession, tt *tutorTurn, provider string, err error, clientGone bool) {
+	name, code := events.TutorReplyFailed, events.ReplyProviderError
+	switch {
+	case clientGone || ctx.Err() != nil:
+		name, code = events.TutorReplyStopped, events.ReplyClientGone
+	case errors.Is(err, ErrTutorTimeout):
+		code = events.ReplyTimeout
+	}
+	p := events.Props{"error_code": code}
+	if provider != "" {
+		p["provider_type"] = provider
+	}
+	c.Emit(ctx, chatEvent(name, sess, tt, p))
 }
 
 // RetrySessionStream asks the tutor again for the message already stored,
@@ -474,11 +510,13 @@ func (c *ConversationService) reply(ctx context.Context, sess *model.ChatSession
 			tools = c.useTools(ctx, tu, msgs, w)
 			if ctx.Err() != nil {
 				c.abort(db, assistant.ID)
+				c.replyEnded(ctx, sess, tt, "", ctx.Err(), true)
 				return nil, ctx.Err()
 			}
 		}
 	}
-	out := &SessionStream{c: c, assistantID: assistant.ID, started: started, sources: tools.sources, extra: tools.usage}
+	out := &SessionStream{c: c, assistantID: assistant.ID, started: started, sources: tools.sources, extra: tools.usage,
+		sess: sess, turn: tt}
 	if tools.answer != nil {
 		out.stream, out.release = &textStream{resp: tools.answer}, func() {}
 		return out, nil
@@ -497,8 +535,9 @@ func (c *ConversationService) reply(ctx context.Context, sess *model.ChatSession
 		}
 		c.abort(db, assistant.ID)
 		if timedOut {
-			return nil, ErrTutorTimeout
+			err = ErrTutorTimeout
 		}
+		c.replyEnded(ctx, sess, tt, "", err, false)
 		return nil, err
 	}
 	out.stream, out.release = stream, release
@@ -547,6 +586,8 @@ func (s *SessionStream) Run(ctx context.Context, emit func(token string) error) 
 	var full, buf []byte
 	var usage llm.Usage
 	var finish *string
+	var provider string
+	firstToken := -1
 
 	flush := func() {
 		if len(buf) == 0 {
@@ -557,9 +598,10 @@ func (s *SessionStream) Run(ctx context.Context, emit func(token string) error) 
 		}
 		buf = buf[:0]
 	}
-	fail := func(err error) error {
+	fail := func(err error, clientGone bool) error {
 		flush()
 		s.c.abort(db, s.assistantID)
+		s.c.replyEnded(ctx, s.sess, s.turn, provider, err, clientGone)
 		return err
 	}
 
@@ -569,18 +611,22 @@ func (s *SessionStream) Run(ctx context.Context, emit func(token string) error) 
 			break
 		}
 		if err != nil {
-			return fail(err)
+			return fail(err, false)
 		}
 		switch ev.Type {
 		case "start":
+			provider = ev.Provider
 			if err := h.Update(db, s.assistantID, map[string]any{"model_name": ev.Model, "provider_name": ev.Provider}); err != nil {
-				return fail(err)
+				return fail(err, false)
 			}
 		case "token":
+			if firstToken < 0 {
+				firstToken = int(time.Since(s.started).Milliseconds())
+			}
 			full = append(full, ev.Content...)
 			buf = append(buf, ev.Content...)
 			if err := emit(ev.Content); err != nil {
-				return fail(err)
+				return fail(err, true)
 			}
 			if utf8.RuneCount(buf) >= flushChars {
 				flush()
@@ -603,7 +649,18 @@ func (s *SessionStream) Run(ctx context.Context, emit func(token string) error) 
 	if len(s.sources) > 0 {
 		cols["sources"] = s.sources
 	}
-	return h.Update(db, s.assistantID, cols)
+	if err := h.Update(db, s.assistantID, cols); err != nil {
+		return err
+	}
+	if s.sess != nil {
+		total := int(time.Since(s.started).Milliseconds())
+		if firstToken < 0 {
+			firstToken = total
+		}
+		s.c.Emit(ctx, chatEvent(events.TutorReplyCompleted, s.sess, s.turn,
+			events.Props{"first_token_ms": firstToken, "total_ms": total}))
+	}
+	return nil
 }
 
 // pyJSONSpacing writes a one-key object the way Python's json.dumps does

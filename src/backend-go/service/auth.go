@@ -3,10 +3,12 @@ package service
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
+	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/events"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/model"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/repository"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/utils"
@@ -31,6 +33,7 @@ type RegisterInput struct {
 }
 
 type AuthService struct {
+	events.Hook
 	users     repository.UserRepository
 	blacklist repository.TokenBlacklistRepository
 	jwt       *utils.JWT
@@ -86,6 +89,8 @@ func (s *AuthService) Register(ctx context.Context, in RegisterInput) (*model.Us
 	if err := createUser(ctx, s.users, u); err != nil {
 		return nil, err
 	}
+	s.Emit(ctx, events.Event{Name: events.RegistrationSubmitted, UserID: events.ID(u.ID), Role: u.Role.APIValue(),
+		Properties: events.Props{"requested_role": u.Role.APIValue()}})
 	return u, nil
 }
 
@@ -98,19 +103,44 @@ func (s *AuthService) Login(ctx context.Context, email, password string) (string
 	}
 	if u == nil {
 		utils.CheckPassword(password, dummyPasswordHash)
+		s.Emit(ctx, events.Event{Name: events.UserLoginFailed, Anonymous: true,
+			Properties: events.Props{"reason": events.LoginUnknownEmail}})
 		return "", nil, valueErr("Invalid email or password")
 	}
 	if u.IsDeleted {
+		// A removed account is as closed as a suspended one; the PRD's
+		// reasons have no separate code for it.
+		s.loginFailed(ctx, u, events.LoginDeactivated)
 		return "", nil, valueErr("User account is inactive")
 	}
 	if !utils.CheckPassword(password, u.HashedPassword) {
+		s.loginFailed(ctx, u, events.LoginWrongPassword)
 		return "", nil, valueErr("Invalid email or password")
 	}
 	if u.Status != model.StatusActive {
+		s.loginFailed(ctx, u, loginStatusReason[u.Status])
 		return "", nil, &AccountStatusError{Status: u.Status}
 	}
-	token, err := s.jwt.CreateAccessToken(u.ID.String(), u.Role.APIValue())
-	return token, u, err
+	token, sid, err := s.jwt.CreateAccessToken(u.ID.String(), u.Role.APIValue())
+	if err != nil {
+		return "", nil, err
+	}
+	s.Emit(ctx, events.Event{Name: events.UserLoggedIn, UserID: events.ID(u.ID), Role: u.Role.APIValue(),
+		SessionID: &sid, Properties: events.Props{"role": u.Role.APIValue()}})
+	return token, u, nil
+}
+
+// loginStatusReason is user_login_failed.reason for an account that is
+// not active. The PRD calls SUSPENDED "deactivated" (D-038).
+var loginStatusReason = map[model.UserStatus]string{
+	model.StatusPending:   events.LoginPending,
+	model.StatusRejected:  events.LoginRejected,
+	model.StatusSuspended: events.LoginDeactivated,
+}
+
+func (s *AuthService) loginFailed(ctx context.Context, u *model.User, reason string) {
+	s.Emit(ctx, events.Event{Name: events.UserLoginFailed, UserID: events.ID(u.ID), Role: u.Role.APIValue(),
+		Properties: events.Props{"reason": reason}})
 }
 
 // ChangePassword replaces the user's password after checking the current
@@ -126,43 +156,65 @@ func (s *AuthService) ChangePassword(ctx context.Context, u *model.User, current
 	if err != nil {
 		return err
 	}
-	return s.users.Update(ctx, u, map[string]any{"hashed_password": hash, "must_change_password": false})
+	forced := u.MustChangePassword
+	if err := s.users.Update(ctx, u, map[string]any{"hashed_password": hash, "must_change_password": false}); err != nil {
+		return err
+	}
+	s.Emit(ctx, events.Event{Name: events.PasswordChanged, Properties: events.Props{"forced": forced}})
+	return nil
 }
 
+// Logout revokes token. user_logged_out is recorded for a token that
+// still decodes, with the minutes since it was issued.
 func (s *AuthService) Logout(ctx context.Context, token string) error {
-	return s.blacklist.Add(ctx, token)
+	if err := s.blacklist.Add(ctx, token); err != nil {
+		return err
+	}
+	claims, err := s.jwt.DecodeAccessToken(token)
+	if err != nil || claims.IssuedAt == nil {
+		return nil
+	}
+	e := events.Event{Name: events.UserLoggedOut, Role: claims.Role, SessionID: claims.Sid(),
+		Properties: events.Props{"session_minutes": events.Minutes(time.Since(claims.IssuedAt.Time).Seconds())}}
+	if id, err := uuid.Parse(claims.Subject); err == nil {
+		e.UserID = &id
+	}
+	s.Emit(ctx, e)
+	return nil
 }
 
 // Authenticate resolves a token to its user the way the Python
 // get_current_user dependency does, returning its 401 detail on failure.
-func (s *AuthService) Authenticate(ctx context.Context, token string) (*model.User, string, error) {
+//
+// It also returns the token's claims, for the analytics actor (sid).
+func (s *AuthService) Authenticate(ctx context.Context, token string) (*model.User, *utils.AccessClaims, string, error) {
 	if token == "" {
-		return nil, "Not authenticated", nil
+		return nil, nil, "Not authenticated", nil
 	}
 	revoked, err := s.blacklist.IsBlacklisted(ctx, token)
 	if err != nil {
-		return nil, "", err
+		return nil, nil, "", err
 	}
 	if revoked {
-		return nil, "Token has been revoked", nil
+		return nil, nil, "Token has been revoked", nil
 	}
 	claims, err := s.jwt.DecodeAccessToken(token)
 	if err != nil {
-		return nil, "Invalid or expired token", nil
+		return nil, nil, "Invalid or expired token", nil
 	}
 	if claims.Subject == "" {
-		return nil, "Invalid token payload", nil
+		return nil, nil, "Invalid token payload", nil
 	}
 	id, err := uuid.Parse(claims.Subject)
 	if err != nil {
-		return nil, "User not found or inactive", nil
+		return nil, nil, "User not found or inactive", nil
 	}
 	u, err := s.users.Get(ctx, id)
 	if err != nil {
-		return nil, "", err
+		return nil, nil, "", err
 	}
 	if u == nil || u.IsDeleted {
-		return nil, "User not found or inactive", nil
+		return nil, nil, "User not found or inactive", nil
 	}
-	return u, "", nil
+	return u, claims, "", nil
 }

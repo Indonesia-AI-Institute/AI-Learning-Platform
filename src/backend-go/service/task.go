@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/events"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/model"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/repository"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/utils"
@@ -46,6 +47,7 @@ type TaskEnds interface {
 // TaskService is a class's tasks, for its owner, an admin (both manage
 // them) and its enrolled students (who read them).
 type TaskService struct {
+	events.Hook
 	tasks        repository.TaskRepository
 	classes      repository.ClassRepository
 	enrollments  repository.EnrollmentRepository
@@ -185,7 +187,22 @@ func (s *TaskService) Create(ctx context.Context, user *model.User, classID uuid
 			return nil, err
 		}
 	}
+	s.taskEvent(ctx, events.TaskCreated, t)
 	return t, nil
+}
+
+// taskEvent records a task write with the task's shape (PRD p.37).
+func (s *TaskService) taskEvent(ctx context.Context, name string, t *model.Task) {
+	p := events.Props{
+		"has_image":    t.Description != nil && strings.Contains(*t.Description, "<img"),
+		"has_due_date": t.DueDate != nil,
+	}
+	if s.agents != nil {
+		if v := s.agents.Visibility(ctx, t.AgentID); v != "" {
+			p["agent_visibility"] = v
+		}
+	}
+	s.Emit(ctx, events.Event{Name: name, ClassID: events.ID(t.ClassID), TaskID: events.ID(t.ID), Properties: p})
 }
 
 // ListByClass is the class's tasks, newest first.
@@ -226,6 +243,14 @@ func (s *TaskService) Detail(ctx context.Context, user *model.User, id uuid.UUID
 	views := []TaskView{{Task: *t, Class: class}}
 	if err := s.withMy(ctx, user, views, class); err != nil {
 		return nil, err
+	}
+	if user.Role == model.RoleStudent {
+		e := events.Event{Name: events.TaskOpened, ClassID: events.ID(t.ClassID), TaskID: events.ID(t.ID),
+			Properties: events.Props{}}
+		if my := views[0].My; my != nil {
+			e.Properties["status"] = string(my.Status)
+		}
+		s.Emit(ctx, e)
 	}
 	return &views[0], nil
 }
@@ -293,13 +318,15 @@ func (s *TaskService) Update(ctx context.Context, user *model.User, id uuid.UUID
 			return nil, err
 		}
 	}
+	s.taskEvent(ctx, events.TaskUpdated, t)
 	return t, nil
 }
 
 // Delete removes the task with its chats and images (the schema's
 // cascades), then the images' objects.
 func (s *TaskService) Delete(ctx context.Context, user *model.User, id uuid.UUID) error {
-	if _, _, err := s.Owned(ctx, user, id); err != nil {
+	t, _, err := s.Owned(ctx, user, id)
+	if err != nil {
 		return err
 	}
 	var keys []string
@@ -329,5 +356,6 @@ func (s *TaskService) Delete(ctx context.Context, user *model.User, id uuid.UUID
 			f.RemoveObjects(ctx, other[i])
 		}
 	}
+	s.taskEvent(ctx, events.TaskDeleted, t)
 	return nil
 }

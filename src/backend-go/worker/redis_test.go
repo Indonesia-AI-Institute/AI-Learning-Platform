@@ -19,7 +19,7 @@ func TestRedisPingEndToEnd(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
-		done <- Run(ctx, NewServer(rdb, Config{Concurrency: 2, ShutdownTimeout: 5 * time.Second}), NewMux(&fakeSweeper{}, &fakeEnder{}, &fakeClassifier{}, &fakeGrader{}))
+		done <- Run(ctx, NewServer(rdb, Config{Concurrency: 2, ShutdownTimeout: 5 * time.Second}), NewMux(&fakeSweeper{}, &fakeEnder{}, &fakeClassifier{}, &fakeGrader{}, &fakeWriter{}))
 	}()
 	defer func() { cancel(); <-done }()
 

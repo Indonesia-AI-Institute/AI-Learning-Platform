@@ -30,6 +30,7 @@ repository/llm/              every AI call, over github.com/voocel/litellm (PRD 
                              Completions via its compat provider (openai, gemini, custom), openrouter,
                              anthropic; task images as inline image blocks (D-012)
 repository/agent/            direct and socratic tutors; prompts/ embeds their YAML
+events/                      analytics events (WP-11): the PRD's catalog, the envelope, Emit
 model/                       entities (the Alembic schema) and response bodies
 utils/                       config, DB, JWT, passwords, pydantic-compatible validation and JSON
 utils/guardrail/             keyword banlist
@@ -521,6 +522,88 @@ redirects, uses no proxy, reads only HTML or plain text up to the size
 limit, honours robots.txt (`AILearningPlatformBot`) when on, and gives the
 tutor at most 20,000 characters. A reader service gets the URL only after
 the same check.
+
+## Analytics events (PRD p.35–38, EVT, METRICS; WP-11, D-040)
+
+Every event in the PRD's catalog (43 names, `events/catalog.go`) is
+recorded on the server; the web app sends nothing. A service embeds
+`events.Hook` and calls `Emit` after the action succeeded; `main.go` gives
+the API's services an emitter with source `api` and the worker's (task
+end, ICAP, essays) one with source `worker`. The task end's events are the
+scheduler's (`events.WithSource`, SC-8). Without an emitter `Emit` does
+nothing, so tests need no wiring.
+
+- **Never in the way.** `Emit` validates, then enqueues in a goroutine with
+  a 500 ms limit and a context that outlives the request. A refused or
+  unqueued event is logged by name only (`analytics.event_dropped`,
+  `analytics.event_not_queued`) and lost; the action is never failed or
+  slowed.
+- **One row per event.** Each event is its own `analytics:event` task on
+  the `low` queue (ID `analytics_event:<event_id>`, kept 10 minutes,
+  5 retries, 10 s). The worker re-validates it and inserts it with
+  `ON CONFLICT (event_id) DO NOTHING`; a bad payload is dropped, not
+  retried, and a write that fails on the last try is dropped.
+- **No content.** A property must be in the event's catalog entry with
+  its type; a property named like content (`reason`, `prompt`) must have a
+  closed set of codes (`events.Codes`). Message text, answers, reasons,
+  passwords, names and file names are never recorded
+  (`TestNoContentProperties`).
+- **Envelope.** `user_id`, `role` and `session_id` come from the signed-in
+  user (the auth middleware puts them on the request's context); a job's
+  events name the chat's or attempt's student. `session_id` is the access
+  token's `sid` claim, new at each sign-in; a token from before WP-11 has
+  none. A failed sign-in with an unknown email has no user.
+- **Buckets** (`events/buckets.go`, D-040 Q-5): `length_bucket` 1-49,
+  50-199, 200-999, 1000+ characters; `size_bucket` <100KB, 100KB-1MB,
+  1-10MB, 10MB+.
+- **Not recorded:** a stuck chat re-queued by the ended-task check's sweep
+  or after the ICAP settings change (the PRD's `trigger` has no code for
+  them); the `.env.be` provider import at start-up.
+
+Rows are kept indefinitely (PRD p.33). Reference SQL for the PRD's success
+metrics; formulas and targets are set after the pilot (D-040 Q-2):
+
+```sql
+-- 1. Share of enrolled students who start each task.
+SELECT t.id, t.title,
+       count(DISTINCT e.user_id)::float
+         / NULLIF((SELECT count(*) FROM enrollments n WHERE n.class_id = t.class_id), 0) AS start_rate
+FROM tasks t
+LEFT JOIN analytics_events e ON e.task_id = t.id AND e.name = 'chat_started'
+GROUP BY t.id;
+
+-- 2. Share of started chats that are completed (by the student).
+SELECT task_id,
+       count(DISTINCT user_id) FILTER (WHERE name = 'task_completed')::float
+         / NULLIF(count(DISTINCT user_id) FILTER (WHERE name = 'chat_started'), 0) AS completion_rate
+FROM analytics_events
+WHERE name IN ('chat_started', 'task_completed')
+GROUP BY task_id;
+
+-- 3. Share of chats Constructive or Interactive, per class (the level
+--    teachers see, from the chats themselves).
+SELECT t.class_id,
+       avg((s.effective_level IN ('constructive', 'interactive'))::int) AS ci_share
+FROM chat_sessions s JOIN tasks t ON t.id = s.task_id
+WHERE s.effective_level IS NOT NULL
+GROUP BY t.class_id;
+
+-- 4. Share of AI classifications and essay grades left unrevised. A
+--    revision event names the teacher, not the chat, so this reads the
+--    records.
+SELECT avg((teacher_level IS NULL)::int) AS icap_unrevised
+FROM chat_sessions WHERE ai_level IS NOT NULL;
+SELECT avg((revised_score IS NULL)::int) AS essays_unrevised
+FROM literacy_answers WHERE q_type = 'ESSAY' AND ai_score IS NOT NULL;
+
+-- 5. Time from task end to AI status Ready, for chats the end locked.
+SELECT r.task_id, avg(r.occurred_at - e.occurred_at) AS to_ready
+FROM analytics_events e
+JOIN analytics_events r ON r.task_id = e.task_id AND r.name = 'classification_ready'
+                       AND r.occurred_at >= e.occurred_at
+WHERE e.name = 'task_ended'
+GROUP BY r.task_id;
+```
 
 ## Adding a route
 

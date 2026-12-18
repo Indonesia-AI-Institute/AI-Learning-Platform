@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/rs/zerolog/log"
 
+	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/events"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/model"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/queue"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/repository"
@@ -68,12 +69,15 @@ func (s *TaskEndService) Process(ctx context.Context, taskID uuid.UUID) (int, er
 		return 0, err
 	}
 	for i := range chats {
-		s.chats.finish(ctx, &chats[i])
+		s.chats.finish(ctx, &chats[i], class)
 	}
 	now := s.now()
 	if err := s.tasks.SetEndProcessed(ctx, task.ID, &now); err != nil {
 		return len(chats), err
 	}
+	// The ended-task check's event (SC-8), run in the worker.
+	s.chats.Emit(events.WithSource(ctx, events.SourceScheduler), events.Event{Name: events.TaskEnded,
+		ClassID: events.ID(class.ID), TaskID: events.ID(task.ID), Properties: events.Props{"chats_locked": len(chats)}})
 	return len(chats), nil
 }
 

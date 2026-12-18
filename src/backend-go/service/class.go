@@ -6,6 +6,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/events"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/model"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/repository"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/utils"
@@ -36,6 +37,9 @@ const (
 // ClassService is classes for the teacher routes and the admin screens:
 // admins manage every class, teachers their own (PRD p.3).
 type ClassService struct {
+	// Hook also records the copy, invitation and removal events
+	// (ClassCopyService, AdminCatalogService).
+	events.Hook
 	classes     repository.ClassRepository
 	users       repository.UserRepository
 	enrollments repository.EnrollmentRepository
@@ -120,6 +124,8 @@ func (s *ClassService) Create(ctx context.Context, user *model.User, in ClassInp
 	if err := s.classes.Create(ctx, c); err != nil {
 		return nil, err
 	}
+	s.Emit(ctx, events.Event{Name: events.ClassCreated, ClassID: events.ID(c.ID),
+		Properties: events.Props{"by_role": user.Role.APIValue()}})
 	return c, nil
 }
 

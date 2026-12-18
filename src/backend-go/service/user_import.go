@@ -14,6 +14,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
+	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/events"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/model"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/utils"
 )
@@ -359,8 +360,8 @@ func (s *UserAdminService) Import(ctx context.Context, text string) (*ImportOutc
 				// imported account behaves identically: active, with a
 				// generated password it must replace at first sign-in.
 				id := rows[i].IDNumber
-				_, password, err := s.Create(ctx, RegisterInput{FullName: rows[i].FullName,
-					Email: rows[i].Email, Role: rows[i].Role, IDNumber: &id, Password: rows[i].Password})
+				_, password, err := s.create(ctx, RegisterInput{FullName: rows[i].FullName,
+					Email: rows[i].Email, Role: rows[i].Role, IDNumber: &id, Password: rows[i].Password}, events.SourceCSV)
 				switch {
 				case err == nil:
 					passwords[i] = password

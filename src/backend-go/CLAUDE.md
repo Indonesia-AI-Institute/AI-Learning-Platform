@@ -193,3 +193,18 @@ cannot be removed (409 with `used_by`); http:// is allowed only for
 same way. Every page the tutor fetches goes through `repository/web`'s
 guard (public addresses only, checked on every redirect): never fetch a
 user- or model-supplied URL with a plain `http.Client`.
+
+**15. Analytics events go through `events`, never anywhere else (WP-11,
+D-040).** Every PRD catalog event is listed in `events/catalog.go` with
+its properties and their types; a service embeds `events.Hook` and calls
+`Emit` only after the action succeeded, and never on a refused one.
+`Emit` never fails or blocks the caller (a goroutine, 500 ms), and an
+event the catalog refuses is dropped and logged by name. Never put message
+text, answers, reasons, passwords, names or file names in a property: a
+property named like content needs a closed set of codes in `events.Codes`
+(`TestNoContentProperties` fails otherwise). The worker writes each event
+once (`analytics:event` on the `low` queue, `ON CONFLICT (event_id) DO
+NOTHING`). A new event or property starts in the PRD or a decision, then
+the catalog, then a service test with the recorder in
+`service/events_test.go`. Not to be confused with `AnalyticsService`, the
+older per-chat aggregates behind `/analytics/*`.

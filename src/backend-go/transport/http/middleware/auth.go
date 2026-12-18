@@ -10,6 +10,7 @@ import (
 
 	"github.com/labstack/echo/v4"
 
+	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/events"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/model"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/service"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/utils"
@@ -81,7 +82,7 @@ func (a *Auth) Require(level Access, passwordChange, literacyTest bool) echo.Mid
 			if level == Public {
 				return next(c)
 			}
-			user, detail, err := a.svc.Authenticate(c.Request().Context(), TokenFromRequest(c.Request()))
+			user, claims, detail, err := a.svc.Authenticate(c.Request().Context(), TokenFromRequest(c.Request()))
 			if err != nil {
 				return err
 			}
@@ -94,6 +95,12 @@ func (a *Auth) Require(level Access, passwordChange, literacyTest bool) echo.Mid
 			}
 			c.Set(gatedKey, gated)
 			c.Set(userKey, user)
+			// Analytics events made by this request name its user and
+			// sign-in (WP-11).
+			r := c.Request()
+			c.SetRequest(r.WithContext(events.WithActor(r.Context(), events.Actor{
+				UserID: user.ID, Role: user.Role.APIValue(), SessionID: claims.Sid(),
+			})))
 			return next(c)
 		}
 	}

@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/events"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/model"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/repository"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/utils"
@@ -16,6 +17,7 @@ import (
 // registrations, suspend and reactivate, create accounts and reset
 // passwords. Every method is for an admin caller (the route checks it).
 type UserAdminService struct {
+	events.Hook
 	users    repository.UserRepository
 	classes  repository.ClassRepository
 	rollup   userRollup
@@ -255,6 +257,12 @@ func (s *UserAdminService) Summary(ctx context.Context) (model.UserSummary, erro
 // its owner must replace it at first sign-in (PRD p.3: always set), and it
 // is returned to the admin this once.
 func (s *UserAdminService) Create(ctx context.Context, in RegisterInput) (*model.User, string, error) {
+	return s.create(ctx, in, events.SourceForm)
+}
+
+// create is Create, recording user_created with how the account was made
+// (form or csv).
+func (s *UserAdminService) create(ctx context.Context, in RegisterInput, source string) (*model.User, string, error) {
 	password := in.Password
 	if password == "" {
 		var err error
@@ -274,22 +282,49 @@ func (s *UserAdminService) Create(ctx context.Context, in RegisterInput) (*model
 	if err := createUser(ctx, s.users, u); err != nil {
 		return nil, "", err
 	}
+	s.Emit(ctx, events.Event{Name: events.UserCreated,
+		Properties: accountProps(ctx, u.ID, events.Props{"role": u.Role.APIValue(), "source": source})})
 	return u, password, nil
+}
+
+// accountProps are the properties of an admin's action on account target:
+// the acting admin (from the request) and the account acted on.
+func accountProps(ctx context.Context, target uuid.UUID, extra events.Props) events.Props {
+	p := events.Props{"target_user_id": target.String()}
+	if a, ok := events.ActorFrom(ctx); ok {
+		p["by_admin"] = a.UserID.String()
+	}
+	for k, v := range extra {
+		p[k] = v
+	}
+	return p
 }
 
 // transition is one admin action on an account's status.
 type transition struct {
-	verb string
-	from []model.UserStatus
-	to   model.UserStatus
+	verb  string
+	from  []model.UserStatus
+	to    model.UserStatus
+	event string // recorded once it succeeds
 }
 
 var (
-	approve    = transition{"approve", []model.UserStatus{model.StatusPending, model.StatusRejected}, model.StatusActive}
-	reject     = transition{"reject", []model.UserStatus{model.StatusPending}, model.StatusRejected}
-	suspend    = transition{"suspend", []model.UserStatus{model.StatusActive}, model.StatusSuspended}
-	reactivate = transition{"reactivate", []model.UserStatus{model.StatusSuspended}, model.StatusActive}
+	approve = transition{"approve", []model.UserStatus{model.StatusPending, model.StatusRejected}, model.StatusActive,
+		events.RegistrationApproved}
+	reject     = transition{"reject", []model.UserStatus{model.StatusPending}, model.StatusRejected, events.RegistrationRejected}
+	suspend    = transition{"suspend", []model.UserStatus{model.StatusActive}, model.StatusSuspended, events.UserDeactivated}
+	reactivate = transition{"reactivate", []model.UserStatus{model.StatusSuspended}, model.StatusActive,
+		events.UserReactivated}
 )
+
+// changed records t's event for account u.
+func (s *UserAdminService) changed(ctx context.Context, t transition, u *model.User) {
+	var extra events.Props
+	if t.event == events.RegistrationApproved {
+		extra = events.Props{"final_role": u.Role.APIValue()}
+	}
+	s.Emit(ctx, events.Event{Name: t.event, Properties: accountProps(ctx, u.ID, extra)})
+}
 
 func (s *UserAdminService) Approve(ctx context.Context, admin *model.User, id uuid.UUID) (*model.User, error) {
 	return s.change(ctx, admin, id, approve)
@@ -318,6 +353,9 @@ func (s *UserAdminService) ApproveAs(ctx context.Context, admin *model.User, id 
 		return nil, conflictErr("Cannot approve a user who is " + bad.Current.APIValue() + ".")
 	case errors.As(err, &data):
 		return nil, conflictErr(roleDataMessage(data))
+	}
+	if err == nil {
+		s.changed(ctx, approve, u)
 	}
 	return u, err
 }
@@ -352,6 +390,9 @@ func (s *UserAdminService) change(ctx context.Context, admin *model.User, id uui
 			". Reassign them to another teacher first.")
 	case errors.As(err, &bad):
 		return nil, conflictErr("Cannot " + t.verb + " a user who is " + bad.Current.APIValue() + ".")
+	}
+	if err == nil {
+		s.changed(ctx, t, u)
 	}
 	return u, err
 }
@@ -443,5 +484,6 @@ func (s *UserAdminService) ResetPassword(ctx context.Context, admin *model.User,
 	if err := s.users.Update(ctx, u, map[string]any{"hashed_password": hash, "must_change_password": true}); err != nil {
 		return nil, "", err
 	}
+	s.Emit(ctx, events.Event{Name: events.PasswordResetByAdmin, Properties: accountProps(ctx, u.ID, nil)})
 	return u, password, nil
 }

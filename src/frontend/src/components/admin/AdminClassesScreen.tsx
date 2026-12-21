@@ -22,7 +22,7 @@ export function AdminClassesScreen() {
       {/* The Chats tab is hidden until WP-6, so the design's "and chats" is left out. */}
       <ClassesBoard
         scope="admin"
-        intro="Every class in the school and the teacher who runs it. Open a class to manage its tasks, materials and students."
+        intro="Every class in the school and the teacher who runs it. Open a class to manage its tasks, materials, students and chats."
         classes={data}
         isLoading={isLoading || !allowed}
         isError={isError}

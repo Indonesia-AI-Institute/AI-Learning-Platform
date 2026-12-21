@@ -1,5 +1,6 @@
 "use client";
 
+import { RequireRole, isStudent } from "@/components/layout/RequireRole";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
@@ -8,7 +9,7 @@ import { chatService } from "@/services/chat.service";
 import { MessageSquare } from "lucide-react";
 import { STATUS_LABEL, STATUS_VARIANT } from "@/lib/taskStatus";
 
-export default function ChatSessionsPage() {
+function ChatSessionsPage() {
   const router = useRouter();
 
   const { data: sessions, isLoading } = useQuery({
@@ -59,4 +60,9 @@ export default function ChatSessionsPage() {
       </div>
     </DashboardLayout>
   );
+}
+
+// Another role gets the no-access page (WP-13b access sweep).
+export default function Page() {
+  return <RequireRole allow={isStudent}><ChatSessionsPage /></RequireRole>;
 }

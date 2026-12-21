@@ -1,12 +1,13 @@
 "use client";
 
+import { RequireRole, isStudent } from "@/components/layout/RequireRole";
 import { useQuery } from "@tanstack/react-query";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { analyticsService } from "@/services/analytics.service";
 import { StatCard } from "@/components/dashboard/StatCard";
 import { formatDuration } from "@/components/dashboard/StudentDashboard";
 
-export default function MyAnalyticsPage() {
+function MyAnalyticsPage() {
   const { data: analytics, isLoading: loadingAnalytics } = useQuery({
     queryKey: ["myAnalytics"],
     queryFn: () => analyticsService.getMyAnalytics(),
@@ -55,4 +56,9 @@ export default function MyAnalyticsPage() {
       </div>
     </DashboardLayout>
   );
+}
+
+// Another role gets the no-access page (WP-13b access sweep).
+export default function Page() {
+  return <RequireRole allow={isStudent}><MyAnalyticsPage /></RequireRole>;
 }

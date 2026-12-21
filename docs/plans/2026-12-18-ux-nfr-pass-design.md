@@ -9,7 +9,8 @@
   (empty states, errors, edge cases), U-1..U-9, T-5, G-4, AS-1..AS-3
 - Design prototypes: "AI Learning Platform Redesign" canvas, pinned at the
   version read on the first build day (today `1797556645-fd86`; it changed
-  twice on 2026-12-18), for layout only. `Teacher-LiteracyView`,
+  twice on 2026-12-18), for layout only. Re-pinned for 13b on 2026-12-22 to
+  `1797820792-9fef` (the earlier version can no longer be read; D-041). `Teacher-LiteracyView`,
   `Account-Status`, `Admin-Users`, `Admin-UserDetail`, every board for the
   visual pass
 - Decisions: D-037 (A: non-grader View page), D-038 (B: "Suspended"
@@ -147,6 +148,30 @@ POST /auth/change-password            password rule (422)
   - It needs temporary accounts (admin, two teachers, two students; asked
     first, deleted after, `left_over = 0`); no LLM call except one tutor
     reply for the removed-mid-chat case (asked first, free model).
+
+## 13b visual pass results (canvas `1797820792-9fef`)
+
+Boards read once each: every admin board, the teacher and student
+dashboards, Student-Classes, Student-ClassDetail, Student-LiteracyTest,
+Tutor-Chat, Main (sign in), Account-Status, Set-Password and
+Setup-Onboarding. The teacher boards that share a screen with the admin
+ones (Classes, ClassDetail, Agents, Literacy*) use the same components.
+
+- Changed to the design: the admin Dashboard's Recent literacy attempts
+  read the score out of 100 (D-034 A); D-042 Q-1 A: the Admin Classes
+  intro, "Remove this connection?", the per-provider API key hints and
+  the class Materials note.
+- Left out: the Settings "Images from the model arrive as base64" switch
+  (D-042 Q-2 A).
+- Kept on purpose, a decision or the PRD settles them: the top bar
+  (D-034); no Test settings tab, timer or "Reviewed" (D-026 Q-2, D-015,
+  D-013); file types (PRD p.6); a 10–500 reason on revision (I-9); the
+  Complete task confirm wording (S-6); file delete without "AI tutor"
+  (T-11); Setup's "no admin yet" (the API opens setup while no admin
+  exists, so "no users yet" would misstate it).
+- Added (user, 2026-12-21, same terms as D-042 Q-1): the student
+  Materials tab note "Files from your teacher for this class. Download
+  them to read or study."
 
 ## Order of work
 

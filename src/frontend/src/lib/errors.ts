@@ -51,6 +51,13 @@ export function getAccountCode(error: unknown): AccountCode | null {
   return ACCOUNT_CODES.includes(code) ? code : null;
 }
 
+// A 403 that means "not yours to see" (another teacher's class, a class the
+// student has not joined), not an account state: the page shows NoAccess
+// (PRD p.35, WP-13b).
+export function isForbidden(error: unknown): boolean {
+  return axios.isAxiosError(error) && error.response?.status === 403 && getAccountCode(error) === null;
+}
+
 // Where a user with that code is sent.
 export function accountCodePath(code: AccountCode): string {
   if (code === "password_change_required") return "/set-password";

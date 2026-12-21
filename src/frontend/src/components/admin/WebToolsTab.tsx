@@ -39,7 +39,8 @@ function Card({ id, title, note, children }: { id: string; title: string; note: 
 function Hint({ id, error, hint }: { id: string; error?: string; hint?: string }) {
   if (error) return <p id={`${id}-hint`} className="text-xs text-destructive">{error}</p>;
   if (hint) return <p id={`${id}-hint`} className="text-xs text-muted-foreground">{hint}</p>;
-  return null;
+  // Inputs always point aria-describedby here, so the id must exist.
+  return <span id={`${id}-hint`} hidden />;
 }
 
 function SwitchRow({ id, label, note, checked, onChange, disabled }: {

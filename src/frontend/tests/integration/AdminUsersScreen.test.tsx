@@ -211,6 +211,19 @@ describe("AdminUsersScreen row actions menu", () => {
 // D-021 points 2–4: two tabs, role chips, the status filter, Suspended (D-038)
 // and the must-change tag, the pending cards with the personal-email hint.
 describe("AdminUsersScreen tabs and filters", () => {
+  it("shows the PRD empty text with Reset when nothing matches (PRD p.34)", async () => {
+    renderScreen(ROWS);
+    server.use(http.get(USERS_URL, ({ request }) =>
+      HttpResponse.json(new URL(request.url).searchParams.get("q") ? [] : ROWS)));
+    const user = userEvent.setup();
+    await screen.findByText("Active Teacher");
+    await user.type(screen.getByRole("searchbox", { name: "Search users" }), "nobody");
+    expect(await screen.findByText("No users match your filters.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Reset" }));
+    expect(await screen.findByText("Active Teacher")).toBeInTheDocument();
+    expect(screen.getByRole("searchbox", { name: "Search users" })).toHaveValue("");
+  });
+
   const ROWS = [
     makeRow({ id: "a-1", full_name: "Active Teacher", role: "teacher", status: "active", must_change_password: true }),
     makeRow({ id: "s-1", full_name: "Gone Student", role: "student", status: "suspended" }),

@@ -86,7 +86,8 @@ export function AdminDashboard() {
                   key={a.attempt_id}
                   title={a.student_name}
                   sub={a.class_names.length > 0 ? a.class_names.join(", ") : "No class"}
-                  side={a.score !== null ? `${a.score} / ${a.max_score}` : "Grading"}
+                  // The design draws the final score out of 100, as on the user detail (D-034).
+                  side={a.percent !== null ? `${Math.round(a.percent)} / 100` : "Grading"}
                   href={`/literacy/results/${a.attempt_id}`}
                 />
               ))}

@@ -364,7 +364,7 @@ describe("AdminSettingsScreen, AI providers", () => {
       const { user, calls } = renderSettings({ connections: [{ ...CONN, used_by: c.usedBy }] });
       const table = await openAI(user);
       await user.click(within(table).getByRole("button", { name: "Remove OpenRouter" }));
-      const dialog = await screen.findByRole("dialog", { name: "Remove connection?" });
+      const dialog = await screen.findByRole("dialog", { name: "Remove this connection?" });
       if (!c.deleted) {
         expect(within(dialog).getByText("OpenRouter is used by the Chat model. Choose another connection for that job and save first.")).toBeInTheDocument();
         expect(within(dialog).queryByRole("button", { name: "Remove connection" })).not.toBeInTheDocument();

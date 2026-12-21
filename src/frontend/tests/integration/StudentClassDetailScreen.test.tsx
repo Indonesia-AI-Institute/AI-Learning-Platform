@@ -47,6 +47,20 @@ function renderScreen() {
 }
 
 describe("StudentClassDetailScreen", () => {
+  it("shows the no-access page for a class the student has not joined (403, PRD p.35)", async () => {
+    useApi();
+    server.use(http.get(`${API}/classes/k1`, () => HttpResponse.json({ detail: "You are not enrolled in this class." }, { status: 403 })));
+    renderScreen();
+    expect(await screen.findByText("You don't have access to this page.")).toBeInTheDocument();
+  });
+
+  it("shows the PRD empty text, with no action, when the class has no tasks (PRD p.34)", async () => {
+    useApi();
+    server.use(http.get(`${API}/tasks/class/k1`, () => HttpResponse.json([])));
+    renderScreen();
+    expect(await screen.findByText("Your teacher has not added tasks yet.")).toBeInTheDocument();
+  });
+
   it("shows the class header and tasks newest first with their actions (PRD S-4, S-5)", async () => {
     useApi();
     renderScreen();

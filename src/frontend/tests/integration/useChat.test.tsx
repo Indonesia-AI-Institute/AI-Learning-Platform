@@ -267,9 +267,10 @@ describe("useChat — a refused send (PRD flow 5)", () => {
   const cases = [
     { name: "task ended a minute ago", note: "This task ended on Thu 17 Dec. Your chat stays readable but takes no new messages." },
     { name: "completed elsewhere", note: "You completed this task. Your chat stays readable but takes no new messages." },
+    { name: "removed from the class mid-chat", note: "You are not enrolled in this class." },
   ];
   for (const c of cases) {
-    it(`${c.name}: drops the message, shows the note and locks`, async () => {
+    it(`${c.name}: drops the message, keeps its text, shows the note and locks`, async () => {
       server.use(http.post(STREAM_URL, () => HttpResponse.json({ detail: c.note }, { status: 403 })));
       let locked: string | null = null;
       const { result } = renderHook(
@@ -285,6 +286,8 @@ describe("useChat — a refused send (PRD flow 5)", () => {
       expect(result.current.error).toBe(c.note);
       expect(result.current.isStreaming).toBe(false);
       expect(result.current.messages).toHaveLength(0);
+      // The text is kept for the student (PRD p.36, WP-13).
+      expect(result.current.restore?.text).toBe("Hi");
     });
   }
 });

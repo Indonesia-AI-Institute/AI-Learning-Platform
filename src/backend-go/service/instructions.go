@@ -23,7 +23,10 @@ const (
 	// MaxInstructionsLen bounds the HTML a request may send.
 	MaxInstructionsLen = 100_000
 
-	MsgTaskImage      = "Images must be PNG, JPG or WebP, up to 5 MB."
+	MsgTaskImage = "Images must be PNG, JPG or WebP."
+	// MsgImageSize is the PRD's upload-limit sentence for an image (p.35,
+	// WP-13): the same words as a chat image's.
+	MsgImageSize      = "Images must be 5 MB or smaller."
 	MsgTooManyImages  = "A task can have up to 10 images."
 	MsgNoInstructions = "Enter the instructions for students."
 )

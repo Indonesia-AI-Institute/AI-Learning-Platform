@@ -114,6 +114,17 @@ func (f *fakeTasks) Update(_ context.Context, t *model.Task, fields map[string]a
 	return nil
 }
 
+func (f *fakeTasks) UpdateIfUnchanged(ctx context.Context, t *model.Task, fields map[string]any, at time.Time) (bool, error) {
+	stored := f.byID[t.ID]
+	if !stored.UpdatedAt.Equal(at) {
+		return false, nil
+	}
+	if v, ok := fields["updated_at"].(time.Time); ok {
+		stored.UpdatedAt = v
+	}
+	return true, f.Update(ctx, t, fields)
+}
+
 func (f *fakeTasks) Delete(_ context.Context, id uuid.UUID) error {
 	delete(f.byID, id)
 	return nil
@@ -177,7 +188,7 @@ func TestTaskImageUploadChecks(t *testing.T) {
 		{"text", []byte("hello, world"), "owner", false, "", valueIs(MsgTaskImage)},
 		{"svg", []byte(`<svg xmlns="http://www.w3.org/2000/svg"/>`), "owner", false, "", valueIs(MsgTaskImage)},
 		{"empty", []byte{}, "owner", false, "", valueIs(MsgTaskImage)},
-		{"over 5 MB", big, "owner", false, "", valueIs(MsgTaskImage)},
+		{"over 5 MB", big, "owner", false, "", valueIs(MsgImageSize)},
 		{"other teacher", pngBytes, "other", false, "", isPermission},
 		{"unknown class", pngBytes, "owner", true, "", valueIs(msgNoClass)},
 	}
@@ -458,6 +469,55 @@ func TestLoadImagesForTheTutor(t *testing.T) {
 				if !bytes.Equal(got[i].Data, c.wantData[i]) {
 					t.Fatalf("image %d: wrong bytes (%s)", i, got[i].ContentType)
 				}
+			}
+		})
+	}
+}
+
+// PRD p.35 edit conflict (WP-13, D-041 Q-4): two people edit one task;
+// the later save that says when its form loaded the task is refused.
+func TestTaskUpdateConflict(t *testing.T) {
+	cases := []struct {
+		name      string
+		steps     []string // "a" or "b": who saves, each with the updated_at their form loaded
+		guard     bool
+		wantErrs  []bool
+		wantTitle string
+	}{
+		{"one editor, guarded", []string{"a"}, true, []bool{false}, "Title a"},
+		{"two editors, the later is warned", []string{"a", "b"}, true, []bool{false, true}, "Title a"},
+		{"two editors, no guard: the later wins (older clients)", []string{"a", "b"}, false, []bool{false, false}, "Title b"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			w := newImageWorld()
+			ctx := context.Background()
+			tick := clock
+			w.taskSvc.now = func() time.Time { tick = tick.Add(time.Second); return tick }
+			desc := "<p>Ramp</p>"
+			task, err := w.taskSvc.Create(ctx, w.owner, w.class.ID, TaskInput{Title: "Ramp", Description: &desc, AgentID: w.agent})
+			if err != nil {
+				t.Fatal(err)
+			}
+			loaded := w.tasks.byID[task.ID].UpdatedAt
+			for i, who := range c.steps {
+				fields := map[string]any{"title": "Title " + who}
+				if c.guard {
+					fields[ExpectedUpdatedAt] = loaded
+				}
+				_, err := w.taskSvc.Update(ctx, w.owner, task.ID, fields)
+				conflict := false
+				if ce, ok := IsConflictError(err); ok && ce.Msg == MsgTaskChanged {
+					conflict = true
+				} else if err != nil {
+					t.Fatalf("step %d: %v", i, err)
+				}
+				if conflict != c.wantErrs[i] {
+					t.Fatalf("step %d (%s): conflict %v, want %v", i, who, conflict, c.wantErrs[i])
+				}
+			}
+			if got := w.tasks.byID[task.ID].Title; got != c.wantTitle {
+				t.Fatalf("title %q, want %q", got, c.wantTitle)
 			}
 		})
 	}

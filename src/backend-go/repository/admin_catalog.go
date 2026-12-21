@@ -50,6 +50,8 @@ type AdminTaskRow struct {
 	AgentName   string
 	ChatsCount  int64
 	CreatedAt   time.Time
+	// UpdatedAt goes back with a save, for the edit-conflict check (WP-13).
+	UpdatedAt time.Time
 }
 
 type ClassStudentRow struct {
@@ -133,7 +135,7 @@ func (r *adminCatalogRepository) Class(ctx context.Context, id uuid.UUID) (*Clas
 func (r *adminCatalogRepository) Tasks(ctx context.Context, classID uuid.UUID) ([]AdminTaskRow, error) {
 	var out []AdminTaskRow
 	err := r.db.WithContext(ctx).Table("tasks AS t").
-		Select(`t.id, t.class_id, t.title, t.description, t.due_date, t.agent_id, t.created_at,
+		Select(`t.id, t.class_id, t.title, t.description, t.due_date, t.agent_id, t.created_at, t.updated_at,
 			a.name AS agent_name,
 			(SELECT count(*) FROM chat_sessions s JOIN enrollments e
 				ON e.student_id = s.student_id AND e.class_id = t.class_id

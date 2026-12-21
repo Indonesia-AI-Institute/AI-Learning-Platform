@@ -166,6 +166,8 @@ func parseImportRow(line int, rec []string, col map[string]int) ImportRow {
 	switch {
 	case row.FullName == "":
 		row.Problem = "Full name is required."
+	case !utils.FullNameFits(row.FullName):
+		row.Problem = utils.FullNameRuleMessage
 	case row.Email == "":
 		row.Problem = "Email is required."
 	case reason != "":
@@ -178,6 +180,8 @@ func parseImportRow(line int, rec []string, col map[string]int) ImportRow {
 		row.Problem = `Role must be teacher or student, not "` + shortly(roleText) + `".`
 	case row.IDNumber == "":
 		row.Problem = "ID number is required."
+	case !utils.UserIDFits(row.IDNumber):
+		row.Problem = utils.UserIDRuleMessage
 	case row.Password != "" && !utils.PasswordFits(row.Password):
 		row.Problem = utils.PasswordRuleMessage
 	}

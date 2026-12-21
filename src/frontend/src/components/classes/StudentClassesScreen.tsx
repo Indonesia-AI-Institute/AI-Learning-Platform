@@ -143,16 +143,14 @@ export function StudentClassesScreen() {
         ) : isError ? (
           <Alert variant="error">Your classes could not be loaded. Please try again.</Alert>
         ) : rows.length === 0 ? (
-          <EmptyState>
-            {tiles?.length ? (
-              "No classes match your search."
-            ) : (
-              <>
-                <span className="font-semibold text-foreground">You have not joined a class yet</span>
-                <span className="block">Ask your teacher for an invitation code, then use Join a class.</span>
-              </>
-            )}
-          </EmptyState>
+          tiles?.length ? (
+            <EmptyState>No classes match your search.</EmptyState>
+          ) : (
+            // PRD p.34: the empty text with its Join class action.
+            <EmptyState action={<Button variant="soft" onClick={() => setJoining(true)}><Plus />Join class</Button>}>
+              You have not joined a class. Enter the code from your teacher.
+            </EmptyState>
+          )
         ) : (
           <div className="grid grid-cols-[repeat(auto-fill,minmax(340px,1fr))] gap-3">
             {rows.map((t) => <ClassTile key={t.cls.id} tile={t} />)}

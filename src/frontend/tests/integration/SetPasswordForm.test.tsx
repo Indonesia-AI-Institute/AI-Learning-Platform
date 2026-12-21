@@ -54,10 +54,14 @@ describe("SetPasswordForm", () => {
 
     await user.type(screen.getByLabelText("New password"), "my-own-secret");
     expect(requirement(/at least 8 characters/i)).toHaveTextContent("(met)");
+    // PRD p.4: letters and digits (WP-13).
+    expect(requirement(/letters and digits/i)).toHaveTextContent("(not met yet)");
+    await user.type(screen.getByLabelText("New password"), "9");
+    expect(requirement(/letters and digits/i)).toHaveTextContent("(met)");
     expect(requirement(/different from the temporary/i)).toHaveTextContent("(met)");
     expect(requirement(/both new passwords match/i)).toHaveTextContent("(not met yet)");
 
-    await user.type(screen.getByLabelText("Confirm new password"), "my-own-secret");
+    await user.type(screen.getByLabelText("Confirm new password"), "my-own-secret9");
     expect(requirement(/both new passwords match/i)).toHaveTextContent("(met)");
   });
 
@@ -73,12 +77,12 @@ describe("SetPasswordForm", () => {
     renderForm();
 
     await user.type(await screen.findByLabelText("Temporary password"), "temp-pass-1234");
-    await user.type(screen.getByLabelText("New password"), "my-own-secret");
-    await user.type(screen.getByLabelText("Confirm new password"), "my-own-secret");
+    await user.type(screen.getByLabelText("New password"), "my-own-secret9");
+    await user.type(screen.getByLabelText("Confirm new password"), "my-own-secret9");
     await user.click(screen.getByRole("button", { name: "Save and continue" }));
 
     await waitFor(() => expect(push).toHaveBeenCalledWith("/dashboard"));
-    expect(sent).toEqual({ current_password: "temp-pass-1234", new_password: "my-own-secret" });
+    expect(sent).toEqual({ current_password: "temp-pass-1234", new_password: "my-own-secret9" });
   });
 
   it("shows the API's error, e.g. a wrong temporary password", async () => {
@@ -91,8 +95,8 @@ describe("SetPasswordForm", () => {
     renderForm();
 
     await user.type(await screen.findByLabelText("Temporary password"), "wrong-pass-1");
-    await user.type(screen.getByLabelText("New password"), "my-own-secret");
-    await user.type(screen.getByLabelText("Confirm new password"), "my-own-secret");
+    await user.type(screen.getByLabelText("New password"), "my-own-secret9");
+    await user.type(screen.getByLabelText("Confirm new password"), "my-own-secret9");
     await user.click(screen.getByRole("button", { name: "Save and continue" }));
 
     expect(await screen.findByText("Current password is incorrect.")).toBeInTheDocument();

@@ -95,6 +95,8 @@ type LiteracyAttemptResponse struct {
 	Total        *int                     `json:"total"`
 	ReviewStatus string                   `json:"review_status"`
 	Answers      []LiteracyAnswerResponse `json:"answers"`
+	// CanRevise is false for a teacher who is not a grader (D-037).
+	CanRevise bool `json:"can_revise"`
 }
 
 // NewLiteracyAnswerResponse renders an answer. Options are stored as a

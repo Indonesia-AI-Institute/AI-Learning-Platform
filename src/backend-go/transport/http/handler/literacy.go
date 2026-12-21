@@ -98,6 +98,9 @@ func attemptResponse(d *repository.LiteracyAttemptDetail) model.LiteracyAttemptR
 		ClassNames: d.ClassNames, SubmittedAt: utils.PyTimePtr(a.SubmittedAt),
 		MCScore: a.MCScore, MCMax: a.MCMax, EssayScore: a.EssayScore, EssayMax: a.EssayMax, IsFinal: a.IsFinal,
 		Answers: make([]model.LiteracyAnswerResponse, len(d.Answers)),
+		// Only graders and admins reach the revision routes; View clears
+		// this for a non-grader teacher.
+		CanRevise: true,
 	}
 	if out.ClassNames == nil {
 		out.ClassNames = []string{}
@@ -129,11 +132,13 @@ func (h *LiteracyHandler) Attempt(c echo.Context) error {
 	if err := errs.Err(); err != nil {
 		return err
 	}
-	d, err := h.svc.Attempt(c.Request().Context(), middleware.CurrentUser(c), id)
+	d, canRevise, err := h.svc.View(c.Request().Context(), middleware.CurrentUser(c), id)
 	if err != nil {
 		return literacyError(err)
 	}
-	return c.JSON(http.StatusOK, attemptResponse(d))
+	out := attemptResponse(d)
+	out.CanRevise = canRevise
+	return c.JSON(http.StatusOK, out)
 }
 
 // parseRevision reads {score, reason}. The score must be a JSON integer;

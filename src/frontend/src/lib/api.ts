@@ -1,6 +1,7 @@
 import axios from "axios";
 import { getApiUrl } from "./env";
 import { accountCodePath, getAccountCode } from "./errors";
+import { loginPathFor } from "./returnTo";
 
 const api = axios.create({
   baseURL: getApiUrl() ?? "http://localhost:8000/api/v1",
@@ -38,8 +39,8 @@ api.interceptors.response.use(
         isRedirecting = true;
         // A full load, not router.push: this interceptor lives outside React,
         // and the reload drops every cached query of the signed-out user.
-        // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-        window.location.href = "/login";
+        // PRD p.35: back to the same page after signing in again (WP-13).
+        window.location.href = loginPathFor(window.location.pathname + (window.location.search ?? ""));
       }
       return Promise.reject(error);
     }

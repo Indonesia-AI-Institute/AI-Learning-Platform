@@ -107,9 +107,12 @@ export function useChat({ sessionId, initialMessages = [], onLocked }: UseChatOp
       }
 
       if (response.status === 403) {
-        // Refused: the server stored nothing, so the message goes too.
+        // Refused (removed from the class, the task ended...): the server
+        // stored nothing, so the bubble goes, but the text is kept for the
+        // student to copy (PRD p.36, WP-13).
         const note = (await detailOf(response)) ?? TUTOR_FAILED;
         dropOptimistic();
+        if (optimistic) setRestore({ text: optimistic.content, at: Date.now() });
         setError(note);
         finish();
         onLockedRef.current?.(note);

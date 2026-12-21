@@ -46,6 +46,9 @@ type AdminTaskResponse struct {
 	AgentName   string        `json:"agent_name"`
 	ChatsCount  int64         `json:"chats_count"`
 	CreatedAt   utils.PyTime  `json:"created_at"`
+	// UpdatedAt is sent back as expected_updated_at on a save (PRD p.35
+	// edit conflict, WP-13).
+	UpdatedAt utils.PyTime `json:"updated_at"`
 }
 
 // MaterialResponse is a row of a class's Materials tab (PRD T-10): type,

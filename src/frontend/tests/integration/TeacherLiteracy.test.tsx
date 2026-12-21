@@ -64,13 +64,14 @@ describe("TeacherLiteracyScreen (D-013)", () => {
     expect(screen.queryByText("Reviewed")).toBeNull();
   });
 
-  it("shows a non-grader scores and status only, with the note and no Review", async () => {
+  it("shows a non-grader scores and status with the note, and View instead of Review (D-037)", async () => {
     server.use(http.get(`${API}/literacy/results`, () => HttpResponse.json(results({ can_grade: false }))));
     renderWith(<TeacherLiteracyScreen />);
 
     expect(await screen.findByText("You are not a grader for the literacy test.")).toBeInTheDocument();
     expect(screen.getByText("Bima Pratama")).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /Review/ })).toBeNull();
+    expect(screen.getByRole("link", { name: "View Bima Pratama's attempt" })).toHaveAttribute("href", "/literacy/results/a-1");
     expect(screen.getByText("Waiting for a grader")).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: "Class: My classes" }));
@@ -123,7 +124,7 @@ function attempt(over: Record<string, unknown> = {}) {
     id: "a-1",
     student: { id: "s-1", full_name: "Bima Pratama", id_number: "S-2026-104" },
     class_names: ["Physics 11-A"], submitted_at: "2026-10-13T07:32:00Z",
-    mc_score: 1, mc_max: 2, essay_score: 3, essay_max: 5, is_final: true, total: 57, review_status: "ai_graded",
+    mc_score: 1, mc_max: 2, essay_score: 3, essay_max: 5, is_final: true, total: 57, review_status: "ai_graded", can_revise: true,
     answers: [
       { id: "m-1", position: 1, type: "MCQ", prompt: "<p>Which is an opinion?</p>", options: ["Jakarta is on Java", "Rainy days are boring"],
         correct_index: 1, chosen_index: 0, max_score: 1, auto_score: 0, score: 0, essay_text: null, grading_status: null,
@@ -230,8 +231,46 @@ describe("LiteracyAttemptScreen (AS-6)", () => {
     unmount();
 
     server.use(http.get(`${API}/literacy/attempts/a-1`, () =>
-      HttpResponse.json({ detail: "You do not have permission to access this resource." }, { status: 403 })));
+      HttpResponse.json({ detail: "Literacy test attempt not found" }, { status: 404 })));
     renderWith(<LiteracyAttemptScreen attemptId="a-1" />);
-    expect(await screen.findByText("You do not have permission to access this resource.")).toBeInTheDocument();
+    expect(await screen.findByText("Literacy test attempt not found")).toBeInTheDocument();
+  });
+
+  // PRD p.35 (WP-13): a 403 is the shared no-access page with a way home.
+  it("shows the no-access page on a 403", async () => {
+    server.use(http.get(`${API}/literacy/attempts/a-1`, () =>
+      HttpResponse.json({ detail: "You don't have access to this page." }, { status: 403 })));
+    renderWith(<LiteracyAttemptScreen attemptId="a-1" />);
+    expect(await screen.findByText("You don't have access to this page.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Go to dashboard" })).toHaveAttribute("href", "/dashboard");
+  });
+
+  // Teacher-LiteracyView, D-037: a teacher who is not a grader reads every
+  // answer, with the lock note and no Revise or Restore.
+  it("is read only for a teacher who is not a grader", async () => {
+    const view = attempt({ can_revise: false });
+    view.answers[2] = { ...view.answers[2], grading_status: "REVISED", revised_score: 4,
+      revision_reason: "Credits the second source.", revised_by_name: "Hendra Wijaya" };
+    server.use(http.get(`${API}/literacy/attempts/a-1`, () => HttpResponse.json(view)));
+    renderWith(<LiteracyAttemptScreen attemptId="a-1" />);
+    expect(await screen.findByText(/you are not a grader for the literacy test/)).toBeInTheDocument();
+    const q3 = screen.getByRole("article", { name: "Question 3" });
+    expect(within(q3).getByText("I would look at who wrote it.")).toBeInTheDocument();
+    expect(within(q3).getByText("View only. Only graders can revise this grade.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Revise grade" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Restore AI grade" })).toBeNull();
+  });
+
+  // The 21 Dec bug: a grader's score on an essay the AI failed read
+  // "AI grading in progress".
+  it("does not call a manually graded failed essay in progress", async () => {
+    const manual = attempt();
+    manual.answers[2] = { ...manual.answers[2], score: 4, grading_status: "REVISED", ai_score: null, ai_feedback: null,
+      revised_score: 4, revision_reason: "Graded by hand after the AI failed.", revised_by_name: "Hendra Wijaya" };
+    server.use(http.get(`${API}/literacy/attempts/a-1`, () => HttpResponse.json(manual)));
+    renderWith(<LiteracyAttemptScreen attemptId="a-1" />);
+    const q3 = await screen.findByRole("article", { name: "Question 3" });
+    expect(within(q3).getByText("No AI grade")).toBeInTheDocument();
+    expect(within(q3).queryByText(/in progress/i)).toBeNull();
   });
 });

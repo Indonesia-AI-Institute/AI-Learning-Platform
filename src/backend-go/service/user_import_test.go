@@ -118,6 +118,19 @@ func TestParseImportCSVAccepts(t *testing.T) {
 			},
 		},
 		{
+			name: "PRD FIELDS: User ID and name rules (WP-13)",
+			csv: importHeader +
+				"Budi,budi@school.sch.id,2024-1,student\n" +
+				"Sari,sari@school.sch.id,NIP 1985,teacher\n" +
+				"Dewi,dewi@school.sch.id," + strings.Repeat("9", 33) + ",student\n" +
+				"A,a@school.sch.id,2024-4,student\n",
+			wantCount: 4,
+			wantProblems: []string{"",
+				"User ID can have at most 32 characters: letters, digits and dashes.",
+				"User ID can have at most 32 characters: letters, digits and dashes.",
+				"Name must be 2 to 100 characters."},
+		},
+		{
 			name: "emails normalized before comparing",
 			csv: importHeader +
 				"Budi,budi@school.sch.id,2024-1,student\n" +

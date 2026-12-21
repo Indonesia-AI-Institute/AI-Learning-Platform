@@ -139,7 +139,7 @@ describe("TaskEditorDialog (PRD T-8, TS-4)", () => {
     const user = userEvent.setup({ applyAccept: false });
     renderDialog();
     await user.upload(await screen.findByLabelText("Upload image"), new File(["GIF89a"], "a.gif", { type: "image/gif" }));
-    expect(await screen.findByText("Images must be PNG, JPG or WebP, up to 5 MB.")).toBeInTheDocument();
+    expect(await screen.findByText("Images must be PNG, JPG or WebP.")).toBeInTheDocument();
     expect(uploads).toHaveLength(0);
   });
 

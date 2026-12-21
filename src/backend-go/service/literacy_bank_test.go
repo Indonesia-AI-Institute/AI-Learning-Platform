@@ -336,7 +336,7 @@ func TestLiteracyImages(t *testing.T) {
 		}},
 		{"too big", func(w world) error {
 			_, err := w.svc.UploadImage(ctx, adminUser(), MaxTaskImageSize+1, bytes.NewReader(pngImage))
-			if !isValue(err, MsgLiteracyImage) {
+			if !isValue(err, MsgImageSize) {
 				t.Fatalf("err = %v", err)
 			}
 			return nil

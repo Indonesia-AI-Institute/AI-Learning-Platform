@@ -108,6 +108,7 @@ export function ClassDetailScreen({ classId, scope, enabled = true }: { classId:
               </TabsContent>
               <TabsContent value="tasks">
                 <TasksTab scope={scope} classId={k.id} className={k.name} tasks={tasks.data} isLoading={tasks.isLoading} isError={tasks.isError}
+                  onReloadTasks={async () => (await tasks.refetch()).data ?? []}
                   onChats={(taskId) => { setChatTask((c) => ({ id: taskId, key: c.key + 1 })); setTab("chats"); }} />
               </TabsContent>
               <TabsContent value="materials">
@@ -235,9 +236,9 @@ function StudentsTab({ scope, klass, students, isLoading, isError, onInvite }: {
 }
 
 // PRD T-7: Task, Tutor agent, Due, actions; newest first (the API's order).
-function TasksTab({ scope, classId, className, tasks, isLoading, isError, onChats }: {
+function TasksTab({ scope, classId, className, tasks, isLoading, isError, onChats, onReloadTasks }: {
   scope: ClassScope; classId: string; className: string; tasks: AdminTask[] | undefined; isLoading: boolean; isError: boolean;
-  onChats: (taskId: string) => void;
+  onChats: (taskId: string) => void; onReloadTasks: () => Promise<AdminTask[]>;
 }) {
   // Instructions are HTML (D-009): search and the excerpt use their text.
   const list = usePaged(tasks, (t, term) => includesTerm(term, t.title, instructionsText(t.description)));
@@ -321,8 +322,15 @@ function TasksTab({ scope, classId, className, tasks, isLoading, isError, onChat
         task={editing !== null && editing !== "new" ? editing : undefined}
         onSubmit={(values) =>
           editing !== null && editing !== "new"
-            ? update.mutateAsync({ id: editing.id, data: values })
+            // The version loaded: the API answers 409 if it changed since (PRD p.35).
+            ? update.mutateAsync({ id: editing.id, data: { ...values, expected_updated_at: editing.updated_at } })
             : create.mutateAsync(values)}
+        onReload={async () => {
+          if (editing === null || editing === "new") return;
+          const fresh = (await onReloadTasks()).find((t) => t.id === editing.id);
+          // Deleted meanwhile: nothing to edit any more.
+          setEditing(fresh ?? null);
+        }}
       />
 
       {/* PRD TS-5: the confirmation says how many student chats go with the task. */}

@@ -61,6 +61,7 @@ export interface AdminTask {
   agent_name: string;
   chats_count: number;
   created_at: string;
+  updated_at: string;
 }
 
 export interface AdminTaskInput {
@@ -68,6 +69,8 @@ export interface AdminTaskInput {
   description: string | null;
   due_date?: string | null;
   agent_id: string;
+  /** The updated_at the form loaded; a different one now is a 409 (WP-13). */
+  expected_updated_at?: string;
 }
 
 /** A class file: download only, the tutor does not read it (PRD T-11). */

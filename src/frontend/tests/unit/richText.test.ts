@@ -1,6 +1,6 @@
 import { describe, it, expect } from "bun:test";
 import {
-  checkTaskImage, hasInstructions, imageIds, imagesWithoutAlt, instructionsText, mapImageSources, MSG_TASK_IMAGE, MSG_TOO_MANY_IMAGES,
+  checkTaskImage, hasInstructions, imageIds, imagesWithoutAlt, instructionsText, mapImageSources, MSG_TASK_IMAGE, MSG_TASK_IMAGE_SIZE, MSG_TOO_MANY_IMAGES,
   parseInstructions, toEditorHtml, type RichNode,
 } from "@/lib/richText";
 import { dayFromDue, dueFromDay } from "@/lib/catalog";
@@ -126,7 +126,7 @@ describe("checkTaskImage", () => {
     { name: "png", type: "image/png", size: 1000, count: 0, want: null },
     { name: "webp, exactly 5 MB, the 10th", type: "image/webp", size: 5 * 1024 * 1024, count: 9, want: null },
     { name: "gif", type: "image/gif", size: 1000, count: 0, want: MSG_TASK_IMAGE },
-    { name: "one byte over 5 MB", type: "image/jpeg", size: 5 * 1024 * 1024 + 1, count: 0, want: MSG_TASK_IMAGE },
+    { name: "one byte over 5 MB", type: "image/jpeg", size: 5 * 1024 * 1024 + 1, count: 0, want: MSG_TASK_IMAGE_SIZE },
     { name: "empty", type: "image/png", size: 0, count: 0, want: MSG_TASK_IMAGE },
     { name: "an 11th image", type: "image/png", size: 10, count: 10, want: MSG_TOO_MANY_IMAGES },
   ];

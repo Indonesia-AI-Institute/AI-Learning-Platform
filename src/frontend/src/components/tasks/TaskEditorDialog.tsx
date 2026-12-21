@@ -6,7 +6,7 @@ import { TaskEditorForm, type TaskEditorFormProps } from "@/components/tasks/Tas
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
-interface TaskEditorDialogProps extends Pick<TaskEditorFormProps, "classId" | "task" | "onSubmit"> {
+interface TaskEditorDialogProps extends Pick<TaskEditorFormProps, "classId" | "task" | "onSubmit" | "onReload"> {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   className?: string;
@@ -14,7 +14,7 @@ interface TaskEditorDialogProps extends Pick<TaskEditorFormProps, "classId" | "t
 
 /** New task / Edit task, 720 px (PRD T-8). Closing with unsaved changes
  *  asks first. */
-export function TaskEditorDialog({ open, onOpenChange, classId, task, onSubmit, className }: TaskEditorDialogProps) {
+export function TaskEditorDialog({ open, onOpenChange, classId, task, onSubmit, onReload, className }: TaskEditorDialogProps) {
   const [dirty, setDirty] = useState(false);
   const [confirming, setConfirming] = useState(false);
   // The editor's balloons render here, inside the modal (ui.overlayContainer).
@@ -46,11 +46,17 @@ export function TaskEditorDialog({ open, onOpenChange, classId, task, onSubmit, 
           <div ref={setOverlay} className="task-editor-overlay fixed top-0 left-0 z-[60]" />
           {open && overlay && (
             <TaskEditorForm
+              // A reload brings a newer task: start the form again from it.
+              key={task?.updated_at ?? "form"}
               classId={classId}
               task={task}
               overlay={overlay}
               onDirtyChange={setDirty}
               onCancel={requestClose}
+              onReload={onReload && (async () => {
+                await onReload();
+                setDirty(false);
+              })}
               onSubmit={async (values) => {
                 await onSubmit(values);
                 close();

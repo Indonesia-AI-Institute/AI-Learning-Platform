@@ -6,8 +6,8 @@ const STATUS: Record<UserStatus, { label: string; variant: "warning" | "success"
   pending: { label: "Pending approval", variant: "warning" },
   active: { label: "Active", variant: "success" },
   rejected: { label: "Rejected", variant: "error" },
-  // PRD p.4: the state the code calls SUSPENDED reads Deactivated.
-  suspended: { label: "Deactivated", variant: "error" },
+  // D-038 B: "Suspended" on every screen (the PRD says Deactivated).
+  suspended: { label: "Suspended", variant: "error" },
 };
 
 export function UserStatusBadge({ status }: { status: UserStatus }) {

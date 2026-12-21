@@ -52,7 +52,14 @@ after auth, and the body is decoded before auth. Services return
 `ValueError`/`PermissionError`/`ConflictError`; handlers map them per
 route (`serviceError`, `notFoundOr400`). PRD limits and messages (class
 name 3–80, task title 3–120, …) are checked in the parsers, with the PRD's
-wording.
+wording. The account fields (PRD p.4, WP-13) are `utils/account_fields.go`:
+User ID up to 32 ASCII letters, digits and dashes, name 2–100 characters,
+and the password rule on every new password (register, setup, Add user,
+change password, the CSV import); the web app mirrors them in
+`lib/accountFields.ts`. A task save may carry `expected_updated_at`; when
+it no longer matches, the save is refused with 409 "This task was changed
+by someone else." (`TaskService.Update`, `UpdateIfUnchanged` guards the
+write too), PRD p.35 edit conflict.
 
 **6. Configuration is the repo-root `.env.be` only**, with the variable
 names the retired Python backend used. No `.env.example` here, no `EXPOSE` or build-time
@@ -124,9 +131,11 @@ essay is `PENDING`, `AI_GRADED`, `REVISED` or `FAILED`; the score is final
 only when no essay is Pending or Failed, and the stored score is always
 recomputed inside the revision's transaction (`repository.UpdateAnswer`,
 `FOR UPDATE`). Only graders (`literacy_graders`, set by an admin) and
-admins see answers and revise; a non-grader teacher sees scores and status
-for their own classes only. A revision is a whole number from 0 to the
-question's maximum and a reason of 10–500 characters. There is no
+admins revise; a non-grader teacher sees scores and status for their own
+classes, and reads an attempt of a student in one of them, read only
+(`LiteracyService.View`, `can_revise` false, D-037); anyone else gets
+403 "You don't have access to this page." A revision is a whole number
+from 0 to the question's maximum and a reason of 10–500 characters. There is no
 "Reviewed" status.
 
 The bank (A-7, D-026) is the admin's alone. A question's text goes

@@ -84,6 +84,8 @@ export interface LiteracyAttempt {
   total: number | null;
   review_status: ReviewStatus;
   answers: LiteracyAnswer[];
+  /** False for a teacher who is not a grader: read only (D-037). */
+  can_revise: boolean;
 }
 
 export interface TeacherDashboardData {

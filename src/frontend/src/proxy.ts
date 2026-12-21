@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { loginPathFor } from "@/lib/returnTo";
 
 // /account-status is reached without a session (sign-in refused it), and
 // /setup before any admin exists to sign in as.
@@ -20,7 +21,8 @@ export function proxy(request: NextRequest) {
   }
 
   if (!request.cookies.has("access_token")) {
-    return NextResponse.redirect(new URL("/login", request.url));
+    // PRD p.35: after signing in, back to the page that was asked for.
+    return NextResponse.redirect(new URL(loginPathFor(pathname + request.nextUrl.search), request.url));
   }
 
   return NextResponse.next();

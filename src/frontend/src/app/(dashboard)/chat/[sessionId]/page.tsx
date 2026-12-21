@@ -199,6 +199,22 @@ export default function ChatRoomPage() {
               <Lock className="w-4 h-4 shrink-0 mt-0.5" />
               {readOnlyNote}
             </p>
+            {/* A send refused mid-chat: the message was not sent, but the
+                student keeps its text (PRD p.36, WP-13). */}
+            {lockedNote && restore?.text && (
+              <div className="mx-auto mt-3 flex max-w-[820px] flex-col gap-1">
+                <label htmlFor="unsent-message" className="text-xs font-semibold text-muted-foreground">
+                  Your message was not sent
+                </label>
+                <textarea
+                  id="unsent-message"
+                  readOnly
+                  value={restore.text}
+                  rows={3}
+                  className="w-full resize-none rounded-md border border-border bg-muted px-3 py-2 text-sm text-ink-body"
+                />
+              </div>
+            )}
           </div>
         ) : (
           <ChatInput

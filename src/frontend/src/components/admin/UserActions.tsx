@@ -36,8 +36,9 @@ export function actionsFor(user: User): UserAction[] {
 const LABELS: Record<UserAction, string> = {
   approve: "Approve",
   reject: "Reject",
-  suspend: "Deactivate",
-  reactivate: "Reactivate",
+  // D-038 B: the same words as the user detail.
+  suspend: "Suspend account",
+  reactivate: "Reactivate account",
   "reset-password": "Reset password",
 };
 
@@ -62,7 +63,7 @@ function confirmation(user: User, action: UserAction) {
     // that their data is kept.
     case "suspend":
       return {
-        title: `Deactivate ${user.full_name}?`,
+        title: `Suspend ${user.full_name}?`,
         description: "They are signed out at once and cannot sign in until an admin reactivates the account. Their data is kept.",
         destructive: true,
       };
@@ -91,7 +92,7 @@ export function useUserActionFlow() {
     setError(null);
     setBusyId(user.id);
     const done = { onSettled: () => { setBusyId(null); setConfirming(null); } };
-    const failed = (err: unknown) => setError(getErrorMessage(err, `Could not ${LABELS[action].toLowerCase()} ${user.full_name}.`));
+    const failed = (err: unknown) => setError(getErrorMessage(err, `Could not ${LABELS[action].toLowerCase()} for ${user.full_name}.`));
     if (action === "reset-password") {
       resetPassword.mutate(user.id, { ...done, onSuccess: setReset, onError: failed });
     } else {

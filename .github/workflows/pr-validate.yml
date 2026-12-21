@@ -50,16 +50,17 @@ jobs:
           tags: |
             type=ref,event=pr
 
-      # The day, passed as CACHE_DATE: the cached patch layer is redone
-      # at least once a day (WP-16).
+      # The day and the run attempt, passed as CACHE_DATE: the cached
+      # patch layer is redone at least once a day and on every re-run
+      # (WP-16).
       - name: Set the patch date
         id: date
-        run: echo "value=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+        run: echo "value=$(date -u +%F)-${{ github.run_attempt }}" >> "$GITHUB_OUTPUT"
 
       # Scan before the images ship (WP-16, D-039 Q-4): one amd64 build
       # loaded into Docker, listed, then gated on a CRITICAL or HIGH that
-      # has a fix or on a secret. It writes the cache, so the build below
-      # reuses the scanned amd64 layers (arm64 is not scanned).
+      # has a fix or on a secret. Nothing here is pushed; release.yml
+      # scans the exact digest it ships, on every platform.
       - name: Build Migrate image for the scan
         uses: docker/build-push-action@v5
         with:
@@ -128,16 +129,17 @@ jobs:
           tags: |
             type=ref,event=pr
 
-      # The day, passed as CACHE_DATE: the cached patch layer is redone
-      # at least once a day (WP-16).
+      # The day and the run attempt, passed as CACHE_DATE: the cached
+      # patch layer is redone at least once a day and on every re-run
+      # (WP-16).
       - name: Set the patch date
         id: date
-        run: echo "value=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+        run: echo "value=$(date -u +%F)-${{ github.run_attempt }}" >> "$GITHUB_OUTPUT"
 
       # Scan before the images ship (WP-16, D-039 Q-4): one amd64 build
       # loaded into Docker, listed, then gated on a CRITICAL or HIGH that
-      # has a fix or on a secret. It writes the cache, so the build below
-      # reuses the scanned amd64 layers (arm64 is not scanned).
+      # has a fix or on a secret. Nothing here is pushed; release.yml
+      # scans the exact digest it ships, on every platform.
       - name: Build API Go image for the scan
         uses: docker/build-push-action@v5
         with:
@@ -206,16 +208,17 @@ jobs:
           tags: |
             type=ref,event=pr
 
-      # The day, passed as CACHE_DATE: the cached patch layer is redone
-      # at least once a day (WP-16).
+      # The day and the run attempt, passed as CACHE_DATE: the cached
+      # patch layer is redone at least once a day and on every re-run
+      # (WP-16).
       - name: Set the patch date
         id: date
-        run: echo "value=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+        run: echo "value=$(date -u +%F)-${{ github.run_attempt }}" >> "$GITHUB_OUTPUT"
 
       # Scan before the images ship (WP-16, D-039 Q-4): one amd64 build
       # loaded into Docker, listed, then gated on a CRITICAL or HIGH that
-      # has a fix or on a secret. It writes the cache, so the build below
-      # reuses the scanned amd64 layers (arm64 is not scanned).
+      # has a fix or on a secret. Nothing here is pushed; release.yml
+      # scans the exact digest it ships, on every platform.
       - name: Build Frontend image for the scan
         uses: docker/build-push-action@v5
         with:

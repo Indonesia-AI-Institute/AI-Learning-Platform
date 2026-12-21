@@ -60,10 +60,10 @@ docker-compose.prod.yml   prod: pulls prebuilt GHCR images (-migrate,
                           fix, or on a secret (WP-16, D-039)
   release.yml            push to main: semantic-release (tags, pushes,
                           creates a GitHub Release) -> if a version was
-                          cut, re-run unit + integration -> scan
-                          all three images in one job (same Trivy
-                          gate; one failure stops every push) ->
-                          build+push
+                          cut, re-run unit + integration -> build
+                          and push each image by digest (no tag),
+                          scan that digest (same Trivy gate) -> only
+                          if all three pass, tag them
                           the final images -> append their ghcr.io
                           references to the Release notes. No CD —
                           deployment is manual, see the root README's

@@ -3,10 +3,10 @@ name: Release & Publish
 # Push to main only. Sequence: cut a version from commit history
 # (semantic-release, config at the repo-root pyproject.toml), tag + push
 # + create a GitHub Release -> if a version was cut, re-run unit +
-# integration against that exact commit -> only if both pass, scan all
-# three images with Trivy (fails on a fixable CRITICAL or HIGH, or a
-# secret) -> only if every scan passes, build and push the versioned
-# images to GHCR. This duplicates pr-validate.yml's
+# integration against that exact commit -> only if both pass, build
+# and push each image by digest (no tag) and scan that digest with
+# Trivy (fails on a fixable CRITICAL or HIGH, or a secret) -> only if
+# all three pass, tag the scanned digests with the version and latest. This duplicates pr-validate.yml's
 # checks deliberately: nothing enforces those passing before a merge is
 # allowed (no branch protection on this repo's plan — CLAUDE.md Critical
 # Rule 3), so this is the real last gate before an image ships.
@@ -37,9 +37,9 @@ jobs:
       cache_date: ${{ steps.date.outputs.value }}
 
     steps:
-      # The day, passed to every image build as CACHE_DATE: the cached
-      # patch layer is redone at least once a day, and the scan and the
-      # push in this run use the same value (WP-16).
+      # The day, passed with the run attempt to every image build as
+      # CACHE_DATE: the cached patch layer is redone at least once a day
+      # and on every re-run (WP-16).
       - name: Set the patch date
         id: date
         run: echo "value=$(date -u +%F)" >> "$GITHUB_OUTPUT"
@@ -82,79 +82,25 @@ jobs:
     if: needs.release.outputs.released == 'true'
     uses: ./.github/workflows/test-integration.yml
 
-  # Scan all three images before any of them is pushed (WP-16, D-039
-  # Q-4): if one fails, none ships, so a release never has only some of
-  # its images. Each amd64 build writes the cache that the push below
-  # reuses, so the pushed amd64 layers are the scanned ones (arm64 is not
-  # scanned).
-  scan-images:
-    name: Scan ${{ matrix.name }} Image
+  # Build once, scan what was built, then tag (WP-16, D-039 Q-4). Each
+  # build job pushes its image by digest only, with no tag, and Trivy
+  # scans that digest on every platform: the image that ships is the
+  # image that was scanned. tag-images gives the version and latest tags
+  # only when all three scans pass, so a release never has only some of
+  # its images. A failed scan leaves an untagged digest in GHCR, safe to
+  # delete. CACHE_DATE is the release day plus the run attempt, so
+  # "Re-run failed jobs" redoes the patch layer instead of reusing it.
+  build-migrate:
+    name: Build, Push by Digest & Scan Migrate Image
     runs-on: ubuntu-latest
     needs: [release, test-unit, test-integration]
     if: >-
       always() && needs.release.outputs.released == 'true' &&
       needs.test-unit.result == 'success' && needs.test-integration.result == 'success'
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: Migrate
-            scope: migrate
-            context: ./src/backend
-          - name: API Go
-            scope: api-go
-            context: ./src/backend-go
-          - name: Frontend
-            scope: frontend
-            context: ./src/frontend
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
-
-      - name: Build ${{ matrix.name }} image for the scan
-        uses: docker/build-push-action@v5
-        with:
-          context: ${{ matrix.context }}
-          file: ${{ matrix.context }}/Dockerfile
-          platforms: linux/amd64
-          load: true
-          tags: scan/${{ matrix.scope }}:ci
-          build-args: CACHE_DATE=${{ needs.release.outputs.cache_date }}
-          cache-from: type=gha,scope=${{ matrix.scope }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.scope }}
-
-      - name: Scan ${{ matrix.name }} image (list CRITICAL and HIGH)
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with:
-          image-ref: scan/${{ matrix.scope }}:ci
-          version: v0.77.0
-          scanners: vuln
-          severity: CRITICAL,HIGH
-          exit-code: '0'
-
-      - name: Scan ${{ matrix.name }} image (fail on a fixable CRITICAL or HIGH, or a secret)
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with:
-          image-ref: scan/${{ matrix.scope }}:ci
-          version: v0.77.0
-          scanners: vuln,secret
-          severity: CRITICAL,HIGH
-          ignore-unfixed: true
-          exit-code: '1'
-          skip-setup-trivy: true
-
-  build-migrate:
-    name: Build & Push Migrate Image
-    runs-on: ubuntu-latest
-    needs: [release, test-unit, test-integration, scan-images]
-    if: >-
-      always() && needs.release.outputs.released == 'true' &&
-      needs.test-unit.result == 'success' && needs.test-integration.result == 'success' &&
-      needs.scan-images.result == 'success'
+    env:
+      SCOPE: migrate
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
 
     steps:
       - name: Checkout repository
@@ -179,32 +125,91 @@ jobs:
         with:
           images: ${{ env.IMAGE_BASE }}-migrate
           tags: |
-            type=raw,value=latest
             type=raw,value=${{ needs.release.outputs.version }}
-            type=semver,pattern={{major}}.{{minor}},value=${{ needs.release.outputs.tag }}
-            type=semver,pattern={{major}},value=${{ needs.release.outputs.tag }}
 
-      - name: Build and push Migrate image
+      # Pushed by digest only, with no tag: nothing can pull it as a
+      # version or as latest until tag-images runs, after all three scans.
+      - name: Build and push Migrate image by digest
+        id: build
         uses: docker/build-push-action@v5
         with:
           context: ./src/backend
           file: ./src/backend/Dockerfile
           platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          build-args: CACHE_DATE=${{ needs.release.outputs.cache_date }}
+          outputs: type=image,name=${{ env.IMAGE_BASE }}-migrate,push-by-digest=true,name-canonical=true,push=true
+          build-args: CACHE_DATE=${{ needs.release.outputs.cache_date }}-${{ github.run_attempt }}
           cache-from: type=gha,scope=migrate
           cache-to: type=gha,mode=max,scope=migrate
 
+      # The scans read the pushed digest itself, every platform in it.
+      - name: Scan Migrate image, amd64 (list CRITICAL and HIGH)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_PLATFORM: linux/amd64
+          TRIVY_USERNAME: ${{ github.actor }}
+          TRIVY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          image-ref: ${{ env.IMAGE_BASE }}-${{ env.SCOPE }}@${{ steps.build.outputs.digest }}
+          version: v0.77.0
+          scanners: vuln
+          severity: CRITICAL,HIGH
+          exit-code: '0'
+
+      - name: Scan Migrate image, amd64 (fail on a fixable CRITICAL or HIGH, or a secret)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_PLATFORM: linux/amd64
+          TRIVY_USERNAME: ${{ github.actor }}
+          TRIVY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          image-ref: ${{ env.IMAGE_BASE }}-${{ env.SCOPE }}@${{ steps.build.outputs.digest }}
+          version: v0.77.0
+          scanners: vuln,secret
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: '1'
+          skip-setup-trivy: true
+
+      - name: Scan Migrate image, arm64 (list CRITICAL and HIGH)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_PLATFORM: linux/arm64
+          TRIVY_USERNAME: ${{ github.actor }}
+          TRIVY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          image-ref: ${{ env.IMAGE_BASE }}-${{ env.SCOPE }}@${{ steps.build.outputs.digest }}
+          version: v0.77.0
+          scanners: vuln
+          severity: CRITICAL,HIGH
+          exit-code: '0'
+
+      - name: Scan Migrate image, arm64 (fail on a fixable CRITICAL or HIGH, or a secret)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_PLATFORM: linux/arm64
+          TRIVY_USERNAME: ${{ github.actor }}
+          TRIVY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          image-ref: ${{ env.IMAGE_BASE }}-${{ env.SCOPE }}@${{ steps.build.outputs.digest }}
+          version: v0.77.0
+          scanners: vuln,secret
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: '1'
+          skip-setup-trivy: true
+
   build-api-go:
-    name: Build & Push API Go Image
+    name: Build, Push by Digest & Scan API Go Image
     runs-on: ubuntu-latest
-    needs: [release, test-unit, test-integration, scan-images]
+    needs: [release, test-unit, test-integration]
     if: >-
       always() && needs.release.outputs.released == 'true' &&
-      needs.test-unit.result == 'success' && needs.test-integration.result == 'success' &&
-      needs.scan-images.result == 'success'
+      needs.test-unit.result == 'success' && needs.test-integration.result == 'success'
+    env:
+      SCOPE: api-go
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
 
     steps:
       - name: Checkout repository
@@ -229,32 +234,91 @@ jobs:
         with:
           images: ${{ env.IMAGE_BASE }}-api-go
           tags: |
-            type=raw,value=latest
             type=raw,value=${{ needs.release.outputs.version }}
-            type=semver,pattern={{major}}.{{minor}},value=${{ needs.release.outputs.tag }}
-            type=semver,pattern={{major}},value=${{ needs.release.outputs.tag }}
 
-      - name: Build and push API Go image
+      # Pushed by digest only, with no tag: nothing can pull it as a
+      # version or as latest until tag-images runs, after all three scans.
+      - name: Build and push API Go image by digest
+        id: build
         uses: docker/build-push-action@v5
         with:
           context: ./src/backend-go
           file: ./src/backend-go/Dockerfile
           platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          build-args: CACHE_DATE=${{ needs.release.outputs.cache_date }}
+          outputs: type=image,name=${{ env.IMAGE_BASE }}-api-go,push-by-digest=true,name-canonical=true,push=true
+          build-args: CACHE_DATE=${{ needs.release.outputs.cache_date }}-${{ github.run_attempt }}
           cache-from: type=gha,scope=api-go
           cache-to: type=gha,mode=max,scope=api-go
 
+      # The scans read the pushed digest itself, every platform in it.
+      - name: Scan API Go image, amd64 (list CRITICAL and HIGH)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_PLATFORM: linux/amd64
+          TRIVY_USERNAME: ${{ github.actor }}
+          TRIVY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          image-ref: ${{ env.IMAGE_BASE }}-${{ env.SCOPE }}@${{ steps.build.outputs.digest }}
+          version: v0.77.0
+          scanners: vuln
+          severity: CRITICAL,HIGH
+          exit-code: '0'
+
+      - name: Scan API Go image, amd64 (fail on a fixable CRITICAL or HIGH, or a secret)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_PLATFORM: linux/amd64
+          TRIVY_USERNAME: ${{ github.actor }}
+          TRIVY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          image-ref: ${{ env.IMAGE_BASE }}-${{ env.SCOPE }}@${{ steps.build.outputs.digest }}
+          version: v0.77.0
+          scanners: vuln,secret
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: '1'
+          skip-setup-trivy: true
+
+      - name: Scan API Go image, arm64 (list CRITICAL and HIGH)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_PLATFORM: linux/arm64
+          TRIVY_USERNAME: ${{ github.actor }}
+          TRIVY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          image-ref: ${{ env.IMAGE_BASE }}-${{ env.SCOPE }}@${{ steps.build.outputs.digest }}
+          version: v0.77.0
+          scanners: vuln
+          severity: CRITICAL,HIGH
+          exit-code: '0'
+
+      - name: Scan API Go image, arm64 (fail on a fixable CRITICAL or HIGH, or a secret)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_PLATFORM: linux/arm64
+          TRIVY_USERNAME: ${{ github.actor }}
+          TRIVY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          image-ref: ${{ env.IMAGE_BASE }}-${{ env.SCOPE }}@${{ steps.build.outputs.digest }}
+          version: v0.77.0
+          scanners: vuln,secret
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: '1'
+          skip-setup-trivy: true
+
   build-frontend:
-    name: Build & Push Frontend Image
+    name: Build, Push by Digest & Scan Frontend Image
     runs-on: ubuntu-latest
-    needs: [release, test-unit, test-integration, scan-images]
+    needs: [release, test-unit, test-integration]
     if: >-
       always() && needs.release.outputs.released == 'true' &&
-      needs.test-unit.result == 'success' && needs.test-integration.result == 'success' &&
-      needs.scan-images.result == 'success'
+      needs.test-unit.result == 'success' && needs.test-integration.result == 'success'
+    env:
+      SCOPE: frontend
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
 
     steps:
       - name: Checkout repository
@@ -279,34 +343,103 @@ jobs:
         with:
           images: ${{ env.IMAGE_BASE }}-frontend
           tags: |
-            type=raw,value=latest
             type=raw,value=${{ needs.release.outputs.version }}
-            type=semver,pattern={{major}}.{{minor}},value=${{ needs.release.outputs.tag }}
-            type=semver,pattern={{major}},value=${{ needs.release.outputs.tag }}
 
-      - name: Build and push Frontend image
+      # Pushed by digest only, with no tag: nothing can pull it as a
+      # version or as latest until tag-images runs, after all three scans.
+      - name: Build and push Frontend image by digest
+        id: build
         uses: docker/build-push-action@v5
         with:
           context: ./src/frontend
           file: ./src/frontend/Dockerfile
           platforms: linux/amd64
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          build-args: CACHE_DATE=${{ needs.release.outputs.cache_date }}
+          outputs: type=image,name=${{ env.IMAGE_BASE }}-frontend,push-by-digest=true,name-canonical=true,push=true
+          build-args: CACHE_DATE=${{ needs.release.outputs.cache_date }}-${{ github.run_attempt }}
           cache-from: type=gha,scope=frontend
           cache-to: type=gha,mode=max,scope=frontend
           # NEXT_PUBLIC_API_URL isn't a build-arg — it's resolved at
           # container runtime via window.__ENV__ (see entrypoint.sh).
 
-  update-release-notes:
-    name: Add Images to Release Notes
+      # The scans read the pushed digest itself, every platform in it.
+      - name: Scan Frontend image, amd64 (list CRITICAL and HIGH)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_PLATFORM: linux/amd64
+          TRIVY_USERNAME: ${{ github.actor }}
+          TRIVY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          image-ref: ${{ env.IMAGE_BASE }}-${{ env.SCOPE }}@${{ steps.build.outputs.digest }}
+          version: v0.77.0
+          scanners: vuln
+          severity: CRITICAL,HIGH
+          exit-code: '0'
+
+      - name: Scan Frontend image, amd64 (fail on a fixable CRITICAL or HIGH, or a secret)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_PLATFORM: linux/amd64
+          TRIVY_USERNAME: ${{ github.actor }}
+          TRIVY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          image-ref: ${{ env.IMAGE_BASE }}-${{ env.SCOPE }}@${{ steps.build.outputs.digest }}
+          version: v0.77.0
+          scanners: vuln,secret
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: '1'
+          skip-setup-trivy: true
+
+  tag-images:
+    name: Tag Scanned Images
     runs-on: ubuntu-latest
     needs: [release, build-migrate, build-api-go, build-frontend]
     if: >-
       always() && needs.release.outputs.released == 'true' &&
       needs.build-migrate.result == 'success' && needs.build-api-go.result == 'success' &&
       needs.build-frontend.result == 'success'
+
+    steps:
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      # The same tags as before: X.Y.Z, X.Y, X and latest, each pointing
+      # at the scanned digest.
+      - name: Tag the scanned digests
+        env:
+          VERSION: ${{ needs.release.outputs.version }}
+          MIGRATE_DIGEST: ${{ needs.build-migrate.outputs.digest }}
+          API_GO_DIGEST: ${{ needs.build-api-go.outputs.digest }}
+          FRONTEND_DIGEST: ${{ needs.build-frontend.outputs.digest }}
+        run: |
+          set -euo pipefail
+          minor="${VERSION%.*}"
+          major="${VERSION%%.*}"
+          for pair in "migrate=${MIGRATE_DIGEST}" "api-go=${API_GO_DIGEST}" "frontend=${FRONTEND_DIGEST}"; do
+            name="${IMAGE_BASE}-${pair%%=*}"
+            digest="${pair#*=}"
+            test -n "$digest"
+            docker buildx imagetools create \
+              -t "${name}:${VERSION}" -t "${name}:${minor}" -t "${name}:${major}" -t "${name}:latest" \
+              "${name}@${digest}"
+            echo "${name}:${VERSION} -> $(docker buildx imagetools inspect "${name}:${VERSION}" --format '{{json .Manifest.Digest}}')"
+          done
+
+  update-release-notes:
+    name: Add Images to Release Notes
+    runs-on: ubuntu-latest
+    needs: [release, tag-images]
+    if: >-
+      always() && needs.release.outputs.released == 'true' &&
+      needs.tag-images.result == 'success'
 
     steps:
       # The GitHub Release already exists (created by `semantic-release
@@ -334,7 +467,7 @@ jobs:
   summary:
     name: Release Summary
     runs-on: ubuntu-latest
-    needs: [release, test-unit, test-integration, scan-images, build-migrate, build-api-go, build-frontend, update-release-notes]
+    needs: [release, test-unit, test-integration, build-migrate, build-api-go, build-frontend, tag-images, update-release-notes]
     if: always()
 
     steps:
@@ -345,7 +478,7 @@ jobs:
 
           if [ "${{ needs.release.outputs.released }}" == "true" ]; then
             echo "**New release:** \`${{ needs.release.outputs.tag }}\`" >> $GITHUB_STEP_SUMMARY
-            echo "**Post-release tests:** unit=${{ needs.test-unit.result }}, integration=${{ needs.test-integration.result }}, image scan=${{ needs.scan-images.result }}" >> $GITHUB_STEP_SUMMARY
+            echo "**Post-release tests:** unit=${{ needs.test-unit.result }}, integration=${{ needs.test-integration.result }}, build and scan=${{ needs.build-migrate.result }}/${{ needs.build-api-go.result }}/${{ needs.build-frontend.result }}, tagged=${{ needs.tag-images.result }}" >> $GITHUB_STEP_SUMMARY
             echo "" >> $GITHUB_STEP_SUMMARY
             echo "| Service | Image |" >> $GITHUB_STEP_SUMMARY
             echo "|---------|-------|" >> $GITHUB_STEP_SUMMARY

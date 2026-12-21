@@ -194,18 +194,26 @@ was written on v3.6.0). Where it differs from the plan above:
   (`ignore-unfixed`, exit 1, scanners `vuln,secret`).
   `aquasecurity/trivy-action` pinned to
   `ed142fd0673e97e23eac54620cfb913e5ce36c25` (v0.36.0), Trivy v0.77.0.
-  After the code review of PR #23 (21 Dec):
-  - `release.yml` scans all three images in one `scan-images` job
-    (a matrix) that every build-and-push job needs, so one failed scan
-    stops every push. Inside the build jobs, the Release could have
-    shipped with only some of its images.
+  After two code reviews of PR #23 (21 Dec):
+  - `release.yml` builds once, scans what it built, then tags. Each
+    build job pushes its image by digest only (no tag), and Trivy scans
+    that digest on every platform (amd64 and arm64). `tag-images` gives
+    X.Y.Z, X.Y, X and `latest` with `docker buildx imagetools create`
+    only when all three scans pass. So the image that ships is the one
+    scanned, and a release never has only some of its images. A failed
+    scan leaves an untagged digest in GHCR, safe to delete. Rehearsed
+    locally against a throwaway registry (push by digest, scan both
+    platforms from the digest, the tag script in bash).
   - The `apk upgrade` / `apt-get upgrade` layer sits after
-    `ARG CACHE_DATE`; CI passes the day (UTC), so the GHA cache cannot
-    keep a stale patch layer for more than a day.
-  - The scan build writes the cache, so the push build reuses the
-    scanned amd64 layers. arm64 (migrate, api-go) is not scanned: under
-    QEMU it would roughly double the build time.
+    `ARG CACHE_DATE`; CI passes the day (UTC) plus the run attempt, so
+    the GHA cache cannot keep a stale patch layer past a day, and
+    "Re-run failed jobs" redoes it.
+  - `pr-validate.yml` pushes nothing: it still builds an amd64 image for
+    the scan, then the multi-arch build.
   - Secrets are scanned too, matching the `security-check` skill.
+  - Still open: the tag and GitHub Release are cut before the images
+    are built (as before WP-16), so a failed scan leaves a Release
+    without images until a fix lands or the run is re-run.
 - **README:** no Postgres note; the README has no troubleshooting entry
   for it and `docker compose pull` already refreshes the dev-only tag.
 

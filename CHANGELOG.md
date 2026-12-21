@@ -1,6 +1,45 @@
 # CHANGELOG
 
 
+## v3.7.1 (2026-12-21)
+
+### Bug Fixes
+
+- Gate every release image on one scan and refresh patches daily
+  ([`4e12ab6`](https://github.com/Indonesia-AI-Institute/AI-Learning-Platform/commit/4e12ab60ae4bad056cc6402aa0d3ed05e2aef1df))
+
+From the code review of PR #23: - release.yml scans all three images in one scan-images job that
+  every build-and-push job needs, so one failed scan stops every push instead of leaving a Release
+  with only some of its images - the apk/apt upgrade layer follows ARG CACHE_DATE, set to the day by
+  CI, so the GHA cache cannot keep a stale patch layer past a day - the scan build writes the cache,
+  so the push reuses the scanned amd64 layers - the gate also scans for secrets (vuln,secret), as
+  the security-check skill says
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+- Security updates for images and dependencies (WP-16)
+  ([`d06fcba`](https://github.com/Indonesia-AI-Institute/AI-Learning-Platform/commit/d06fcba974f2ad0e5b1d428f23758540eedfe62c))
+
+- Next.js 16.3.4 -> 16.4.6 and the image optimizer off, so /_next/image (unauthenticated RCE, SSRF)
+  is not served - bun 1.4.5 and Alpine 3.24 base images with apk upgrade on build - Go modules:
+  x/net v0.64.0, x/crypto v0.60.0, klauspost/compress v1.20.2 - migrate image: apt-get upgrade,
+  newer setuptools, pip removed - MinIO and Redis pinned to current digests (dev, prod, CI) - Trivy
+  scan in pr-validate and release: fails on a fixable CRITICAL or HIGH
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+- Ship the scanned image digest and redo patches on a re-run
+  ([`ae4959e`](https://github.com/Indonesia-AI-Institute/AI-Learning-Platform/commit/ae4959ee46c745a699aa85951325cd90f58a8b07))
+
+From the second code review of PR #23: - release.yml builds once, scans, then tags: each build job
+  pushes its image by digest only, Trivy scans that digest on amd64 and arm64, and tag-images gives
+  X.Y.Z, X.Y, X and latest only after all three scans pass, so the image that ships is the image
+  that was scanned - CACHE_DATE is the day plus the run attempt, so "Re-run failed jobs" redoes the
+  apk/apt patch layer instead of restoring it from cache
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+
 ## v3.7.0 (2026-12-18)
 
 ### Features

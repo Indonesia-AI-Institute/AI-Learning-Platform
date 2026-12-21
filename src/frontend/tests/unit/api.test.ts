@@ -87,6 +87,7 @@ describe("api redirect guard", () => {
       __resetRedirectGuardForTests();
       setLocation(c.path);
       if (c.tripped) await reject({ response: { status: 401 } }).catch(() => undefined);
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- a sentinel, not navigation
       window.location.href = "unchanged";
       const result = expect(reject(c.error)).rejects;
       if (c.status) await result.toMatchObject({ response: { status: c.status } });

@@ -143,6 +143,15 @@ only `.env.be`/`.env.fe`, no third orchestration-only env file) — if
 `PORT` changes, update both `.env.fe` and the `ports:` line in
 `docker-compose.yml` by hand.
 
+**10. The Next.js image optimizer is off (`images: { unoptimized: true }`
+in `next.config.ts`), so `/_next/image` is not served.** The app uses no
+`next/image` (task, literacy and chat images are session-fetched `blob:`
+URLs). The optimizer was the reachable surface of an unauthenticated RCE
+(GHSA-2464-fhr4-w9xw, fixed in 16.4.1) and an SSRF, and `src/proxy.ts`
+leaves `_next/image` outside the route guard; with it off, that class of
+advisory cannot come back in a later version (WP-16, D-039). Turning it on
+again is a security decision, not a performance tweak.
+
 ## Directory map
 
 | Path | What's there |

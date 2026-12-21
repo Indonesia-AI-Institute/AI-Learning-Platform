@@ -2,7 +2,9 @@ name: PR Validate
 
 # On every PR into main: unit + integration tests, then a real Docker
 # build of all three images (no push — that happens in release.yml) only
-# if both test jobs pass.
+# if both test jobs pass. Each build job also scans its image with Trivy
+# and fails on a CRITICAL or HIGH that has a fix, or on a secret (WP-16,
+# D-039).
 
 on:
   pull_request:
@@ -48,6 +50,49 @@ jobs:
           tags: |
             type=ref,event=pr
 
+      # The day and the run attempt, passed as CACHE_DATE: the cached
+      # patch layer is redone at least once a day and on every re-run
+      # (WP-16).
+      - name: Set the patch date
+        id: date
+        run: echo "value=$(date -u +%F)-${{ github.run_attempt }}" >> "$GITHUB_OUTPUT"
+
+      # Scan before the images ship (WP-16, D-039 Q-4): one amd64 build
+      # loaded into Docker, listed, then gated on a CRITICAL or HIGH that
+      # has a fix or on a secret. Nothing here is pushed; release.yml
+      # scans the exact digest it ships, on every platform.
+      - name: Build Migrate image for the scan
+        uses: docker/build-push-action@v5
+        with:
+          context: ./src/backend
+          file: ./src/backend/Dockerfile
+          platforms: linux/amd64
+          load: true
+          tags: scan/migrate:ci
+          build-args: CACHE_DATE=${{ steps.date.outputs.value }}
+          cache-from: type=gha,scope=migrate
+          cache-to: type=gha,mode=max,scope=migrate
+
+      - name: Scan Migrate image (list CRITICAL and HIGH)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: scan/migrate:ci
+          version: v0.77.0
+          scanners: vuln
+          severity: CRITICAL,HIGH
+          exit-code: '0'
+
+      - name: Scan Migrate image (fail on a fixable CRITICAL or HIGH, or a secret)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: scan/migrate:ci
+          version: v0.77.0
+          scanners: vuln,secret
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: '1'
+          skip-setup-trivy: true
+
       - name: Build Migrate image
         uses: docker/build-push-action@v5
         with:
@@ -57,6 +102,7 @@ jobs:
           push: false
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          build-args: CACHE_DATE=${{ steps.date.outputs.value }}
           cache-from: type=gha,scope=migrate
           cache-to: type=gha,mode=max,scope=migrate
 
@@ -83,6 +129,49 @@ jobs:
           tags: |
             type=ref,event=pr
 
+      # The day and the run attempt, passed as CACHE_DATE: the cached
+      # patch layer is redone at least once a day and on every re-run
+      # (WP-16).
+      - name: Set the patch date
+        id: date
+        run: echo "value=$(date -u +%F)-${{ github.run_attempt }}" >> "$GITHUB_OUTPUT"
+
+      # Scan before the images ship (WP-16, D-039 Q-4): one amd64 build
+      # loaded into Docker, listed, then gated on a CRITICAL or HIGH that
+      # has a fix or on a secret. Nothing here is pushed; release.yml
+      # scans the exact digest it ships, on every platform.
+      - name: Build API Go image for the scan
+        uses: docker/build-push-action@v5
+        with:
+          context: ./src/backend-go
+          file: ./src/backend-go/Dockerfile
+          platforms: linux/amd64
+          load: true
+          tags: scan/api-go:ci
+          build-args: CACHE_DATE=${{ steps.date.outputs.value }}
+          cache-from: type=gha,scope=api-go
+          cache-to: type=gha,mode=max,scope=api-go
+
+      - name: Scan API Go image (list CRITICAL and HIGH)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: scan/api-go:ci
+          version: v0.77.0
+          scanners: vuln
+          severity: CRITICAL,HIGH
+          exit-code: '0'
+
+      - name: Scan API Go image (fail on a fixable CRITICAL or HIGH, or a secret)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: scan/api-go:ci
+          version: v0.77.0
+          scanners: vuln,secret
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: '1'
+          skip-setup-trivy: true
+
       - name: Build API Go image
         uses: docker/build-push-action@v5
         with:
@@ -92,6 +181,7 @@ jobs:
           push: false
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          build-args: CACHE_DATE=${{ steps.date.outputs.value }}
           cache-from: type=gha,scope=api-go
           cache-to: type=gha,mode=max,scope=api-go
 
@@ -118,6 +208,49 @@ jobs:
           tags: |
             type=ref,event=pr
 
+      # The day and the run attempt, passed as CACHE_DATE: the cached
+      # patch layer is redone at least once a day and on every re-run
+      # (WP-16).
+      - name: Set the patch date
+        id: date
+        run: echo "value=$(date -u +%F)-${{ github.run_attempt }}" >> "$GITHUB_OUTPUT"
+
+      # Scan before the images ship (WP-16, D-039 Q-4): one amd64 build
+      # loaded into Docker, listed, then gated on a CRITICAL or HIGH that
+      # has a fix or on a secret. Nothing here is pushed; release.yml
+      # scans the exact digest it ships, on every platform.
+      - name: Build Frontend image for the scan
+        uses: docker/build-push-action@v5
+        with:
+          context: ./src/frontend
+          file: ./src/frontend/Dockerfile
+          platforms: linux/amd64
+          load: true
+          tags: scan/frontend:ci
+          build-args: CACHE_DATE=${{ steps.date.outputs.value }}
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,mode=max,scope=frontend
+
+      - name: Scan Frontend image (list CRITICAL and HIGH)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: scan/frontend:ci
+          version: v0.77.0
+          scanners: vuln
+          severity: CRITICAL,HIGH
+          exit-code: '0'
+
+      - name: Scan Frontend image (fail on a fixable CRITICAL or HIGH, or a secret)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: scan/frontend:ci
+          version: v0.77.0
+          scanners: vuln,secret
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: '1'
+          skip-setup-trivy: true
+
       - name: Build Frontend image
         uses: docker/build-push-action@v5
         with:
@@ -127,5 +260,6 @@ jobs:
           push: false
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          build-args: CACHE_DATE=${{ steps.date.outputs.value }}
           cache-from: type=gha,scope=frontend
           cache-to: type=gha,mode=max,scope=frontend

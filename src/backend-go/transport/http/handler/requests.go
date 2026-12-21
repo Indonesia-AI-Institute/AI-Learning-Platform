@@ -26,7 +26,38 @@ var (
 
 // idNumberRule is the school-issued teacher/student/admin ID a
 // registration carries for the approving admin to check.
-var idNumberRule = utils.StrRule{Field: required, MaxLen: 64, After: notEmpty("ID number is required.")}
+// PRD FIELDS (WP-13): at most 32 letters, digits and dashes.
+var idNumberRule = utils.StrRule{Field: required, MaxLen: 64, After: userIDShape}
+
+// fullNameRule is a person's name: 2 to 100 characters after trimming
+// (PRD FIELDS, WP-13). The 255 cap only bounds what is read.
+var fullNameRule = utils.StrRule{Field: required, MaxLen: 255, After: fullNameShape}
+
+// newPasswordRule is a password a person chooses (registration, first
+// admin, change): the PRD's rule, letters and digits included (WP-13).
+var newPasswordRule = utils.StrRule{Field: required, MaxLen: passwordMaxLen, After: passwordShape}
+
+func userIDShape(v string) (string, error) {
+	v = strings.TrimFunc(v, isPySpace)
+	if v == "" {
+		return "", valueMsg("ID number is required.")
+	}
+	if !utils.UserIDFits(v) {
+		return "", valueMsg(utils.UserIDRuleMessage)
+	}
+	return v, nil
+}
+
+func fullNameShape(v string) (string, error) {
+	v = strings.TrimFunc(v, isPySpace)
+	if v == "" {
+		return "", valueMsg("Full name is required.")
+	}
+	if !utils.FullNameFits(v) {
+		return "", valueMsg(utils.FullNameRuleMessage)
+	}
+	return v, nil
+}
 
 // passwordMaxLen bounds what is hashed; bcrypt-sha256 accepts any length,
 // so this only caps the work a single request can cause.
@@ -37,10 +68,9 @@ func parseRegister(errs *utils.Errors, raw any) service.RegisterInput {
 	if !ok {
 		return service.RegisterInput{}
 	}
-	name, _ := errs.Str(obj, body, "full_name", utils.StrRule{Field: required, MinLen: 1, MaxLen: 255,
-		After: notEmpty("Full name is required.")})
+	name, _ := errs.Str(obj, body, "full_name", fullNameRule)
 	email, _ := errs.Email(obj, body, "email", required)
-	password, _ := errs.Str(obj, body, "password", utils.StrRule{Field: required, MinLen: 8, MaxLen: passwordMaxLen})
+	password, _ := errs.Str(obj, body, "password", newPasswordRule)
 	// Admins are never self-registered: the first one comes from first-run
 	// setup, the rest are created by an admin.
 	role, _ := errs.Enum(obj, body, "role", required, "student", "teacher")
@@ -58,7 +88,7 @@ func parseChangePassword(errs *utils.Errors, raw any) (current, next string) {
 		return "", ""
 	}
 	c, _ := errs.Str(obj, body, "current_password", utils.StrRule{Field: required, MinLen: 1, MaxLen: passwordMaxLen})
-	n, _ := errs.Str(obj, body, "new_password", utils.StrRule{Field: required, MinLen: 8, MaxLen: passwordMaxLen})
+	n, _ := errs.Str(obj, body, "new_password", newPasswordRule)
 	if errs.Len() > 0 {
 		return "", ""
 	}
@@ -87,11 +117,10 @@ func parseSetupAdmin(errs *utils.Errors, raw any) (string, service.RegisterInput
 		return "", service.RegisterInput{}
 	}
 	code := parseSetupCode(errs, obj)
-	name, _ := errs.Str(obj, body, "full_name", utils.StrRule{Field: required, MinLen: 1, MaxLen: 255,
-		After: notEmpty("Full name is required.")})
+	name, _ := errs.Str(obj, body, "full_name", fullNameRule)
 	email, _ := errs.Email(obj, body, "email", required)
 	idNumber, _ := errs.Str(obj, body, "id_number", idNumberRule)
-	password, _ := errs.Str(obj, body, "password", utils.StrRule{Field: required, MinLen: 8, MaxLen: passwordMaxLen})
+	password, _ := errs.Str(obj, body, "password", newPasswordRule)
 	if errs.Len() > 0 {
 		return "", service.RegisterInput{}
 	}
@@ -106,8 +135,7 @@ func parseAdminCreateUser(errs *utils.Errors, raw any) service.RegisterInput {
 	if !ok {
 		return service.RegisterInput{}
 	}
-	name, _ := errs.Str(obj, body, "full_name", utils.StrRule{Field: required, MinLen: 1, MaxLen: 255,
-		After: notEmpty("Full name is required.")})
+	name, _ := errs.Str(obj, body, "full_name", fullNameRule)
 	email, _ := errs.Email(obj, body, "email", required)
 	role, _ := errs.Enum(obj, body, "role", required, "student", "teacher", "admin")
 	// PRD FIELDS: the User ID is required for new accounts (D-022 Q-3;
@@ -353,6 +381,11 @@ func parseTaskUpdate(errs *utils.Errors, raw any) map[string]any {
 	f.boolean("is_active", active, set, false)
 	if agentID, set := errs.UUID(obj, body, "agent_id", optional); set && agentID != nil {
 		f["agent_id"] = *agentID
+	}
+	// The updated_at the form loaded (PRD p.35 edit conflict, WP-13);
+	// optional for older clients.
+	if at, set := errs.DateTime(obj, body, service.ExpectedUpdatedAt, optional); set && at != nil {
+		f[service.ExpectedUpdatedAt] = *at
 	}
 	return f
 }

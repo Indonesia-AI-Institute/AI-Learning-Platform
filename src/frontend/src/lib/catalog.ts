@@ -164,7 +164,7 @@ export function stageFiles(files: File[]): StagedFile[] {
       return { file, ok: false, reason: "Files must be PDF, DOCX, PPTX, XLSX, TXT, PNG or JPG" };
     }
     if (file.size === 0) return { file, ok: false, reason: "The file is empty" };
-    if (file.size > MAX_MATERIAL_BYTES) return { file, ok: false, reason: "Files must be 25 MB or smaller" };
+    if (file.size > MAX_MATERIAL_BYTES) return { file, ok: false, reason: "Files must be 25 MB or smaller." };
     return { file, ok: true, reason: null };
   });
 }

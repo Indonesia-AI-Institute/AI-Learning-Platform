@@ -61,7 +61,7 @@ describe("api redirect guard", () => {
     { name: "network error stays", path: "/dashboard", error: new Error("Network Error"), want: "unchanged" },
     { name: "403 without a code stays", path: "/dashboard", error: { response: { status: 403 } }, want: "unchanged", status: 403 },
     { name: "500 passes through", path: "/dashboard", error: { response: { status: 500 } }, want: "unchanged", status: 500 },
-    { name: "401 goes to /login", path: "/dashboard", error: { response: { status: 401 } }, want: "/login", status: 401 },
+    { name: "401 goes to /login, back here after (PRD p.35)", path: "/dashboard", error: { response: { status: 401 } }, want: "/login?next=%2Fdashboard", status: 401 },
     { name: "second 401 does not redirect again", path: "/dashboard", error: { response: { status: 401 } }, tripped: true, want: "unchanged", status: 401 },
     { name: "suspended session to its status page", path: "/classes", error: coded("account_suspended"), want: "/account-status?state=suspended", status: 403 },
     { name: "password change to /set-password", path: "/dashboard", error: coded("password_change_required"), want: "/set-password", status: 403 },

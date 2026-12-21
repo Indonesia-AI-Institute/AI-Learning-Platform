@@ -162,6 +162,43 @@ func (s *LiteracyService) Attempt(ctx context.Context, u *model.User, id uuid.UU
 	return d, nil
 }
 
+// MsgNoAccess is the PRD's no-permission text (p.35).
+const MsgNoAccess = "You don't have access to this page."
+
+// View is the attempt page. Graders and admins read any student's attempt
+// and may revise it; a teacher who is not a grader reads, without
+// revising, the attempt of a student enrolled in one of their own classes
+// (PRD T-5, G-4; D-037 A, WP-13). Anyone else is refused.
+func (s *LiteracyService) View(ctx context.Context, u *model.User, id uuid.UUID) (*repository.LiteracyAttemptDetail, bool, error) {
+	canGrade, err := s.CanGrade(ctx, u)
+	if err != nil {
+		return nil, false, err
+	}
+	if canGrade {
+		d, err := s.Attempt(ctx, u, id)
+		return d, true, err
+	}
+	if u.Role != model.RoleTeacher {
+		return nil, false, permissionErr(MsgNoAccess)
+	}
+	d, err := s.repo.Attempt(ctx, id)
+	if err != nil {
+		return nil, false, err
+	}
+	if d == nil || d.Attempt.Status != model.AttemptSubmitted || d.Student.IsDeleted {
+		return nil, false, valueErr(msgNoAttempt)
+	}
+	owner := u.ID
+	ok, err := s.repo.InScope(ctx, repository.LiteracyScope{OwnerID: &owner}, d.Attempt.StudentID)
+	if err != nil {
+		return nil, false, err
+	}
+	if !ok {
+		return nil, false, permissionErr(MsgNoAccess)
+	}
+	return d, false, nil
+}
+
 func (s *LiteracyService) requireGrader(ctx context.Context, u *model.User) error {
 	ok, err := s.CanGrade(ctx, u)
 	if err != nil {

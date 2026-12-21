@@ -192,13 +192,13 @@ func (h *LiteracyBankHandler) UploadImage(c echo.Context) error {
 	if err != nil {
 		var tooBig *http.MaxBytesError
 		if errors.As(err, &tooBig) {
-			return utils.NewHTTPError(http.StatusRequestEntityTooLarge, service.MsgLiteracyImage)
+			return utils.NewHTTPError(http.StatusRequestEntityTooLarge, service.MsgImageSize)
 		}
 		errs.Add("missing", []any{"body", "file"}, "Field required", nil, nil)
 		return errs.Err()
 	}
 	if fh.Size > service.MaxTaskImageSize {
-		return utils.NewHTTPError(http.StatusRequestEntityTooLarge, service.MsgLiteracyImage)
+		return utils.NewHTTPError(http.StatusRequestEntityTooLarge, service.MsgImageSize)
 	}
 	f, err := fh.Open()
 	if err != nil {

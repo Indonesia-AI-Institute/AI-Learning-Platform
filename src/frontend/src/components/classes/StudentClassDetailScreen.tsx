@@ -48,7 +48,7 @@ function TasksTab({ tasks, opensOn }: { tasks: Task[]; opensOn: string | null })
         Tasks from your teacher, newest first. Open a task to chat with the AI tutor, and mark it complete when you are done.
       </p>
       {tasks.length === 0 ? (
-        <EmptyState>Your teacher has not added any tasks yet.</EmptyState>
+        <EmptyState>Your teacher has not added tasks yet.</EmptyState>
       ) : (
         <>
           {pager.slice(tasks).map((t) => (

@@ -18,6 +18,10 @@ type TaskRepository interface {
 	// CountByAgent is how many tasks use the agent.
 	CountByAgent(ctx context.Context, agentID uuid.UUID) (int64, error)
 	Update(ctx context.Context, t *model.Task, fields map[string]any) error
+	// UpdateIfUnchanged applies fields only while the stored updated_at is
+	// still at; ok is false when someone saved the task in between (PRD
+	// p.35 edit conflict, WP-13).
+	UpdateIfUnchanged(ctx context.Context, t *model.Task, fields map[string]any, at time.Time) (ok bool, err error)
 	// Delete removes the task; the schema cascades to its sessions, their
 	// messages, analytics and classifications.
 	Delete(ctx context.Context, id uuid.UUID) error
@@ -79,6 +83,21 @@ func (r *taskRepository) Update(ctx context.Context, t *model.Task, fields map[s
 		*t = *fresh
 	}
 	return err
+}
+
+func (r *taskRepository) UpdateIfUnchanged(ctx context.Context, t *model.Task, fields map[string]any, at time.Time) (bool, error) {
+	res := r.db.WithContext(ctx).Model(&model.Task{}).Where("id = ? AND updated_at = ?", t.ID, at).Updates(fields)
+	if res.Error != nil {
+		return false, res.Error
+	}
+	if res.RowsAffected == 0 {
+		return false, nil
+	}
+	fresh, err := r.Get(ctx, t.ID)
+	if err == nil && fresh != nil {
+		*t = *fresh
+	}
+	return true, err
 }
 
 func (r *taskRepository) Delete(ctx context.Context, id uuid.UUID) error {

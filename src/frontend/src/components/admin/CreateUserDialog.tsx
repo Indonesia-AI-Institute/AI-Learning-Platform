@@ -18,6 +18,7 @@ import { useUserAdmin } from "@/hooks/useUserAdmin";
 import { PASSWORD_RULE, passwordFits } from "@/lib/adminUsers";
 import { getErrorMessage } from "@/lib/errors";
 import type { UserWithPassword } from "@/types/admin.types";
+import { fullNameField, userIdField } from "@/lib/accountFields";
 
 const ROLE_OPTIONS = [
   { value: "teacher", label: "Teacher" },
@@ -35,10 +36,10 @@ const PASSWORD_OPTIONS = [
 // new account.
 const schema = z
   .object({
-    full_name: z.string().trim().min(1, "Full name is required").max(255),
+    full_name: fullNameField("Full name is required"),
     email: z.string().email("Invalid email address"),
     role: z.enum(["student", "teacher", "admin"]),
-    id_number: z.string().trim().min(1, "ID number is required.").max(64),
+    id_number: userIdField("ID number is required."),
     password_mode: z.enum(["generate", "type"]),
     password: z.string().max(128),
   })

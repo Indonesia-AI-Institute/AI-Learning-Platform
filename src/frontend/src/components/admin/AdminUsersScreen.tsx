@@ -40,7 +40,7 @@ type StatusFilter = Exclude<UserStatus, "pending"> | "any";
 const STATUS_FILTERS: { value: StatusFilter; label: string }[] = [
   { value: "any", label: "All statuses" },
   { value: "active", label: "Active" },
-  { value: "suspended", label: "Deactivated" },
+  { value: "suspended", label: "Suspended" },
   { value: "rejected", label: "Rejected" },
 ];
 
@@ -135,6 +135,12 @@ export function AdminUsersScreen({ initialStatus }: { initialStatus: string | nu
         ];
 
   const filtered = q !== "" || role !== "all" || (view === "all" && status !== "any");
+  const resetFilters = () => {
+    setSearch("");
+    setRole("all");
+    setStatus("any");
+    setPage(1);
+  };
 
   return (
     <DashboardLayout title="Users">
@@ -224,7 +230,14 @@ export function AdminUsersScreen({ initialStatus }: { initialStatus: string | nu
               <span className="text-sm text-muted-foreground">New teacher and student requests will appear here.</span>
             </div>
           ) : (
-            <EmptyState>{filtered ? "No users match these filters." : "No users here yet."}</EmptyState>
+            filtered ? (
+              // PRD p.34: the empty text with its Reset action.
+              <EmptyState action={<Button variant="soft" onClick={resetFilters}>Reset</Button>}>
+                No users match your filters.
+              </EmptyState>
+            ) : (
+              <EmptyState>No users here yet.</EmptyState>
+            )
           )
         ) : view === "pending" ? (
           <ul aria-label="Waiting for approval" className="flex flex-col rounded-lg border border-border bg-card">

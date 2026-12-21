@@ -19,6 +19,7 @@ import {
 import { setupService } from "@/services/setup.service";
 import { getErrorMessage } from "@/lib/errors";
 import { cn } from "@/lib/utils";
+import { fullNameField, newPasswordField, userIdField } from "@/lib/accountFields";
 
 type Step = 1 | 2 | 3;
 
@@ -30,10 +31,10 @@ const STEPS = [
 
 const adminSchema = z
   .object({
-    full_name: z.string().trim().min(1, "Full name is required").max(255),
+    full_name: fullNameField("Full name is required"),
     email: z.string().email("Invalid email address"),
-    id_number: z.string().trim().min(1, "Your school ID is required").max(64),
-    password: z.string().min(8, "Password must be at least 8 characters").max(128),
+    id_number: userIdField("Your school ID is required"),
+    password: newPasswordField,
     confirm_password: z.string(),
   })
   .refine((v) => v.password === v.confirm_password, {
@@ -213,7 +214,7 @@ export function SetupWizard() {
                   <FormItem className="min-w-0 flex-[1_1_240px]">
                     <FormLabel>Password</FormLabel>
                     <FormControl>
-                      <Input type="password" autoComplete="new-password" placeholder="At least 8 characters" className="h-12" {...field} />
+                      <Input type="password" autoComplete="new-password" placeholder="8+ characters, letters and digits" className="h-12" {...field} />
                     </FormControl>
                     <FormMessage />
                   </FormItem>

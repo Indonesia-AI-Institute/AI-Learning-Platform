@@ -18,14 +18,15 @@ import { useAuth } from "@/hooks/useAuth";
 import { getErrorMessage } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import type { RegistrationRole } from "@/types/auth.types";
+import { fullNameField, newPasswordField, userIdField } from "@/lib/accountFields";
 
 const registerSchema = z
   .object({
     role: z.enum(["teacher", "student"]),
-    full_name: z.string().trim().min(1, "Full name is required").max(255),
+    full_name: fullNameField("Full name is required"),
     email: z.string().email("Invalid email address"),
-    id_number: z.string().trim().min(1, "Your school ID is required").max(64),
-    password: z.string().min(8, "Password must be at least 8 characters").max(128),
+    id_number: userIdField("Your school ID is required"),
+    password: newPasswordField,
     confirm_password: z.string(),
   })
   .refine((v) => v.password === v.confirm_password, {
@@ -187,7 +188,7 @@ export function RegisterForm({ defaultRole = "student", onClose, heading }: Regi
               <FormItem className="min-w-0 flex-[1_1_200px]">
                 <FormLabel>Password</FormLabel>
                 <FormControl>
-                  <Input type="password" autoComplete="new-password" placeholder="At least 8 characters" {...field} />
+                  <Input type="password" autoComplete="new-password" placeholder="8+ characters, letters and digits" {...field} />
                 </FormControl>
                 <FormMessage />
               </FormItem>

@@ -12,7 +12,7 @@ export default function TeacherAgentsPage() {
   const { user, isLoading } = useCurrentUser();
   useEffect(() => {
     if (isLoading || !user || user.role === "teacher") return;
-    router.replace(user.role === "admin" ? "/admin/agents" : "/dashboard");
+    router.replace(user.role === "admin" ? "/admin/agents" : "/no-access");
   }, [isLoading, user, router]);
   return <AgentsScreen scope="teacher" />;
 }

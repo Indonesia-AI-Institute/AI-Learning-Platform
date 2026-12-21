@@ -180,8 +180,8 @@ function ResultsView({ header }: { header: boolean }) {
           <Info className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
           <span>
             <strong className="font-semibold">You are not a grader for the literacy test.</strong>{" "}
-            You can see your students&apos; results, but only teachers an admin has approved can review
-            essays and change grades.
+            You can see your students&apos; results and read their answers, but only teachers an admin has
+            approved can review essays and change grades.
           </span>
         </div>
       )}
@@ -254,7 +254,7 @@ function ResultsView({ header }: { header: boolean }) {
                 <TableHead className="w-[130px]">Submitted</TableHead>
                 <TableHead className="w-[80px]">Total</TableHead>
                 <TableHead className="w-[170px]">Review</TableHead>
-                {canGrade && <TableHead className="w-[70px]"><span className="sr-only">Actions</span></TableHead>}
+                <TableHead className="w-[70px]"><span className="sr-only">Actions</span></TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -277,17 +277,16 @@ function ResultsView({ header }: { header: boolean }) {
                     <TableCell className="whitespace-nowrap text-muted-foreground">{submittedLabel(r.submitted_at)}</TableCell>
                     <TableCell><strong className="text-foreground tabular-nums">{totalLabel(r.total)}</strong></TableCell>
                     <TableCell><Badge variant={st.variant}>{st.label}</Badge></TableCell>
-                    {canGrade && (
-                      <TableCell>
-                        <Link
-                          href={`/literacy/results/${r.attempt_id}`}
-                          className="font-semibold text-primary hover:underline"
-                          aria-label={`Review ${r.full_name}'s attempt`}
-                        >
-                          Review
-                        </Link>
-                      </TableCell>
-                    )}
+                    {/* D-037: a teacher who is not a grader reads the answers (View). */}
+                    <TableCell>
+                      <Link
+                        href={`/literacy/results/${r.attempt_id}`}
+                        className="font-semibold text-primary hover:underline"
+                        aria-label={`${canGrade ? "Review" : "View"} ${r.full_name}'s attempt`}
+                      >
+                        {canGrade ? "Review" : "View"}
+                      </Link>
+                    </TableCell>
                   </TableRow>
                 );
               })}

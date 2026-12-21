@@ -39,7 +39,7 @@ func NewCatalogHandler(svc *service.AdminCatalogService, materials *service.Mate
 func taskResponse(r *repository.AdminTaskRow) model.AdminTaskResponse {
 	return model.AdminTaskResponse{ID: r.ID, ClassID: r.ClassID, Title: r.Title, Description: r.Description,
 		DueDate: utils.PyTimePtr(r.DueDate), AgentID: r.AgentID, AgentName: r.AgentName, ChatsCount: r.ChatsCount,
-		CreatedAt: utils.PyTime{Time: r.CreatedAt}}
+		CreatedAt: utils.PyTime{Time: r.CreatedAt}, UpdatedAt: utils.PyTime{Time: r.UpdatedAt}}
 }
 
 func materialResponse(r *repository.MaterialRow) model.MaterialResponse {

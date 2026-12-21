@@ -4,6 +4,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { authService } from "@/services/auth.service";
 import { accountCodePath, getAccountCode } from "@/lib/errors";
+import { nextFromLocation } from "@/lib/returnTo";
 import { LoginRequest, RegisterRequest } from "@/types/auth.types";
 
 export function useAuth() {
@@ -16,7 +17,13 @@ export function useAuth() {
       queryClient.invalidateQueries({ queryKey: ["currentUser"] });
       // An account an admin created or reset must get a password only its
       // owner knows before anything else works.
-      router.push(token.must_change_password ? "/set-password" : "/dashboard");
+      // PRD p.35: a signed-out user goes back to the page they were on.
+      const next = nextFromLocation(window.location.search);
+      if (token.must_change_password) {
+        router.push(next ? `/set-password?next=${encodeURIComponent(next)}` : "/set-password");
+      } else {
+        router.push(next ?? "/dashboard");
+      }
       router.refresh();
     },
     onError: (error) => {

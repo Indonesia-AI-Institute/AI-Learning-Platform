@@ -170,6 +170,7 @@ describe("AdminClassDetailScreen", () => {
   const task = {
     id: "t-1", class_id: "k-1", title: "Inclined planes", description: "<h2>Ramps</h2><p>Work through the <strong>ramp</strong> problems.</p>",
     due_date: "2026-12-21T16:59:00Z", agent_id: "a-1", agent_name: "Socratic coach", chats_count: 4, created_at: "2026-12-01T00:00:00Z",
+    updated_at: "2026-12-02T00:00:00.123456Z",
   };
   const file = {
     id: "m-1", class_id: "k-1", file_name: "Forces.pdf", file_type: "pdf", size_bytes: 482_000,
@@ -272,7 +273,37 @@ describe("AdminClassDetailScreen", () => {
     await waitFor(() => expect(sent).toHaveLength(2));
     expect(sent[1].method).toBe("PUT");
     expect(sent[1].url).toBe("/api/v1/admin/tasks/t-1");
-    expect(sent[1].body).toMatchObject({ title: "Inclined planes (part 1)", description: task.description, due_date: "2026-12-21T16:59:00.000Z" });
+    expect(sent[1].body).toMatchObject({ title: "Inclined planes (part 1)", description: task.description, due_date: "2026-12-21T16:59:00.000Z",
+      expected_updated_at: task.updated_at });
+  });
+
+  // PRD p.35 edit conflict (WP-13): the later save is told, keeps its text,
+  // and Reload brings the other person's version.
+  it("warns when the task changed since it was opened, and Reload loads the new version", async () => {
+    const user = userEvent.setup();
+    let version = task;
+    setup([
+      http.get(`${API}/agents`, () => HttpResponse.json([{ id: "a-1", name: "Socratic coach", description: null, is_default: true }])),
+      http.put(`${API}/admin/tasks/:id`, () =>
+        HttpResponse.json({ detail: "This task was changed by someone else." }, { status: 409 })),
+    ]);
+    // A later server.use wins over setup's own task list.
+    server.use(http.get(`${API}/admin/classes/k-1/tasks`, () => HttpResponse.json([version])));
+    await user.click(await screen.findByRole("tab", { name: /Tasks/ }));
+    await user.click(within((await screen.findByText("Inclined planes")).closest("tr")!).getByRole("button", { name: "Edit Inclined planes" }));
+    let dialog = await screen.findByRole("dialog");
+    await user.type(within(dialog).getByLabelText("Title"), " (mine)");
+    // Someone else saves first.
+    version = { ...task, title: "Inclined planes (theirs)", updated_at: "2026-12-03T00:00:00Z" };
+    await user.click(within(dialog).getByRole("button", { name: "Save changes" }));
+
+    expect(await within(dialog).findByText(/This task was changed by someone else\./)).toBeInTheDocument();
+    expect(within(dialog).getByLabelText("Title")).toHaveValue("Inclined planes (mine)");
+
+    await user.click(within(dialog).getByRole("button", { name: "Reload" }));
+    dialog = await screen.findByRole("dialog");
+    await waitFor(() => expect(within(dialog).getByLabelText("Title")).toHaveValue("Inclined planes (theirs)"));
+    expect(within(dialog).queryByText(/changed by someone else/)).toBeNull();
   });
 
   it("lists files and uploads only the PRD's types, without mentioning the tutor", async () => {

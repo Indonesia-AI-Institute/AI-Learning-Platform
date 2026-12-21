@@ -69,7 +69,10 @@ func (s *TaskImageService) Upload(ctx context.Context, user *model.User, classID
 	if !user.Manages(c) {
 		return nil, permissionErr("You do not own this class.")
 	}
-	if size <= 0 || size > MaxTaskImageSize {
+	if size > MaxTaskImageSize {
+		return nil, valueErr(MsgImageSize)
+	}
+	if size <= 0 {
 		return nil, valueErr(MsgTaskImage)
 	}
 	br := bufio.NewReaderSize(body, 512)

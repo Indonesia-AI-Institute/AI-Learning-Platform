@@ -6,11 +6,11 @@ import type { UserRole, UserStatus } from "@/types/auth.types";
 
 export const ROLE_LABEL: Record<UserRole, string> = { student: "Student", teacher: "Teacher", admin: "Admin" };
 
-/** PRD p.4: the state `SUSPENDED` is called Deactivated everywhere the admin reads it. */
+/** The state `SUSPENDED` reads "Suspended" on every screen (D-038 B; the PRD says Deactivated). */
 export const STATUS_LABEL: Record<UserStatus, string> = {
   pending: "Pending approval",
   active: "Active",
-  suspended: "Deactivated",
+  suspended: "Suspended",
   rejected: "Rejected",
 };
 

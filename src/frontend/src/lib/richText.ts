@@ -152,13 +152,16 @@ export function toEditorHtml(stored: string | null | undefined): string {
 export const TASK_IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp"];
 export const MAX_TASK_IMAGE_BYTES = 5 * 1024 * 1024;
 export const MAX_TASK_IMAGES = 10;
-export const MSG_TASK_IMAGE = "Images must be PNG, JPG or WebP, up to 5 MB.";
+export const MSG_TASK_IMAGE = "Images must be PNG, JPG or WebP.";
+// PRD p.35: a file over the limit names it, in the PRD's sentence.
+export const MSG_TASK_IMAGE_SIZE = "Images must be 5 MB or smaller.";
 export const MSG_TOO_MANY_IMAGES = "A task can have up to 10 images.";
 export const MSG_NO_INSTRUCTIONS = "Enter the instructions for students.";
 
 /** The error for an image the editor is about to upload, or null. */
 export function checkTaskImage(file: { type: string; size: number }, imagesSoFar: number): string | null {
-  if (!TASK_IMAGE_TYPES.includes(file.type) || file.size === 0 || file.size > MAX_TASK_IMAGE_BYTES) return MSG_TASK_IMAGE;
+  if (!TASK_IMAGE_TYPES.includes(file.type) || file.size === 0) return MSG_TASK_IMAGE;
+  if (file.size > MAX_TASK_IMAGE_BYTES) return MSG_TASK_IMAGE_SIZE;
   if (imagesSoFar >= MAX_TASK_IMAGES) return MSG_TOO_MANY_IMAGES;
   return null;
 }

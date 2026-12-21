@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import dynamic from "next/dynamic";
+import axios from "axios";
 import { AlertCircle } from "lucide-react";
 
 import { AgentPicker } from "@/components/tasks/AgentPicker";
@@ -37,7 +38,7 @@ export interface TaskEditorValues {
 export interface TaskEditorFormProps {
   classId: string;
   /** The task being edited; absent for a new task. */
-  task?: { title: string; description: string | null; due_date: string | null; agent_id: string; agent_name?: string };
+  task?: { title: string; description: string | null; due_date: string | null; agent_id: string; agent_name?: string; updated_at?: string };
   onSubmit: (values: TaskEditorValues) => Promise<unknown>;
   onCancel: () => void;
   /** Tells the parent whether closing would lose changes. */
@@ -48,6 +49,8 @@ export interface TaskEditorFormProps {
   extra?: ReactNode;
   /** Set when an extra field changed. */
   extraDirty?: boolean;
+  /** Loads the saved task again after a 409 edit conflict (PRD p.35, WP-13). */
+  onReload?: () => Promise<unknown>;
 }
 
 /**
@@ -56,7 +59,7 @@ export interface TaskEditorFormProps {
  * editor shows images by blob: URL (E-1); they are mapped back to their
  * stored path on save.
  */
-export function TaskEditorForm({ classId, task, onSubmit, onCancel, onDirtyChange, overlay, extra, extraDirty = false }: TaskEditorFormProps) {
+export function TaskEditorForm({ classId, task, onSubmit, onCancel, onDirtyChange, overlay, extra, extraDirty = false, onReload }: TaskEditorFormProps) {
   const ids = { title: useId(), instructions: useId(), due: useId(), agent: useId() };
   const [title, setTitle] = useState(task?.title ?? "");
   const [titleTouched, setTitleTouched] = useState(false);
@@ -66,6 +69,10 @@ export function TaskEditorForm({ classId, task, onSubmit, onCancel, onDirtyChang
   const [dirty, setDirty] = useState(false);
   const [imageError, setImageError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
+  // Someone else saved the task first: the user's text stays in the form
+  // until they choose Reload.
+  const [conflict, setConflict] = useState<string | null>(null);
+  const [reloading, setReloading] = useState(false);
   const [saving, setSaving] = useState(false);
 
   // blob: URL -> stored path, for every image the editor knows.
@@ -160,6 +167,10 @@ export function TaskEditorForm({ classId, task, onSubmit, onCancel, onDirtyChang
       });
       setDirty(false);
     } catch (err) {
+      if (task && axios.isAxiosError(err) && err.response?.status === 409) {
+        setConflict(getErrorMessage(err, "This task was changed by someone else."));
+        return;
+      }
       setFormError(getErrorMessage(err, task ? "The task could not be saved." : "The task could not be created."));
     } finally {
       setSaving(false);
@@ -236,6 +247,32 @@ export function TaskEditorForm({ classId, task, onSubmit, onCancel, onDirtyChang
       </div>
 
       {extra}
+
+      {conflict && (
+        <div role="alert" className="flex flex-wrap items-center gap-2 rounded-md border border-warning/30 bg-warning-soft px-3 py-2">
+          <AlertCircle className="size-4 shrink-0 text-warning" aria-hidden />
+          <p className="flex-1 text-sm text-warning">
+            {conflict} Reload to see their version. Your changes stay here until you do, so you can copy them first.
+          </p>
+          {onReload && (
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={reloading}
+              onClick={async () => {
+                setReloading(true);
+                try {
+                  await onReload();
+                } finally {
+                  setReloading(false);
+                }
+              }}
+            >
+              {reloading ? "Reloading..." : "Reload"}
+            </Button>
+          )}
+        </div>
+      )}
 
       {formError && (
         <div role="alert" className="flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2">

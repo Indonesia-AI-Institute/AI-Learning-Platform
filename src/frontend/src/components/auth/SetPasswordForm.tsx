@@ -16,11 +16,13 @@ import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { authService } from "@/services/auth.service";
 import { getErrorMessage } from "@/lib/errors";
 import { cn } from "@/lib/utils";
+import { nextFromLocation } from "@/lib/returnTo";
+import { newPasswordField } from "@/lib/accountFields";
 
 const schema = z
   .object({
     current_password: z.string().min(1, "Enter your current password"),
-    new_password: z.string().min(8, "At least 8 characters").max(128),
+    new_password: newPasswordField,
     confirm_password: z.string(),
   })
   .refine((v) => v.new_password !== v.current_password, {
@@ -52,7 +54,7 @@ export function SetPasswordForm() {
       authService.changePassword({ current_password, new_password }),
     onSuccess: (updated) => {
       queryClient.setQueryData(["currentUser"], updated);
-      router.push("/dashboard");
+      router.push(nextFromLocation(window.location.search) ?? "/dashboard");
       router.refresh();
     },
   });
@@ -62,7 +64,8 @@ export function SetPasswordForm() {
     name: ["current_password", "new_password", "confirm_password"],
   });
   const checks = [
-    { ok: next.length >= 8, label: "At least 8 characters" },
+    { ok: [...next].length >= 8, label: "At least 8 characters" },
+    { ok: /\p{L}/u.test(next) && /\p{N}/u.test(next), label: "Letters and digits" },
     { ok: next.length > 0 && next !== current, label: `Different from the ${forced ? "temporary" : "current"} password` },
     { ok: confirm.length > 0 && next === confirm, label: "Both new passwords match" },
   ];

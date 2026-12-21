@@ -7,21 +7,26 @@ import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { BackLink, Initial } from "@/components/admin/CatalogParts";
 import { ReviseGradeDialog } from "@/components/literacy/ReviseGradeDialog";
 import { RichText } from "@/components/tasks/RichText";
+import { NoAccess } from "@/components/layout/NoAccess";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { EmptyState } from "@/components/ui/empty-state";
 import { literacyKeys, useGradeMutations } from "@/hooks/useLiteracy";
+import axios from "axios";
+import { Lock } from "lucide-react";
 import { getErrorMessage } from "@/lib/errors";
 import { choiceLetter, gradingStatus, isWrongChoice, plural, submittedLabel, totalLabel } from "@/lib/literacy";
 import { cn } from "@/lib/utils";
 import { literacyService } from "@/services/literacy.service";
 import type { LiteracyAnswer } from "@/types/literacy.types";
 
-// The attempt page for graders and admins (Teacher-LiteracyAttempt design,
-// AS-6): every question with the student's answer, auto-scored choices,
-// and each essay's AI grade, feedback and status, with Revise and Restore.
+// The attempt page (Teacher-LiteracyAttempt design, AS-6): every question
+// with the student's answer, auto-scored choices, and each essay's AI grade,
+// feedback and status. Graders and admins get Revise and Restore; a teacher
+// who is not a grader reads it only (Teacher-LiteracyView design, D-037).
+// A 403 is the shared no-access page (PRD p.35).
 
 type Filter = "all" | "wrong" | "essay";
 
@@ -57,27 +62,36 @@ function ChoiceCard({ a }: { a: LiteracyAnswer }) {
   );
 }
 
-function EssayCard({ a, onRevise, onRestore }: { a: LiteracyAnswer; onRevise: () => void; onRestore: () => void }) {
+/** What the essay's AI box says. A grader's score on an essay the AI never
+ * graded is not "in progress" (it was the bug of 21 Dec, WP-13). */
+export function aiGradeLine(a: Pick<LiteracyAnswer, "ai_score" | "ai_feedback" | "grading_status" | "max_score">): {
+  title: string;
+  text: string;
+} {
+  if (a.ai_score !== null) return { title: `AI grade ${a.ai_score} / ${a.max_score}`, text: a.ai_feedback ?? "" };
+  switch (a.grading_status) {
+    case "FAILED":
+      return { title: "AI grading failed", text: a.ai_feedback ?? "The AI could not grade this essay. Enter a score with Revise grade." };
+    case "REVISED":
+      return { title: "No AI grade", text: "A grader scored this essay without an AI grade." };
+    default:
+      return { title: "AI grading in progress", text: a.ai_feedback ?? "The AI has not graded this essay yet." };
+  }
+}
+
+function EssayCard({ a, canRevise, onRevise, onRestore }: {
+  a: LiteracyAnswer; canRevise: boolean; onRevise: () => void; onRestore: () => void;
+}) {
   const revised = a.revised_score !== null;
+  const ai = aiGradeLine(a);
   return (
     <div className="flex flex-col gap-2">
       <div className="rounded-md border border-border bg-background px-3 py-2.5 text-sm leading-relaxed whitespace-pre-wrap text-ink-body">
         {a.essay_text || "No answer."}
       </div>
       <div className="flex flex-col gap-0.5 rounded-md bg-sidebar px-3 py-2.5">
-        <span className="font-mono text-2xs tracking-[0.06em] text-muted-foreground uppercase">
-          {a.ai_score !== null
-            ? `AI grade ${a.ai_score} / ${a.max_score}`
-            : a.grading_status === "FAILED"
-              ? "AI grading failed"
-              : "AI grading in progress"}
-        </span>
-        <span className="text-sm leading-normal text-ink-body">
-          {a.ai_feedback ??
-            (a.grading_status === "FAILED"
-              ? "The AI could not grade this essay. Enter a score with Revise grade."
-              : "The AI has not graded this essay yet.")}
-        </span>
+        <span className="font-mono text-2xs tracking-[0.06em] text-muted-foreground uppercase">{ai.title}</span>
+        {ai.text && <span className="text-sm leading-normal text-ink-body">{ai.text}</span>}
       </div>
       {revised && (
         <div className="rounded-md bg-warning-soft px-3 py-2 text-sm leading-normal text-warning">
@@ -85,12 +99,18 @@ function EssayCard({ a, onRevise, onRestore }: { a: LiteracyAnswer; onRevise: ()
           {a.revision_reason}
         </div>
       )}
-      <div className="flex gap-2">
-        <Button variant="secondary" onClick={onRevise}>Revise grade</Button>
-        {revised && a.ai_score !== null && (
-          <Button variant="secondary" onClick={onRestore}>Restore AI grade</Button>
-        )}
-      </div>
+      {canRevise ? (
+        <div className="flex gap-2">
+          <Button variant="secondary" onClick={onRevise}>Revise grade</Button>
+          {revised && a.ai_score !== null && (
+            <Button variant="secondary" onClick={onRestore}>Restore AI grade</Button>
+          )}
+        </div>
+      ) : (
+        <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          <Lock className="size-3.5" aria-hidden />View only. Only graders can revise this grade.
+        </p>
+      )}
     </div>
   );
 }
@@ -105,6 +125,14 @@ export function LiteracyAttemptScreen({ attemptId }: { attemptId: string }) {
   const [filter, setFilter] = useState<Filter>("all");
   const [revising, setRevising] = useState<LiteracyAnswer | null>(null);
   const [restoring, setRestoring] = useState<LiteracyAnswer | null>(null);
+
+  if (axios.isAxiosError(error) && error.response?.status === 403) {
+    return (
+      <DashboardLayout title="Literacy test">
+        <NoAccess />
+      </DashboardLayout>
+    );
+  }
 
   if (isLoading || !attempt) {
     return (
@@ -153,6 +181,16 @@ export function LiteracyAttemptScreen({ attemptId }: { attemptId: string }) {
             </div>
           </div>
         </header>
+
+        {!attempt.can_revise && (
+          <div role="note" className="flex items-start gap-2.5 rounded-lg border border-border bg-sidebar px-3.5 py-2.5 text-sm leading-normal text-ink-body">
+            <Lock className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
+            <span>
+              You can read this student&apos;s answers, but you are not a grader for the literacy test. Ask an admin if
+              you need grading access.
+            </span>
+          </div>
+        )}
 
         <div className="flex flex-wrap rounded-lg border border-border bg-card">
           <Summary
@@ -213,7 +251,7 @@ export function LiteracyAttemptScreen({ attemptId }: { attemptId: string }) {
                 </div>
                 <div className="text-[14px] font-semibold leading-snug"><RichText variant="literacy" html={a.prompt} /></div>
                 {isEssay
-                  ? <EssayCard a={a} onRevise={() => { revise.reset(); setRevising(a); }} onRestore={() => { restore.reset(); setRestoring(a); }} />
+                  ? <EssayCard a={a} canRevise={attempt.can_revise} onRevise={() => { revise.reset(); setRevising(a); }} onRestore={() => { restore.reset(); setRestoring(a); }} />
                   : <ChoiceCard a={a} />}
               </article>
             );

@@ -21,7 +21,7 @@ describe("stageFiles", () => {
     { name: "XLSX", file: "grades.xlsx", size: 10, ok: true, reason: null },
     { name: "JPEG", file: "photo.jpeg", size: 10, ok: true, reason: null },
     { name: "PNG", file: "diagram.png", size: 10, ok: true, reason: null },
-    { name: "one byte over 25 MB", file: "big.docx", size: 25 * 1024 * 1024 + 1, ok: false, reason: "Files must be 25 MB or smaller" },
+    { name: "one byte over 25 MB", file: "big.docx", size: 25 * 1024 * 1024 + 1, ok: false, reason: "Files must be 25 MB or smaller." },
     { name: "old Word format", file: "old.doc", size: 10, ok: false, reason: TYPE_MSG },
     { name: "program", file: "setup.exe", size: 10, ok: false, reason: TYPE_MSG },
     { name: "no extension", file: "README", size: 10, ok: false, reason: TYPE_MSG },

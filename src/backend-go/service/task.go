@@ -277,10 +277,25 @@ func (s *TaskService) Owned(ctx context.Context, user *model.User, id uuid.UUID)
 // Update applies the fields present in the request (title, description,
 // due_date, is_active, agent_id). Keeping the agent a task already has is
 // always allowed, even one the user could not pick now.
+// ExpectedUpdatedAt is the update field that carries the updated_at the
+// editor loaded; it is never written to the row.
+const ExpectedUpdatedAt = "expected_updated_at"
+
+// MsgTaskChanged is the PRD's edit-conflict warning (p.35).
+const MsgTaskChanged = "This task was changed by someone else."
+
 func (s *TaskService) Update(ctx context.Context, user *model.User, id uuid.UUID, fields map[string]any) (*model.Task, error) {
 	t, class, err := s.Owned(ctx, user, id)
 	if err != nil {
 		return nil, err
+	}
+	// PRD p.35 edit conflict (WP-13, D-041 Q-4): a form that says when it
+	// loaded the task is refused if anyone saved it since; checked here
+	// and again in the UPDATE itself.
+	expected, guarded := fields[ExpectedUpdatedAt].(time.Time)
+	delete(fields, ExpectedUpdatedAt)
+	if guarded && !t.UpdatedAt.Truncate(time.Microsecond).Equal(expected.Truncate(time.Microsecond)) {
+		return nil, conflictErr(MsgTaskChanged)
 	}
 	if agentID, ok := fields["agent_id"].(uuid.UUID); ok && agentID != t.AgentID {
 		if err := s.checkAgent(ctx, user, agentID); err != nil {
@@ -303,8 +318,17 @@ func (s *TaskService) Update(ctx context.Context, user *model.User, id uuid.UUID
 		images = ids
 	}
 	if len(fields) > 0 {
+		loaded := t.UpdatedAt
 		fields["updated_at"] = s.now()
-		if err := s.tasks.Update(ctx, t, fields); err != nil {
+		if guarded {
+			ok, err := s.tasks.UpdateIfUnchanged(ctx, t, fields, loaded)
+			if err != nil {
+				return nil, err
+			}
+			if !ok {
+				return nil, conflictErr(MsgTaskChanged)
+			}
+		} else if err := s.tasks.Update(ctx, t, fields); err != nil {
 			return nil, err
 		}
 	}

@@ -53,7 +53,7 @@ var questionInputMsgs = map[string]bool{
 	MsgQuestionTitle: true, MsgQuestionTitleLen: true, MsgQuestionPoints: true, MsgQuestionOptions: true,
 	MsgOptionLen: true, MsgQuestionCorrect: true, MsgQuestionRubric: true, MsgRubricLen: true,
 	MsgQuestionType: true, MsgNoQuestionText: true, MsgImageAlt: true, MsgQuestionImages: true,
-	MsgLiteracyImage: true,
+	MsgLiteracyImage: true, MsgImageSize: true,
 }
 
 // IsQuestionInputError reports whether msg refuses the admin's input.
@@ -233,7 +233,10 @@ func literacyImageKey(id uuid.UUID) string { return "literacy-images/" + id.Stri
 // UploadImage stores an image for a question being edited. It has no
 // question until a save uses it.
 func (s *LiteracyBankService) UploadImage(ctx context.Context, admin *model.User, size int64, body io.Reader) (*model.LiteracyImage, error) {
-	if size <= 0 || size > MaxTaskImageSize {
+	if size > MaxTaskImageSize {
+		return nil, valueErr(MsgImageSize)
+	}
+	if size <= 0 {
 		return nil, valueErr(MsgLiteracyImage)
 	}
 	br := bufio.NewReaderSize(body, 512)

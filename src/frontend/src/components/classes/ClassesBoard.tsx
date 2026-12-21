@@ -176,7 +176,7 @@ export function ClassesBoard<C extends AdminClass>({
             </EmptyState>
           ) : (
             <EmptyState action={<Button variant="soft" onClick={() => setForm("new")}><Plus />New class</Button>}>
-              No classes yet. Create the first one.
+              You have no classes yet.
             </EmptyState>
           )
         ) : (

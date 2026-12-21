@@ -18,6 +18,9 @@ type fakeLiteracy struct {
 	owned    map[uuid.UUID]uuid.UUID          // class -> owner
 	attempts map[uuid.UUID]*repository.LiteracyAttemptDetail
 
+	// enrolled holds, per class owner, the students in their classes.
+	enrolled map[uuid.UUID]map[uuid.UUID]bool
+
 	lastScope repository.LiteracyScope
 	setTo     []uuid.UUID
 }
@@ -70,7 +73,10 @@ func (f *fakeLiteracy) ClassOptions(_ context.Context, owner *uuid.UUID) ([]repo
 	}
 	return out, nil
 }
-func (f *fakeLiteracy) InScope(context.Context, repository.LiteracyScope, uuid.UUID) (bool, error) {
+func (f *fakeLiteracy) InScope(_ context.Context, scope repository.LiteracyScope, student uuid.UUID) (bool, error) {
+	if scope.OwnerID != nil {
+		return f.enrolled[*scope.OwnerID][student], nil
+	}
 	return true, nil
 }
 func (f *fakeLiteracy) Attempt(_ context.Context, id uuid.UUID) (*repository.LiteracyAttemptDetail, error) {
@@ -121,6 +127,7 @@ func seedAttempt(f *fakeLiteracy, status string, ai *int) (attemptID, mcqID, ess
 			MCScore: s.MC, MCMax: s.MCMax, EssayScore: s.Essay, EssayMax: s.EssayMax, IsFinal: s.Final},
 		Student: model.User{ID: uuid.New()}, Answers: answers,
 	}
+	f.attempts[attemptID].Attempt.StudentID = f.attempts[attemptID].Student.ID
 	return
 }
 
@@ -230,6 +237,52 @@ func TestLiteracyAttempt(t *testing.T) {
 			_, err := NewLiteracyService(f).Attempt(context.Background(), tc.u, id)
 			if tc.wantErr == nil && err != nil || tc.wantErr != nil && !tc.wantErr(err) {
 				t.Errorf("err = %v", err)
+			}
+		})
+	}
+}
+
+// PRD T-5, G-4, D-037 A (WP-13): the attempt page. Graders and admins
+// read any attempt and may revise; a teacher who is not a grader reads,
+// without revising, only a student in one of their own classes.
+func TestLiteracyView(t *testing.T) {
+	grader := user(model.RoleTeacher)
+	own, other := user(model.RoleTeacher), user(model.RoleTeacher)
+	for _, tc := range []struct {
+		name       string
+		u          *model.User
+		ownStudent bool
+		unknown    bool
+		wantRevise bool
+		wantErr    func(error) bool
+	}{
+		{"admin", user(model.RoleAdmin), false, false, true, nil},
+		{"grader, any student", grader, false, false, true, nil},
+		{"non-grader, student in own class", own, true, false, false, nil},
+		{"non-grader, student of another class", other, false, false, false,
+			func(err error) bool { pe, ok := err.(*PermissionError); return ok && pe.Msg == MsgNoAccess }},
+		{"non-grader, unknown attempt", own, true, true, false, func(err error) bool { return isValue(err, msgNoAttempt) }},
+		{"student", user(model.RoleStudent), false, false, false, isPermission},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFakeLiteracy()
+			f.graders[grader.ID] = true
+			id, _, _ := seedAttempt(f, model.EssayAIGraded, iptr(3))
+			if tc.ownStudent {
+				f.enrolled = map[uuid.UUID]map[uuid.UUID]bool{tc.u.ID: {f.attempts[id].Attempt.StudentID: true}}
+			}
+			if tc.unknown {
+				id = uuid.New()
+			}
+			d, canRevise, err := NewLiteracyService(f).View(context.Background(), tc.u, id)
+			if tc.wantErr != nil {
+				if !tc.wantErr(err) {
+					t.Fatalf("err = %v", err)
+				}
+				return
+			}
+			if err != nil || d == nil || canRevise != tc.wantRevise {
+				t.Fatalf("d %v, canRevise %v (want %v), err %v", d != nil, canRevise, tc.wantRevise, err)
 			}
 		})
 	}

@@ -140,10 +140,10 @@ describe("AdminUsersScreen row actions menu", () => {
   }
 
   // Pending accounts are on their own tab (AS-2), with Approve and Reject
-  // buttons; PRD p.4 calls suspending Deactivate.
+  // buttons; D-038 B: "Suspend account".
   const cases: [string, string[]][] = [
-    ["active", ["Deactivate", "Reset password"]],
-    ["suspended", ["Reactivate", "Reset password"]],
+    ["active", ["Suspend account", "Reset password"]],
+    ["suspended", ["Reactivate account", "Reset password"]],
     ["rejected", ["Approve"]],
   ];
 
@@ -159,7 +159,7 @@ describe("AdminUsersScreen row actions menu", () => {
   it("keeps the status actions out of the row itself", async () => {
     renderScreen([makeRow({ full_name: "Row User", status: "active" })]);
     await screen.findByRole("button", { name: "Actions for Row User" });
-    expect(screen.queryByRole("button", { name: /deactivate/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /suspend account/i })).toBeNull();
     expect(screen.queryByRole("button", { name: /reset password/i })).toBeNull();
   });
 
@@ -180,7 +180,7 @@ describe("AdminUsersScreen row actions menu", () => {
     await waitFor(() => expect(body).toEqual({ role: "student" }));
   });
 
-  it("asks before deactivating, then deactivates (AS-3)", async () => {
+  it("asks before suspending, then suspends (AS-3, D-038)", async () => {
     let calls = 0;
     server.use(
       http.post(`${USERS_URL}/user-8/suspend`, () => {
@@ -190,13 +190,13 @@ describe("AdminUsersScreen row actions menu", () => {
     );
     renderScreen([makeRow({ id: "user-8", full_name: "Active Ann", status: "active" })]);
     const { user, menu } = await openMenu("Active Ann");
-    await user.click(within(menu).getByRole("menuitem", { name: "Deactivate" }));
+    await user.click(within(menu).getByRole("menuitem", { name: "Suspend account" }));
     const dialog = await screen.findByRole("alertdialog");
-    expect(dialog).toHaveTextContent("Deactivate Active Ann?");
+    expect(dialog).toHaveTextContent("Suspend Active Ann?");
     expect(dialog).toHaveTextContent(/signed out/i);
     expect(dialog).toHaveTextContent(/data is kept/i);
     expect(calls).toBe(0);
-    await user.click(within(dialog).getByRole("button", { name: "Deactivate" }));
+    await user.click(within(dialog).getByRole("button", { name: "Suspend account" }));
     await waitFor(() => expect(calls).toBe(1));
   });
 
@@ -208,7 +208,7 @@ describe("AdminUsersScreen row actions menu", () => {
   });
 });
 
-// D-021 points 2–4: two tabs, role chips, the status filter, Deactivated
+// D-021 points 2–4: two tabs, role chips, the status filter, Suspended (D-038)
 // and the must-change tag, the pending cards with the personal-email hint.
 describe("AdminUsersScreen tabs and filters", () => {
   const ROWS = [
@@ -226,11 +226,11 @@ describe("AdminUsersScreen tabs and filters", () => {
     expect(screen.queryByText("Waiting Wati")).toBeNull();
   });
 
-  it("labels suspended Deactivated and tags must change password", async () => {
+  it("labels suspended Suspended and tags must change password", async () => {
     renderScreen(ROWS);
-    expect(await screen.findByText("Deactivated")).toBeInTheDocument();
+    expect(await screen.findByText("Suspended")).toBeInTheDocument();
     expect(screen.getByText("Must change password")).toBeInTheDocument();
-    expect(screen.queryByText("Suspended")).toBeNull();
+    expect(screen.queryByText("Deactivated")).toBeNull();
   });
 
   const chipCases: { name: string; chip: RegExp; shows: string; hides: string }[] = [

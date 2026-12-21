@@ -155,7 +155,7 @@ set (CI's `test-storage-integration` job runs it):
 
 ```bash
 docker run -d --name minio-test -p 9100:9000 -e MINIO_ROOT_USER=test -e MINIO_ROOT_PASSWORD=testtest \
-  cgr.dev/chainguard/minio@sha256:b76ffa2ab2e8ce1e2616995370c6c512c8acca40643f3c4240be6b1a67ae504c server /data
+  cgr.dev/chainguard/minio@sha256:d55f7d1f66811a6c43e045dcbda56809e1d7517af3e873db801970799a4a30b1 server /data
 S3_TEST_ENDPOINT=localhost:9100 S3_TEST_ACCESS_KEY=test S3_TEST_SECRET_KEY=testtest \
   go test ./repository/storage/ -run TestMinIO -v
 docker rm -f minio-test

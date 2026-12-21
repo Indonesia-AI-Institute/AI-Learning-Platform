@@ -36,6 +36,9 @@ api.interceptors.response.use(
     if (error.response?.status === 401) {
       if (!window.location.pathname.includes("/login")) {
         isRedirecting = true;
+        // A full load, not router.push: this interceptor lives outside React,
+        // and the reload drops every cached query of the signed-out user.
+        // eslint-disable-next-line @next/next/no-location-assign-relative-destination
         window.location.href = "/login";
       }
       return Promise.reject(error);

@@ -68,7 +68,7 @@ jobs:
         run: |
           docker run -d --name minio -p 9100:9000 \
             -e MINIO_ROOT_USER=test -e MINIO_ROOT_PASSWORD=testtest \
-            cgr.dev/chainguard/minio@sha256:b76ffa2ab2e8ce1e2616995370c6c512c8acca40643f3c4240be6b1a67ae504c \
+            cgr.dev/chainguard/minio@sha256:d55f7d1f66811a6c43e045dcbda56809e1d7517af3e873db801970799a4a30b1 \
             server /data
           for i in $(seq 1 30); do docker exec minio mc ready local && exit 0; sleep 1; done
           docker logs minio; exit 1
@@ -89,7 +89,7 @@ jobs:
     # tests only need a throwaway Redis.
     services:
       redis:
-        image: redis:8-alpine@sha256:2bde1a2433be5f310d1be735ac9024348caee9e03de84e20f17bc324d8c04177
+        image: redis:8-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
         ports:
           - 6390:6379
         options: >-

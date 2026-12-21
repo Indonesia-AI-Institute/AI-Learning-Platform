@@ -8,7 +8,7 @@ services:
   # reaches it. Credentials are MINIO_ROOT_USER / MINIO_ROOT_PASSWORD in
   # .env.be (D-011). Back up the miniodata volume with the database.
   minio:
-    image: cgr.dev/chainguard/minio@sha256:b76ffa2ab2e8ce1e2616995370c6c512c8acca40643f3c4240be6b1a67ae504c
+    image: cgr.dev/chainguard/minio@sha256:d55f7d1f66811a6c43e045dcbda56809e1d7517af3e873db801970799a4a30b1
     container_name: ailearning-minio
     restart: unless-stopped
     command: ["server", "/data"]
@@ -32,7 +32,7 @@ services:
   # it is not in the process list or `docker inspect`; the Go processes
   # use REDIS_URL with the same password. Append-only file on a volume. No host port.
   redis:
-    image: redis:8-alpine@sha256:2bde1a2433be5f310d1be735ac9024348caee9e03de84e20f17bc324d8c04177
+    image: redis:8-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
     container_name: ailearning-redis
     restart: unless-stopped
     command:

@@ -8,8 +8,11 @@ RUN go mod download
 COPY . .
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/backend-go .
 
-FROM alpine:3.22
-RUN apk --no-cache add ca-certificates tzdata \
+# 3.24 and an upgrade on every build, so each image takes the latest
+# Alpine patches (WP-16, D-039 Q-2).
+FROM alpine:3.24
+RUN apk upgrade --no-cache \
+    && apk --no-cache add ca-certificates tzdata \
     && adduser -D -u 1000 appuser
 WORKDIR /app
 COPY --from=builder /out/backend-go ./backend-go

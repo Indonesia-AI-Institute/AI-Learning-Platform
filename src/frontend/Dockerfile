@@ -1,7 +1,7 @@
 # =====================================================
 # STAGE 1: deps — install dependencies only
 # =====================================================
-FROM oven/bun:1.4.2-alpine AS deps
+FROM oven/bun:1.4.5-alpine AS deps
 
 WORKDIR /app
 
@@ -15,7 +15,7 @@ RUN bun install --frozen-lockfile
 # =====================================================
 # STAGE 2: builder — build Next.js app
 # =====================================================
-FROM oven/bun:1.4.2-alpine AS builder
+FROM oven/bun:1.4.5-alpine AS builder
 
 WORKDIR /app
 
@@ -31,14 +31,15 @@ RUN bun run build
 # =====================================================
 # STAGE 3: runner — production image
 # =====================================================
-FROM oven/bun:1.4.2-alpine AS runner
+FROM oven/bun:1.4.5-alpine AS runner
 
 WORKDIR /app
 
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
 
-RUN apk add --no-cache curl
+# Take the latest Alpine patches on every build (WP-16).
+RUN apk upgrade --no-cache && apk add --no-cache curl
 
 # Create non-root user
 RUN addgroup -g 1001 -S bunjs && \

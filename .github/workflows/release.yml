@@ -3,7 +3,8 @@ name: Release & Publish
 # Push to main only. Sequence: cut a version from commit history
 # (semantic-release, config at the repo-root pyproject.toml), tag + push
 # + create a GitHub Release -> if a version was cut, re-run unit +
-# integration against that exact commit -> only if both pass, build and
+# integration against that exact commit -> only if both pass, scan each
+# image with Trivy (fails on a fixable CRITICAL or HIGH) and build and
 # push the versioned images to GHCR. This duplicates pr-validate.yml's
 # checks deliberately: nothing enforces those passing before a merge is
 # allowed (no branch protection on this repo's plan — CLAUDE.md Critical
@@ -108,6 +109,39 @@ jobs:
             type=semver,pattern={{major}}.{{minor}},value=${{ needs.release.outputs.tag }}
             type=semver,pattern={{major}},value=${{ needs.release.outputs.tag }}
 
+      # Scan before the images ship (WP-16, D-039 Q-4): one amd64 build
+      # loaded into Docker from the same cache, listed, then gated on a
+      # CRITICAL or HIGH that has a fix.
+      - name: Build Migrate image for the scan
+        uses: docker/build-push-action@v5
+        with:
+          context: ./src/backend
+          file: ./src/backend/Dockerfile
+          platforms: linux/amd64
+          load: true
+          tags: scan/migrate:ci
+          cache-from: type=gha,scope=migrate
+
+      - name: Scan Migrate image (list CRITICAL and HIGH)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: scan/migrate:ci
+          version: v0.77.0
+          scanners: vuln
+          severity: CRITICAL,HIGH
+          exit-code: '0'
+
+      - name: Scan Migrate image (fail on a fixable CRITICAL or HIGH)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: scan/migrate:ci
+          version: v0.77.0
+          scanners: vuln
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: '1'
+          skip-setup-trivy: true
+
       - name: Build and push Migrate image
         uses: docker/build-push-action@v5
         with:
@@ -156,6 +190,39 @@ jobs:
             type=semver,pattern={{major}}.{{minor}},value=${{ needs.release.outputs.tag }}
             type=semver,pattern={{major}},value=${{ needs.release.outputs.tag }}
 
+      # Scan before the images ship (WP-16, D-039 Q-4): one amd64 build
+      # loaded into Docker from the same cache, listed, then gated on a
+      # CRITICAL or HIGH that has a fix.
+      - name: Build API Go image for the scan
+        uses: docker/build-push-action@v5
+        with:
+          context: ./src/backend-go
+          file: ./src/backend-go/Dockerfile
+          platforms: linux/amd64
+          load: true
+          tags: scan/api-go:ci
+          cache-from: type=gha,scope=api-go
+
+      - name: Scan API Go image (list CRITICAL and HIGH)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: scan/api-go:ci
+          version: v0.77.0
+          scanners: vuln
+          severity: CRITICAL,HIGH
+          exit-code: '0'
+
+      - name: Scan API Go image (fail on a fixable CRITICAL or HIGH)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: scan/api-go:ci
+          version: v0.77.0
+          scanners: vuln
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: '1'
+          skip-setup-trivy: true
+
       - name: Build and push API Go image
         uses: docker/build-push-action@v5
         with:
@@ -203,6 +270,39 @@ jobs:
             type=raw,value=${{ needs.release.outputs.version }}
             type=semver,pattern={{major}}.{{minor}},value=${{ needs.release.outputs.tag }}
             type=semver,pattern={{major}},value=${{ needs.release.outputs.tag }}
+
+      # Scan before the images ship (WP-16, D-039 Q-4): one amd64 build
+      # loaded into Docker from the same cache, listed, then gated on a
+      # CRITICAL or HIGH that has a fix.
+      - name: Build Frontend image for the scan
+        uses: docker/build-push-action@v5
+        with:
+          context: ./src/frontend
+          file: ./src/frontend/Dockerfile
+          platforms: linux/amd64
+          load: true
+          tags: scan/frontend:ci
+          cache-from: type=gha,scope=frontend
+
+      - name: Scan Frontend image (list CRITICAL and HIGH)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: scan/frontend:ci
+          version: v0.77.0
+          scanners: vuln
+          severity: CRITICAL,HIGH
+          exit-code: '0'
+
+      - name: Scan Frontend image (fail on a fixable CRITICAL or HIGH)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: scan/frontend:ci
+          version: v0.77.0
+          scanners: vuln
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: '1'
+          skip-setup-trivy: true
 
       - name: Build and push Frontend image
         uses: docker/build-push-action@v5

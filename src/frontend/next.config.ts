@@ -23,6 +23,10 @@ const CSP = [
 const nextConfig: NextConfig = {
   output: "standalone",
   poweredByHeader: false,
+  // The app uses no next/image, so the optimizer is off and /_next/image is
+  // not served: its advisories (an unauthenticated RCE fixed in 16.4.1, an
+  // SSRF) cannot come back in a later version (WP-16, D-039 Q-1).
+  images: { unoptimized: true },
   async headers() {
     return [
       {

@@ -13,10 +13,23 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
+# Debian patches on every build (WP-16, D-039 Q-3). Most of this base's
+# HIGH findings have no fix published; WP-15 removes the image (D-033).
+RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/*
+
 COPY --from=ghcr.io/astral-sh/uv:0.12.12 /uv /uvx /bin/
 
 COPY pyproject.toml uv.lock ./backend/
 RUN uv sync --project backend --frozen --no-install-project
+
+# The base image's setuptools vendors old wheel and jaraco.context (HIGH,
+# fixed upstream): take the newest setuptools and wheel. pip goes: uv
+# installs the dependencies and nothing runs pip here, while every pip
+# vendors an old setuptools of its own (WP-16, D-039 Q-3).
+RUN pip install --no-cache-dir --root-user-action=ignore --upgrade setuptools wheel \
+    && pip uninstall -y --root-user-action=ignore pip
 
 COPY . ./backend
 

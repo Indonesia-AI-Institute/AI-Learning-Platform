@@ -190,10 +190,22 @@ was written on v3.6.0). Where it differs from the plan above:
   upstream Redis build. Pinned anyway; the user chose (21 Dec) to wait
   for upstream and move the digest when a rebuilt image ships, rather
   than a derived image with `apk upgrade`.
-- **CI:** the scan runs before the multi-arch build in each job (an amd64
-  build loaded from the same GHA cache): one listing step, one gate
-  (`ignore-unfixed`, exit 1). `aquasecurity/trivy-action` pinned to
+- **CI:** an amd64 build loaded into Docker, one listing step, one gate
+  (`ignore-unfixed`, exit 1, scanners `vuln,secret`).
+  `aquasecurity/trivy-action` pinned to
   `ed142fd0673e97e23eac54620cfb913e5ce36c25` (v0.36.0), Trivy v0.77.0.
+  After the code review of PR #23 (21 Dec):
+  - `release.yml` scans all three images in one `scan-images` job
+    (a matrix) that every build-and-push job needs, so one failed scan
+    stops every push. Inside the build jobs, the Release could have
+    shipped with only some of its images.
+  - The `apk upgrade` / `apt-get upgrade` layer sits after
+    `ARG CACHE_DATE`; CI passes the day (UTC), so the GHA cache cannot
+    keep a stale patch layer for more than a day.
+  - The scan build writes the cache, so the push build reuses the
+    scanned amd64 layers. arm64 (migrate, api-go) is not scanned: under
+    QEMU it would roughly double the build time.
+  - Secrets are scanned too, matching the `security-check` skill.
 - **README:** no Postgres note; the README has no troubleshooting entry
   for it and `docker compose pull` already refreshes the dev-only tag.
 

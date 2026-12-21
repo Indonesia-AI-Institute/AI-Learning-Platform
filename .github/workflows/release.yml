@@ -3,9 +3,10 @@ name: Release & Publish
 # Push to main only. Sequence: cut a version from commit history
 # (semantic-release, config at the repo-root pyproject.toml), tag + push
 # + create a GitHub Release -> if a version was cut, re-run unit +
-# integration against that exact commit -> only if both pass, scan each
-# image with Trivy (fails on a fixable CRITICAL or HIGH) and build and
-# push the versioned images to GHCR. This duplicates pr-validate.yml's
+# integration against that exact commit -> only if both pass, scan all
+# three images with Trivy (fails on a fixable CRITICAL or HIGH, or a
+# secret) -> only if every scan passes, build and push the versioned
+# images to GHCR. This duplicates pr-validate.yml's
 # checks deliberately: nothing enforces those passing before a merge is
 # allowed (no branch protection on this repo's plan — CLAUDE.md Critical
 # Rule 3), so this is the real last gate before an image ships.
@@ -33,8 +34,16 @@ jobs:
       released: ${{ steps.release.outputs.released }}
       version: ${{ steps.release.outputs.version }}
       tag: ${{ steps.release.outputs.tag }}
+      cache_date: ${{ steps.date.outputs.value }}
 
     steps:
+      # The day, passed to every image build as CACHE_DATE: the cached
+      # patch layer is redone at least once a day, and the scan and the
+      # push in this run use the same value (WP-16).
+      - name: Set the patch date
+        id: date
+        run: echo "value=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
@@ -73,13 +82,79 @@ jobs:
     if: needs.release.outputs.released == 'true'
     uses: ./.github/workflows/test-integration.yml
 
-  build-migrate:
-    name: Build & Push Migrate Image
+  # Scan all three images before any of them is pushed (WP-16, D-039
+  # Q-4): if one fails, none ships, so a release never has only some of
+  # its images. Each amd64 build writes the cache that the push below
+  # reuses, so the pushed amd64 layers are the scanned ones (arm64 is not
+  # scanned).
+  scan-images:
+    name: Scan ${{ matrix.name }} Image
     runs-on: ubuntu-latest
     needs: [release, test-unit, test-integration]
     if: >-
       always() && needs.release.outputs.released == 'true' &&
       needs.test-unit.result == 'success' && needs.test-integration.result == 'success'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Migrate
+            scope: migrate
+            context: ./src/backend
+          - name: API Go
+            scope: api-go
+            context: ./src/backend-go
+          - name: Frontend
+            scope: frontend
+            context: ./src/frontend
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build ${{ matrix.name }} image for the scan
+        uses: docker/build-push-action@v5
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.context }}/Dockerfile
+          platforms: linux/amd64
+          load: true
+          tags: scan/${{ matrix.scope }}:ci
+          build-args: CACHE_DATE=${{ needs.release.outputs.cache_date }}
+          cache-from: type=gha,scope=${{ matrix.scope }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.scope }}
+
+      - name: Scan ${{ matrix.name }} image (list CRITICAL and HIGH)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: scan/${{ matrix.scope }}:ci
+          version: v0.77.0
+          scanners: vuln
+          severity: CRITICAL,HIGH
+          exit-code: '0'
+
+      - name: Scan ${{ matrix.name }} image (fail on a fixable CRITICAL or HIGH, or a secret)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: scan/${{ matrix.scope }}:ci
+          version: v0.77.0
+          scanners: vuln,secret
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: '1'
+          skip-setup-trivy: true
+
+  build-migrate:
+    name: Build & Push Migrate Image
+    runs-on: ubuntu-latest
+    needs: [release, test-unit, test-integration, scan-images]
+    if: >-
+      always() && needs.release.outputs.released == 'true' &&
+      needs.test-unit.result == 'success' && needs.test-integration.result == 'success' &&
+      needs.scan-images.result == 'success'
 
     steps:
       - name: Checkout repository
@@ -109,39 +184,6 @@ jobs:
             type=semver,pattern={{major}}.{{minor}},value=${{ needs.release.outputs.tag }}
             type=semver,pattern={{major}},value=${{ needs.release.outputs.tag }}
 
-      # Scan before the images ship (WP-16, D-039 Q-4): one amd64 build
-      # loaded into Docker from the same cache, listed, then gated on a
-      # CRITICAL or HIGH that has a fix.
-      - name: Build Migrate image for the scan
-        uses: docker/build-push-action@v5
-        with:
-          context: ./src/backend
-          file: ./src/backend/Dockerfile
-          platforms: linux/amd64
-          load: true
-          tags: scan/migrate:ci
-          cache-from: type=gha,scope=migrate
-
-      - name: Scan Migrate image (list CRITICAL and HIGH)
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with:
-          image-ref: scan/migrate:ci
-          version: v0.77.0
-          scanners: vuln
-          severity: CRITICAL,HIGH
-          exit-code: '0'
-
-      - name: Scan Migrate image (fail on a fixable CRITICAL or HIGH)
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with:
-          image-ref: scan/migrate:ci
-          version: v0.77.0
-          scanners: vuln
-          severity: CRITICAL,HIGH
-          ignore-unfixed: true
-          exit-code: '1'
-          skip-setup-trivy: true
-
       - name: Build and push Migrate image
         uses: docker/build-push-action@v5
         with:
@@ -151,16 +193,18 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          build-args: CACHE_DATE=${{ needs.release.outputs.cache_date }}
           cache-from: type=gha,scope=migrate
           cache-to: type=gha,mode=max,scope=migrate
 
   build-api-go:
     name: Build & Push API Go Image
     runs-on: ubuntu-latest
-    needs: [release, test-unit, test-integration]
+    needs: [release, test-unit, test-integration, scan-images]
     if: >-
       always() && needs.release.outputs.released == 'true' &&
-      needs.test-unit.result == 'success' && needs.test-integration.result == 'success'
+      needs.test-unit.result == 'success' && needs.test-integration.result == 'success' &&
+      needs.scan-images.result == 'success'
 
     steps:
       - name: Checkout repository
@@ -190,39 +234,6 @@ jobs:
             type=semver,pattern={{major}}.{{minor}},value=${{ needs.release.outputs.tag }}
             type=semver,pattern={{major}},value=${{ needs.release.outputs.tag }}
 
-      # Scan before the images ship (WP-16, D-039 Q-4): one amd64 build
-      # loaded into Docker from the same cache, listed, then gated on a
-      # CRITICAL or HIGH that has a fix.
-      - name: Build API Go image for the scan
-        uses: docker/build-push-action@v5
-        with:
-          context: ./src/backend-go
-          file: ./src/backend-go/Dockerfile
-          platforms: linux/amd64
-          load: true
-          tags: scan/api-go:ci
-          cache-from: type=gha,scope=api-go
-
-      - name: Scan API Go image (list CRITICAL and HIGH)
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with:
-          image-ref: scan/api-go:ci
-          version: v0.77.0
-          scanners: vuln
-          severity: CRITICAL,HIGH
-          exit-code: '0'
-
-      - name: Scan API Go image (fail on a fixable CRITICAL or HIGH)
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with:
-          image-ref: scan/api-go:ci
-          version: v0.77.0
-          scanners: vuln
-          severity: CRITICAL,HIGH
-          ignore-unfixed: true
-          exit-code: '1'
-          skip-setup-trivy: true
-
       - name: Build and push API Go image
         uses: docker/build-push-action@v5
         with:
@@ -232,16 +243,18 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          build-args: CACHE_DATE=${{ needs.release.outputs.cache_date }}
           cache-from: type=gha,scope=api-go
           cache-to: type=gha,mode=max,scope=api-go
 
   build-frontend:
     name: Build & Push Frontend Image
     runs-on: ubuntu-latest
-    needs: [release, test-unit, test-integration]
+    needs: [release, test-unit, test-integration, scan-images]
     if: >-
       always() && needs.release.outputs.released == 'true' &&
-      needs.test-unit.result == 'success' && needs.test-integration.result == 'success'
+      needs.test-unit.result == 'success' && needs.test-integration.result == 'success' &&
+      needs.scan-images.result == 'success'
 
     steps:
       - name: Checkout repository
@@ -271,39 +284,6 @@ jobs:
             type=semver,pattern={{major}}.{{minor}},value=${{ needs.release.outputs.tag }}
             type=semver,pattern={{major}},value=${{ needs.release.outputs.tag }}
 
-      # Scan before the images ship (WP-16, D-039 Q-4): one amd64 build
-      # loaded into Docker from the same cache, listed, then gated on a
-      # CRITICAL or HIGH that has a fix.
-      - name: Build Frontend image for the scan
-        uses: docker/build-push-action@v5
-        with:
-          context: ./src/frontend
-          file: ./src/frontend/Dockerfile
-          platforms: linux/amd64
-          load: true
-          tags: scan/frontend:ci
-          cache-from: type=gha,scope=frontend
-
-      - name: Scan Frontend image (list CRITICAL and HIGH)
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with:
-          image-ref: scan/frontend:ci
-          version: v0.77.0
-          scanners: vuln
-          severity: CRITICAL,HIGH
-          exit-code: '0'
-
-      - name: Scan Frontend image (fail on a fixable CRITICAL or HIGH)
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with:
-          image-ref: scan/frontend:ci
-          version: v0.77.0
-          scanners: vuln
-          severity: CRITICAL,HIGH
-          ignore-unfixed: true
-          exit-code: '1'
-          skip-setup-trivy: true
-
       - name: Build and push Frontend image
         uses: docker/build-push-action@v5
         with:
@@ -313,6 +293,7 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          build-args: CACHE_DATE=${{ needs.release.outputs.cache_date }}
           cache-from: type=gha,scope=frontend
           cache-to: type=gha,mode=max,scope=frontend
           # NEXT_PUBLIC_API_URL isn't a build-arg — it's resolved at
@@ -353,7 +334,7 @@ jobs:
   summary:
     name: Release Summary
     runs-on: ubuntu-latest
-    needs: [release, test-unit, test-integration, build-migrate, build-api-go, build-frontend, update-release-notes]
+    needs: [release, test-unit, test-integration, scan-images, build-migrate, build-api-go, build-frontend, update-release-notes]
     if: always()
 
     steps:
@@ -364,7 +345,7 @@ jobs:
 
           if [ "${{ needs.release.outputs.released }}" == "true" ]; then
             echo "**New release:** \`${{ needs.release.outputs.tag }}\`" >> $GITHUB_STEP_SUMMARY
-            echo "**Post-release tests:** unit=${{ needs.test-unit.result }}, integration=${{ needs.test-integration.result }}" >> $GITHUB_STEP_SUMMARY
+            echo "**Post-release tests:** unit=${{ needs.test-unit.result }}, integration=${{ needs.test-integration.result }}, image scan=${{ needs.scan-images.result }}" >> $GITHUB_STEP_SUMMARY
             echo "" >> $GITHUB_STEP_SUMMARY
             echo "| Service | Image |" >> $GITHUB_STEP_SUMMARY
             echo "|---------|-------|" >> $GITHUB_STEP_SUMMARY

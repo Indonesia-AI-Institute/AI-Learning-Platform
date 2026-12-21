@@ -13,9 +13,13 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-# Debian patches on every build (WP-16, D-039 Q-3). Most of this base's
+# Take the latest Debian patches (WP-16, D-039 Q-3). Most of this base's
 # HIGH findings have no fix published; WP-15 removes the image (D-033).
-RUN apt-get update \
+# CI passes the day as CACHE_DATE, so the cached layer is redone at
+# least once a day.
+ARG CACHE_DATE=unset
+RUN echo "patches as of ${CACHE_DATE}" \
+    && apt-get update \
     && apt-get upgrade -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 

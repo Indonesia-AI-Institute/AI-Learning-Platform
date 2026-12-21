@@ -72,7 +72,7 @@ wrong when you look at both sides together.
 - [ ] Scan the three app images and the pinned Redis and MinIO digests
       with Trivy (`aquasec/trivy:0.77.0 image --scanners vuln,secret
       --severity CRITICAL,HIGH`). CI gates the app images on a fixable
-      CRITICAL or HIGH (`pr-validate.yml`, `release.yml`); the
+      CRITICAL or HIGH, or a secret (`pr-validate.yml`, `release.yml`); the
       third-party digests are not gated, so check them by hand before a
       release and move a digest only after scanning the candidate.
 - [ ] `/_next/image` answers 404 (the optimizer stays off,

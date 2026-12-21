@@ -38,8 +38,10 @@ WORKDIR /app
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
 
-# Take the latest Alpine patches on every build (WP-16).
-RUN apk upgrade --no-cache && apk add --no-cache curl
+# Take the latest Alpine patches (WP-16). CI passes the day as
+# CACHE_DATE, so the cached layer is redone at least once a day.
+ARG CACHE_DATE=unset
+RUN echo "patches as of ${CACHE_DATE}" && apk upgrade --no-cache && apk add --no-cache curl
 
 # Create non-root user
 RUN addgroup -g 1001 -S bunjs && \

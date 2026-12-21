@@ -8,10 +8,13 @@ RUN go mod download
 COPY . .
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/backend-go .
 
-# 3.24 and an upgrade on every build, so each image takes the latest
-# Alpine patches (WP-16, D-039 Q-2).
+# 3.24 and an upgrade, so each image takes the latest Alpine patches
+# (WP-16, D-039 Q-2). CI passes the day as CACHE_DATE, so the cached
+# layer is redone at least once a day.
 FROM alpine:3.24
-RUN apk upgrade --no-cache \
+ARG CACHE_DATE=unset
+RUN echo "patches as of ${CACHE_DATE}" \
+    && apk upgrade --no-cache \
     && apk --no-cache add ca-certificates tzdata \
     && adduser -D -u 1000 appuser
 WORKDIR /app

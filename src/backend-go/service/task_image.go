@@ -69,6 +69,9 @@ func (s *TaskImageService) Upload(ctx context.Context, user *model.User, classID
 	if !user.Manages(c) {
 		return nil, permissionErr("You do not own this class.")
 	}
+	if err := checkEditable(user, c, s.now()); err != nil {
+		return nil, err
+	}
 	if size > MaxTaskImageSize {
 		return nil, valueErr(MsgImageSize)
 	}

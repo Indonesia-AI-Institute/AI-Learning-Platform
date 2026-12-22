@@ -51,6 +51,9 @@ func skipLimit(c echo.Context, errs *utils.Errors, defaultLimit int, bounded boo
 // does: ValueError to valueStatus, PermissionError to 403. Anything else
 // is an internal error and is logged, not shown.
 func serviceError(err error, valueStatus int) error {
+	if fe, ok := service.IsFieldErrors(err); ok {
+		return fieldErrors(fe)
+	}
 	if e, ok := service.IsValueError(err); ok {
 		return utils.NewHTTPError(valueStatus, e.Msg)
 	}
@@ -129,4 +132,14 @@ func queryEnum(c echo.Context, errs *utils.Errors, name string, values ...string
 	errs.Add("enum", []any{"query", name}, "Input should be "+strings.Join(values, ", "), *v,
 		map[string]any{"expected": strings.Join(values, ", ")})
 	return ""
+}
+
+// fieldErrors answers refused field values as a 422 validation error at
+// body.<field>, so a form shows each under its field (AS-1).
+func fieldErrors(fe service.FieldErrors) error {
+	var errs utils.Errors
+	for _, f := range fe {
+		errs.Add("value_error", []any{"body", f.Field}, f.Msg, nil, nil)
+	}
+	return errs.Err()
 }

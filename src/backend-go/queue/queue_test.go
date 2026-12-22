@@ -65,6 +65,8 @@ func TestEnqueuedTask(t *testing.T) {
 		{"scheduler trigger, never retried (SC-5)", Task{Type: TypeSchedulerRun, ID: "c", Queue: Scheduler, Source: SourceScheduler},
 			Scheduler, 0, 5 * time.Minute, ""},
 		{"unknown type, defaults", Task{Type: "other:type", ID: "d", Queue: Low, Source: SourceAPI}, Low, 3, 10 * time.Minute, ""},
+		{"analytics event, 3 retries (PRD p.36, D-043)", Task{Type: TypeAnalyticsEvent, ID: "e", Queue: Low, Source: SourceAPI},
+			Low, 3, 10 * time.Second, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rdb := newRedis(t)

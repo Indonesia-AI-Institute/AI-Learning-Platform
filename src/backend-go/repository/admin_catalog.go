@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/google/uuid"
@@ -139,7 +140,7 @@ func (r *adminCatalogRepository) Tasks(ctx context.Context, classID uuid.UUID) (
 			a.name AS agent_name,
 			(SELECT count(*) FROM chat_sessions s JOIN enrollments e
 				ON e.student_id = s.student_id AND e.class_id = t.class_id
-				WHERE s.task_id = t.id) AS chats_count`).
+				WHERE s.task_id = t.id AND `+fmt.Sprintf(hasMessage, "s")+`) AS chats_count`).
 		Joins("JOIN tutor_agents a ON a.id = t.agent_id").
 		Where("t.class_id = ?", classID).Order("t.created_at DESC, t.id DESC").Scan(&out).Error
 	return out, err
@@ -163,7 +164,7 @@ func (r *adminCatalogRepository) Students(ctx context.Context, classID uuid.UUID
 	err := r.db.WithContext(ctx).Table("enrollments AS e").
 		Select(`u.id AS student_id, u.full_name, u.email, u.id_number, u.status, e.enrolled_at,
 			(SELECT count(DISTINCT s.task_id) FROM chat_sessions s JOIN tasks t ON t.id = s.task_id
-				WHERE s.student_id = u.id AND t.class_id = e.class_id) AS chats_count,
+				WHERE s.student_id = u.id AND t.class_id = e.class_id AND `+fmt.Sprintf(hasMessage, "s")+`) AS chats_count,
 			CASE WHEN la.is_final AND la.mc_max + la.essay_max > 0
 				THEN round((la.mc_score + la.essay_score) * 100.0 / (la.mc_max + la.essay_max))::int END AS literacy_score,
 			COALESCE(NOT la.is_final, false) AS literacy_grading`).

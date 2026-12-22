@@ -110,6 +110,22 @@ func (h *AdminHandler) CreateUser(c echo.Context) error {
 	return c.JSON(http.StatusCreated, model.UserWithPassword{User: model.NewUserResponse(u), TemporaryPassword: password})
 }
 
+// EditUser sets an account's name, email and ID number (A-3, D-043 Q-b).
+func (h *AdminHandler) EditUser(c echo.Context) error {
+	var errs utils.Errors
+	// Path, then body, in FastAPI's order.
+	id := pathUUID(c, &errs, "user_id")
+	in := parseAdminEditUser(&errs, middleware.Body(c))
+	if err := errs.Err(); err != nil {
+		return err
+	}
+	u, err := h.svc.Edit(c.Request().Context(), id, in)
+	if err != nil {
+		return serviceError(err, http.StatusNotFound)
+	}
+	return c.JSON(http.StatusOK, model.NewUserResponse(u))
+}
+
 // ImportValidate is the import wizard's preview step: it parses the CSV,
 // checks every row (including against the accounts that already exist)
 // and creates nothing, so an admin sees what would happen before it

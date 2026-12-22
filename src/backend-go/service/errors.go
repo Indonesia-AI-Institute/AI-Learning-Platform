@@ -86,3 +86,30 @@ func IsAccountStatusError(err error) (*AccountStatusError, bool) {
 	ok := errors.As(err, &e)
 	return e, ok
 }
+
+// MsgTaken is a field whose value another account already has (PRD AS-1).
+const MsgTaken = "Already used by another account"
+
+// FieldError is a refused value of one request field, which the HTTP
+// layer answers as a 422 validation error at body.<Field>, so the form
+// shows it under that field.
+type FieldError struct {
+	Field string
+	Msg   string
+}
+
+// FieldErrors are one or more refused fields, in form order.
+type FieldErrors []FieldError
+
+func (e FieldErrors) Error() string {
+	if len(e) == 0 {
+		return ""
+	}
+	return e[0].Field + ": " + e[0].Msg
+}
+
+func IsFieldErrors(err error) (FieldErrors, bool) {
+	var e FieldErrors
+	ok := errors.As(err, &e)
+	return e, ok
+}

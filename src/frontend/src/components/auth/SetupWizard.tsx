@@ -19,7 +19,7 @@ import {
 import { setupService } from "@/services/setup.service";
 import { getErrorMessage } from "@/lib/errors";
 import { cn } from "@/lib/utils";
-import { fullNameField, newPasswordField, userIdField } from "@/lib/accountFields";
+import { fieldErrors, fullNameField, newPasswordField, userIdField } from "@/lib/accountFields";
 
 type Step = 1 | 2 | 3;
 
@@ -161,7 +161,9 @@ export function SetupWizard() {
 
       {step === 2 && (
         <Form {...form}>
-          <form onSubmit={form.handleSubmit((v) => create.mutate(v))} className="flex flex-col gap-3.5" noValidate>
+          <form onSubmit={form.handleSubmit((v) => create.mutate(v, {
+            onError: (err) => fieldErrors(err).forEach((f) => form.setError(f.field, { message: f.message })),
+          }))} className="flex flex-col gap-3.5" noValidate>
             <Heading title="Create the admin account">
               This first admin can create other admins, approve registrations and manage all users.
             </Heading>
@@ -234,7 +236,7 @@ export function SetupWizard() {
                 )}
               />
             </div>
-            {create.error && (
+            {create.error && fieldErrors(create.error).length === 0 && (
               <Alert variant="error">{getErrorMessage(create.error, "The admin account could not be created.")}</Alert>
             )}
             <div className="flex flex-wrap items-center gap-2">

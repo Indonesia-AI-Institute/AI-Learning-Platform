@@ -9,6 +9,7 @@ import { taskService } from "@/services/task.service";
 import { Button } from "@/components/ui/button";
 import { ArrowLeft, Calendar, Users } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { formatDue } from "@/lib/catalog";
 import { RichText } from "@/components/tasks/RichText";
 import { TaskChatActions, TaskStatusChip } from "@/components/tasks/TaskChatActions";
 
@@ -67,7 +68,7 @@ export default function TaskDetailPage() {
                   )}>
                     <Calendar className="w-3 h-3" />
                     {task.ended ? "Ended" : "Due"}{" "}
-                    {new Date(task.due_date).toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" })}
+                    {formatDue(task.due_date)}
                   </div>
                 )}
               </div>

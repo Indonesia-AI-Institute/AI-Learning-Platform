@@ -95,6 +95,20 @@ func (m *memAgents) MakeDefault(_ context.Context, id uuid.UUID) error {
 	return nil
 }
 
+func (m *memAgents) ScopeNames(_ context.Context, shared bool, owner, except uuid.UUID) (map[string]bool, error) {
+	out := map[string]bool{}
+	for _, a := range m.byID {
+		if a.ID == except || a.IsShared != shared {
+			continue
+		}
+		if !shared && (a.OwnerID == nil || *a.OwnerID != owner) {
+			continue
+		}
+		out[model.AgentNameKey(a.Name)] = true
+	}
+	return out, nil
+}
+
 func (m *memAgents) Delete(_ context.Context, id uuid.UUID) error {
 	a, ok := m.byID[id]
 	if !ok {
@@ -256,28 +270,103 @@ func TestDuplicateAgent(t *testing.T) {
 	}
 }
 
-// A task may name a shared agent, or a private one its own teacher owns;
-// an admin may name any agent.
-func TestCheckUsable(t *testing.T) {
-	other := &model.User{ID: uuid.New(), Role: model.RoleTeacher}
+// PRD p.8 (D-043 Q-f): a task's agent is Shared or one of the class
+// owner's Private agents, whoever edits the task (an admin too).
+func TestCheckUsableByClassOwner(t *testing.T) {
+	other := uuid.New()
 	cases := []struct {
 		name  string
-		user  *model.User
+		owner uuid.UUID
 		agent agentRole
 		ok    bool
 	}{
-		{"teacher, shared agent", testTeacher, agentShared, true},
-		{"teacher, own private agent", testTeacher, agentPrivate, true},
-		{"another teacher's private agent", other, agentPrivate, false},
-		{"admin, private agent", testAdmin, agentPrivate, true},
-		{"unknown agent", testTeacher, agentUnknown, false},
+		{"shared agent", testTeacher.ID, agentShared, true},
+		{"the class owner's private agent", testTeacher.ID, agentPrivate, true},
+		{"another teacher's private agent (an admin editing too)", other, agentPrivate, false},
+		{"unknown agent", testTeacher.ID, agentUnknown, false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			repo, def, shared, private := agentFixture()
-			err := NewTutorAgentService(repo).CheckUsable(context.Background(), c.user, pickAgent(c.agent, def, shared, private))
+			err := NewTutorAgentService(repo).CheckUsable(context.Background(), c.owner, pickAgent(c.agent, def, shared, private))
 			if (err == nil) != c.ok {
 				t.Fatalf("err=%v, want ok=%v", err, c.ok)
+			}
+		})
+	}
+}
+
+// PRD p.8 (AGENT-FIELDS, D-043 Q-e): a name is unique within its
+// visibility, case and spaces ignored; a copy picks " (2)".
+func TestAgentNameUnique(t *testing.T) {
+	other := &model.User{ID: uuid.New(), Role: model.RoleTeacher, Status: model.StatusActive}
+	type call func(*TutorAgentService) (*model.TutorAgent, error)
+	in := func(name string) AgentInput { return AgentInput{Name: name, Persona: "p"} }
+	cases := []struct {
+		name     string
+		call     call
+		wantErr  string
+		wantName string
+	}{
+		{"shared clash, other case and spaces", func(s *TutorAgentService) (*model.TutorAgent, error) {
+			return s.Create(context.Background(), testAdmin, in("  socratic TUTOR "))
+		}, msgSharedNameTaken, ""},
+		{"private clash, same owner", func(s *TutorAgentService) (*model.TutorAgent, error) {
+			return s.CreateMine(context.Background(), testTeacher, in("english buddy"))
+		}, msgPrivateNameTaken, ""},
+		{"same private name, other owner", func(s *TutorAgentService) (*model.TutorAgent, error) {
+			return s.CreateMine(context.Background(), other, in("English buddy"))
+		}, "", "English buddy"},
+		{"private name equal to a shared one", func(s *TutorAgentService) (*model.TutorAgent, error) {
+			return s.CreateMine(context.Background(), testTeacher, in("Socratic tutor"))
+		}, "", "Socratic tutor"},
+		{"rename onto another shared name", func(s *TutorAgentService) (*model.TutorAgent, error) {
+			repo := s.agents.(*memAgents)
+			for _, a := range repo.byID {
+				if a.Name == "Socratic tutor" {
+					return s.Update(context.Background(), a.ID, in("Default Assistant"))
+				}
+			}
+			return nil, nil
+		}, msgSharedNameTaken, ""},
+		{"keep own name on edit", func(s *TutorAgentService) (*model.TutorAgent, error) {
+			repo := s.agents.(*memAgents)
+			for _, a := range repo.byID {
+				if a.Name == "Socratic tutor" {
+					return s.Update(context.Background(), a.ID, in("Socratic Tutor"))
+				}
+			}
+			return nil, nil
+		}, "", "Socratic Tutor"},
+		{"duplicate twice gets (2)", func(s *TutorAgentService) (*model.TutorAgent, error) {
+			repo := s.agents.(*memAgents)
+			var id uuid.UUID
+			for _, a := range repo.byID {
+				if a.Name == "Socratic tutor" {
+					id = a.ID
+				}
+			}
+			if _, err := s.Duplicate(context.Background(), testAdmin, id); err != nil {
+				return nil, err
+			}
+			return s.Duplicate(context.Background(), testAdmin, id)
+		}, "", "Socratic tutor (copy) (2)"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			repo, _, _, _ := agentFixture()
+			a, err := c.call(NewTutorAgentService(repo))
+			if c.wantErr != "" {
+				if msg := conflict(t, err); msg != c.wantErr {
+					t.Fatalf("message %q, want %q", msg, c.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if a.Name != c.wantName {
+				t.Fatalf("name %q, want %q", a.Name, c.wantName)
 			}
 		})
 	}

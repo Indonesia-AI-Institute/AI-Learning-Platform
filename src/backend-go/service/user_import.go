@@ -112,7 +112,7 @@ func ParseImportCSV(text string) ([]ImportRow, error) {
 		if row.Problem == "" {
 			if first, dup := firstEmail[row.Email]; dup {
 				row.Problem = "Duplicate email in this file (first used on line " + strconv.Itoa(first) + ")."
-			} else if first, dup := firstID[row.IDNumber]; dup {
+			} else if first, dup := firstID[strings.ToLower(row.IDNumber)]; dup {
 				row.Problem = "Duplicate ID number in this file (first used on line " + strconv.Itoa(first) + ")."
 			}
 		}
@@ -120,7 +120,7 @@ func ParseImportCSV(text string) ([]ImportRow, error) {
 		// that is not going to be created must not make a later, good
 		// row look like a duplicate of it.
 		if row.Problem == "" {
-			firstEmail[row.Email], firstID[row.IDNumber] = row.Line, row.Line
+			firstEmail[row.Email], firstID[strings.ToLower(row.IDNumber)] = row.Line, row.Line
 		}
 		rows = append(rows, row)
 	}
@@ -288,7 +288,7 @@ func (s *UserAdminService) markTaken(ctx context.Context, rows []ImportRow) erro
 		case rows[i].Problem != "":
 		case taken.Emails[rows[i].Email]:
 			rows[i].Problem = "An account with this email already exists."
-		case taken.IDNumbers[rows[i].IDNumber]:
+		case taken.IDNumbers[strings.ToLower(rows[i].IDNumber)]:
 			rows[i].Problem = "An account with this ID number already exists."
 		}
 	}

@@ -13,6 +13,7 @@ import { InviteCodeDialog } from "@/components/admin/InviteCodeDialog";
 import { MaterialUploadDialog } from "@/components/admin/MaterialUploadDialog";
 import { ClassChatsTab } from "@/components/classes/ClassChatsTab";
 import { ClassStateBadge } from "@/components/classes/ClassStateBadge";
+import { UserStatusBadge } from "@/components/admin/UserStatusBadge";
 import { TaskEditorDialog } from "@/components/tasks/TaskEditorDialog";
 import { Alert } from "@/components/ui/alert";
 import { IdTag } from "@/components/ui/badge";
@@ -38,6 +39,8 @@ function excerpt(description: string | null): string {
 }
 
 const TABLE_SIZES = [10, 20, 50];
+const ENDED = "This class has ended.";
+const ENDED_NOTE = "This class has ended. You can read it, review chats and revise ICAP levels, and extend the end date.";
 type Tab = "students" | "tasks" | "materials" | "chats";
 
 // One class detail for the admin (`/admin/classes/[id]`, D-008) and the
@@ -64,6 +67,10 @@ export function ClassDetailScreen({ classId, scope, enabled = true }: { classId:
   const chatCount = tasks.data?.reduce((n, t) => n + t.chats_count, 0);
 
   const k = klass.data;
+  // CLS-STATE (WP-17): an Ended class is read only for its teacher, who can
+  // still review chats, revise ICAP and extend the end date. Admins keep
+  // every control.
+  const locked = scope === "teacher" && k?.state === "ended";
   return (
     <DashboardLayout title="Classes">
       <div className="space-y-2">
@@ -93,10 +100,12 @@ export function ClassDetailScreen({ classId, scope, enabled = true }: { classId:
               </div>
               <div className="flex shrink-0 items-center gap-1.5">
                 <Button variant="secondary" size="icon" aria-label="Edit class" title="Edit" onClick={() => setEditing(k)}><Pencil /></Button>
-                <Button variant="secondary" size="icon" className="text-destructive" aria-label="Delete class" title="Delete" onClick={() => setDeleting(k)}><Trash2 /></Button>
+                <Button variant="secondary" size="icon" className="text-destructive" aria-label="Delete class" title={locked ? ENDED : "Delete"}
+                  disabled={locked} onClick={() => setDeleting(k)}><Trash2 /></Button>
                 <Button onClick={() => setInviting(k)}><KeyRound />Get Invitation Code</Button>
               </div>
             </header>
+            {locked && <Alert variant="neutral">{ENDED_NOTE}</Alert>}
 
             <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)}>
               <TabsList>
@@ -106,16 +115,16 @@ export function ClassDetailScreen({ classId, scope, enabled = true }: { classId:
                 <TabsTrigger value="chats">Chats <TabsCount>{chatCount ?? 0}</TabsCount></TabsTrigger>
               </TabsList>
               <TabsContent value="students">
-                <StudentsTab scope={scope} klass={k} students={students.data} isLoading={students.isLoading} isError={students.isError}
+                <StudentsTab scope={scope} klass={k} locked={locked} students={students.data} isLoading={students.isLoading} isError={students.isError}
                   onInvite={() => setInviting(k)} />
               </TabsContent>
               <TabsContent value="tasks">
-                <TasksTab scope={scope} classId={k.id} className={k.name} tasks={tasks.data} isLoading={tasks.isLoading} isError={tasks.isError}
+                <TasksTab scope={scope} locked={locked} classId={k.id} className={k.name} tasks={tasks.data} isLoading={tasks.isLoading} isError={tasks.isError}
                   onReloadTasks={async () => (await tasks.refetch()).data ?? []}
                   onChats={(taskId) => { setChatTask((c) => ({ id: taskId, key: c.key + 1 })); setTab("chats"); }} />
               </TabsContent>
               <TabsContent value="materials">
-                <MaterialsTab scope={scope} classId={k.id} materials={materials.data} isLoading={materials.isLoading} isError={materials.isError} />
+                <MaterialsTab scope={scope} locked={locked} classId={k.id} materials={materials.data} isLoading={materials.isLoading} isError={materials.isError} />
               </TabsContent>
               <TabsContent value="chats">
                 <ClassChatsTab key={chatTask.key} classId={k.id} tasks={tasks.data} initialTaskId={chatTask.id} />
@@ -152,8 +161,8 @@ function usePaged<T>(items: T[] | undefined, match: (item: T, term: string) => b
 }
 
 // PRD T-5: Student ID, Student, Literacy Score, remove action.
-function StudentsTab({ scope, klass, students, isLoading, isError, onInvite }: {
-  scope: ClassScope; klass: AdminClass; students: ClassStudent[] | undefined; isLoading: boolean; isError: boolean; onInvite: () => void;
+function StudentsTab({ scope, klass, locked, students, isLoading, isError, onInvite }: {
+  scope: ClassScope; klass: AdminClass; locked: boolean; students: ClassStudent[] | undefined; isLoading: boolean; isError: boolean; onInvite: () => void;
 }) {
   const list = usePaged(students, (s, t) => includesTerm(t, s.full_name, s.id_number));
   const [removing, setRemoving] = useState<ClassStudent | null>(null);
@@ -193,6 +202,7 @@ function StudentsTab({ scope, klass, students, isLoading, isError, onInvite }: {
                   <div className="flex items-center gap-2">
                     <Initial name={s.full_name} className="size-[30px] text-[11px]" />
                     <span className="font-semibold text-foreground">{s.full_name}</span>
+                    {s.status === "suspended" && <UserStatusBadge status="suspended" />}
                   </div>
                 </TableCell>
                 <TableCell>
@@ -204,7 +214,7 @@ function StudentsTab({ scope, klass, students, isLoading, isError, onInvite }: {
                 </TableCell>
                 <TableCell>
                   <Button variant="secondary" size="icon-sm" className="text-destructive" aria-label={`Remove ${s.full_name} from class`}
-                    title="Remove from class" onClick={() => setRemoving(s)}>
+                    title={locked ? ENDED : "Remove from class"} disabled={locked} onClick={() => setRemoving(s)}>
                     <Trash2 />
                   </Button>
                 </TableCell>
@@ -239,8 +249,8 @@ function StudentsTab({ scope, klass, students, isLoading, isError, onInvite }: {
 }
 
 // PRD T-7: Task, Tutor agent, Due, actions; newest first (the API's order).
-function TasksTab({ scope, classId, className, tasks, isLoading, isError, onChats, onReloadTasks }: {
-  scope: ClassScope; classId: string; className: string; tasks: AdminTask[] | undefined; isLoading: boolean; isError: boolean;
+function TasksTab({ scope, locked, classId, className, tasks, isLoading, isError, onChats, onReloadTasks }: {
+  scope: ClassScope; locked: boolean; classId: string; className: string; tasks: AdminTask[] | undefined; isLoading: boolean; isError: boolean;
   onChats: (taskId: string) => void; onReloadTasks: () => Promise<AdminTask[]>;
 }) {
   // Instructions are HTML (D-009): search and the excerpt use their text.
@@ -255,7 +265,7 @@ function TasksTab({ scope, classId, className, tasks, isLoading, isError, onChat
       <div className="flex flex-wrap items-center gap-1.5">
         <SearchBar className="flex-[1_1_320px]" label="Search tasks by title or instructions" placeholder="Search tasks by title or instructions"
           applied={list.query} onSearch={list.search} />
-        <Button onClick={() => setEditing("new")}><Plus />New task</Button>
+        <Button disabled={locked} title={locked ? ENDED : undefined} onClick={() => setEditing("new")}><Plus />New task</Button>
       </div>
       {isLoading ? (
         <EmptyState>Loading tasks...</EmptyState>
@@ -266,7 +276,7 @@ function TasksTab({ scope, classId, className, tasks, isLoading, isError, onChat
           {list.query ? "No tasks match your search." : (
             <span className="flex flex-col items-center gap-2">
               No tasks yet. Add the first task for this class.
-              <Button variant="secondary" size="sm" onClick={() => setEditing("new")}>New task</Button>
+              {!locked && <Button variant="secondary" size="sm" onClick={() => setEditing("new")}>New task</Button>}
             </span>
           )}
         </EmptyState>
@@ -300,11 +310,11 @@ function TasksTab({ scope, classId, className, tasks, isLoading, isError, onChat
                       title="Show all student chats for this task" onClick={() => onChats(t.id)}>
                       <MessageSquare />Chats ({t.chats_count})
                     </Button>
-                    <Button variant="secondary" size="icon-sm" aria-label={`Edit ${t.title}`} title="Edit task" onClick={() => setEditing(t)}>
+                    <Button variant="secondary" size="icon-sm" aria-label={`Edit ${t.title}`} title={locked ? ENDED : "Edit task"} disabled={locked} onClick={() => setEditing(t)}>
                       <Pencil />
                     </Button>
                     <Button variant="secondary" size="icon-sm" className="text-destructive" aria-label={`Delete ${t.title}`}
-                      title="Delete task" onClick={() => setDeleting(t)}>
+                      title={locked ? ENDED : "Delete task"} disabled={locked} onClick={() => setDeleting(t)}>
                       <Trash2 />
                     </Button>
                   </div>
@@ -360,8 +370,8 @@ function TasksTab({ scope, classId, className, tasks, isLoading, isError, onChat
 }
 
 // PRD T-10, T-11: Type, File, Size, Added by, Added; download and delete; no indexing.
-function MaterialsTab({ scope, classId, materials, isLoading, isError }: {
-  scope: ClassScope; classId: string; materials: ClassMaterial[] | undefined; isLoading: boolean; isError: boolean;
+function MaterialsTab({ scope, locked, classId, materials, isLoading, isError }: {
+  scope: ClassScope; locked: boolean; classId: string; materials: ClassMaterial[] | undefined; isLoading: boolean; isError: boolean;
 }) {
   const list = usePaged(materials, (m, t) => includesTerm(t, m.file_name));
   const [uploading, setUploading] = useState(false);
@@ -388,7 +398,7 @@ function MaterialsTab({ scope, classId, materials, isLoading, isError }: {
       <div className="flex flex-wrap items-center gap-1.5">
         <SearchBar className="flex-[1_1_320px]" label="Search materials by file name" placeholder="Search materials by file name"
           applied={list.query} onSearch={list.search} />
-        <Button onClick={() => setUploading(true)}><Upload />Upload materials</Button>
+        <Button disabled={locked} title={locked ? ENDED : undefined} onClick={() => setUploading(true)}><Upload />Upload materials</Button>
       </div>
       <p className="text-xs text-ink-subtle">
         Accepted: PDF, Word (.docx), PowerPoint (.pptx), Excel (.xlsx), plain text (.txt) and images (.png, .jpg), up to 25 MB each. Materials are shared with every student in this class.
@@ -403,7 +413,7 @@ function MaterialsTab({ scope, classId, materials, isLoading, isError }: {
           {list.query ? "No files match your search." : (
             <span className="flex flex-col items-center gap-2">
               No files yet.
-              <Button variant="secondary" size="sm" onClick={() => setUploading(true)}>Upload</Button>
+              {!locked && <Button variant="secondary" size="sm" onClick={() => setUploading(true)}>Upload</Button>}
             </span>
           )}
         </EmptyState>
@@ -439,7 +449,7 @@ function MaterialsTab({ scope, classId, materials, isLoading, isError }: {
                         <Download />
                       </Button>
                       <Button variant="secondary" size="icon-sm" className="text-destructive" aria-label={`Delete ${m.file_name}`}
-                        title="Delete file" onClick={() => setDeleting(m)}>
+                        title={locked ? ENDED : "Delete file"} disabled={locked} onClick={() => setDeleting(m)}>
                         <Trash2 />
                       </Button>
                     </div>

@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/google/uuid"
@@ -232,7 +233,7 @@ func (r *chatReviewRepository) ClassChats(ctx context.Context, classID uuid.UUID
 		Joins("JOIN users u ON u.id = s.student_id").
 		// A removed student's chats leave the class but are kept (TS-7).
 		Joins("JOIN enrollments e ON e.class_id = t.class_id AND e.student_id = s.student_id").
-		Where("t.class_id = ?", classID)
+		Where("t.class_id = ? AND "+fmt.Sprintf(hasMessage, "s"), classID)
 	if s := f.Search; s != "" {
 		like := "%" + escapeLike(s) + "%"
 		q = q.Where("(u.full_name ILIKE ? OR u.id_number ILIKE ?)", like, like)

@@ -6,6 +6,7 @@ import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
+import { EditUserDialog } from "@/components/admin/EditUserDialog";
 import { UserActionButtons, useUserActionFlow } from "@/components/admin/UserActions";
 import { RolePill } from "@/components/admin/UserStatusBadge";
 import { ChatReviewDialog } from "@/components/classes/ChatReviewDialog";
@@ -237,6 +238,7 @@ export function AdminUserDetailScreen({ userId }: { userId: string }) {
   const flow = useUserActionFlow();
   const [error, setError] = useState<string | null>(null);
   const [transcript, setTranscript] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
 
   const { data: user, isLoading, isError } = useQuery({
     queryKey: ["adminUser", userId],
@@ -286,7 +288,11 @@ export function AdminUserDetailScreen({ userId }: { userId: string }) {
 
             <div className="flex flex-wrap items-start gap-4">
               <div className="flex min-w-0 flex-[1_1_380px] flex-col gap-4">
-                <Card id="acct-h" title="Account">
+                <Card
+                  id="acct-h"
+                  title="Account"
+                  aside={<Button variant="secondary" size="sm" onClick={() => setEditing(true)}>Edit</Button>}
+                >
                   <Row label="Email">{user.email}</Row>
                   <Row label="ID">
                     {user.id_number ? (
@@ -325,6 +331,7 @@ export function AdminUserDetailScreen({ userId }: { userId: string }) {
         )}
 
         {flow.dialogs}
+        {user && <EditUserDialog user={user} open={editing} onOpenChange={setEditing} />}
         <ChatReviewDialog chatId={transcript} onOpenChange={(open) => !open && setTranscript(null)} />
       </div>
     </DashboardLayout>

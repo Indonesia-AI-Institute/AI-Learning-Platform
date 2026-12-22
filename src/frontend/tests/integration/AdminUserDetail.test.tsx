@@ -296,3 +296,42 @@ describe("AdminUserDetailScreen learning activity", () => {
     expect(screen.queryByText("Sessions")).toBeNull();
   });
 });
+
+// A-3 (D-043 Q-b): the admin edits the name, email and ID with the Add user
+// rules; a taken email or ID shows under its field (AS-1).
+describe("AdminUserDetailScreen edit account (WP-17)", () => {
+  const taken = (field: string) => ({ type: "value_error", loc: ["body", field], msg: "Already used by another account", input: "x" });
+  const cases = [
+    { name: "saves the new details", status: 200, body: null as unknown, field: null as string | null },
+    { name: "shows a taken email under Email", status: 422, body: { detail: [taken("email")] }, field: "Email" },
+    { name: "shows a taken ID under ID", status: 422, body: { detail: [taken("id_number")] }, field: "ID" },
+  ];
+  for (const c of cases) {
+    it(c.name, async () => {
+      let sent: unknown = null;
+      renderDetail(makeDetail(), [
+        http.patch(`${API}/admin/users/user-7`, async ({ request }) => {
+          sent = await request.json();
+          return c.status === 200 ? HttpResponse.json(makeDetail({ email: "budi.s@example.com" })) : HttpResponse.json(c.body, { status: c.status });
+        }),
+      ]);
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole("button", { name: "Edit" }));
+      const dialog = await screen.findByRole("dialog", { name: "Edit account" });
+      const email = screen.getByLabelText("Email");
+      expect(email).toHaveValue("budi@example.com");
+      await user.clear(email);
+      await user.type(email, "budi.s@example.com");
+      await user.click(screen.getByRole("button", { name: "Save changes" }));
+      await waitFor(() => expect(sent).toEqual({ full_name: "Budi Santoso", email: "budi.s@example.com", id_number: "2024-0007" }));
+      if (c.field === null) {
+        await waitFor(() => expect(dialog).not.toBeInTheDocument());
+      } else {
+        const input = screen.getByLabelText(c.field);
+        await waitFor(() => expect(input).toHaveAttribute("aria-invalid", "true"));
+        expect(dialog).toHaveTextContent("Already used by another account");
+        expect(screen.queryByRole("alert")).toBeNull();
+      }
+    });
+  }
+});

@@ -66,7 +66,12 @@ change password, the CSV import); the web app mirrors them in
 `lib/accountFields.ts`. A task save may carry `expected_updated_at`; when
 it no longer matches, the save is refused with 409 "This task was changed
 by someone else." (`TaskService.Update`, `UpdateIfUnchanged` guards the
-write too), PRD p.35 edit conflict.
+write too), PRD p.35 edit conflict. An email or ID number another
+account has (deleted ones too, the ID ignoring case) is a
+`service.FieldErrors`, which `serviceError` answers as a 422 located at
+`body.<field>` with "Already used by another account" (AS-1, WP-17), so
+the forms show it under the field; check with `UserRepository.AccountTaken`
+first and map `gorm.ErrDuplicatedKey` the same way for the race.
 
 **6. Configuration is the repo-root `.env.be` only**, with the variable
 names the retired Python backend used. No `.env.example` here, no `EXPOSE` or build-time
@@ -83,7 +88,10 @@ web app routes on — keep those codes stable. A class belongs to its owner
 ownership with `User.Manages`/`ManagesClasses` and scope queries with
 `User.TeacherScope()` (nil = all), never `role == TEACHER` or
 `owner_id = user.ID` directly. A teacher who owns classes cannot be
-suspended (PRD R-3, `repository.OwnsClassesError`). Status changes and
+suspended (PRD R-3, `repository.OwnsClassesError`, which carries the class
+names for the message). An account with data in a class (owns one, is
+enrolled in one, or has a chat in one: `repository.RoleData`) cannot change
+role at all (PRD FIELDS, D-043 Q-6). Status changes and
 first-admin creation run under one advisory lock (`repository/user.go`)
 so two admins cannot lock each other out and setup cannot create two
 admins.
@@ -91,7 +99,14 @@ admins.
 **8. Class state comes from its dates in Asia/Jakarta.** `start_date` and
 `end_date` are plain dates; `model.ClassState` makes Upcoming, Active or
 Ended from them on the school day (`model.SchoolDay`, UTC+7). Never store
-a state, and never compare a date with `time.Now()` directly. Chats open
+a state, and never compare a date with `time.Now()` directly.
+`SCHOOL_TIMEZONE` moves only the scheduler's clock, not this (D-043 Q-4).
+An Ended class is read only for its teacher: every write to it goes
+through `ClassService.checkEditable` (403 "This class has ended. You can
+only extend its end date."), and an update may only move the end date
+later (`onlyExtends`); reads, the Chats tab and ICAP revision stay open,
+and admins are exempt (CLS-STATE, WP-17). A new write path on a class's
+content must call it too. Chats open
 only while Active and until the task ends (`SessionService.ChatOpen`,
 checked on start and on every message); students join with a code while
 Upcoming or Active. A task ends at its due date, else at the class end
@@ -203,7 +218,11 @@ YAMLs carry no `model_config`. ICAP and essay jobs take theirs from
 `JobTarget` with the current prompt and its version. The `.env.be`
 provider is imported once (`AISettingsService.Start`, an advisory lock,
 only into an empty table). Every save and connection change writes a
-`settings_audit` row with field names only. A connection a job uses
+`settings_audit` row with field names only. Only a tested connection serves
+models (PRD flow 9, D-043 Q-c): Settings refuses a newly chosen
+connection that is not Connected, and an edit of the type, key or address
+of one in use is tested before it is saved (409 and nothing saved when the
+test fails). A connection a job uses
 cannot be removed (409 with `used_by`); http:// is allowed only for
 `LLM_INTERNAL_HOSTS`. Web search and fetch keys (D-035) are sealed the
 same way. Every page the tutor fetches goes through `repository/web`'s

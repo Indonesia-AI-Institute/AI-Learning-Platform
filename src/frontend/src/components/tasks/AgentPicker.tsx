@@ -24,15 +24,20 @@ interface AgentPickerProps {
   /** The task's agent when it is not one the user may pick now (kept as is). */
   currentName?: string;
   labelId?: string;
+  /** The task's class: the list is what its owner may attach. */
+  classId?: string;
 }
 
 // The task editor's searchable tutor-agent picker (PRD T-8): the agents the
 // user may attach, default first, filtered by name or description. Each is
 // tagged Shared or Private (the user's own, PRD T-15, D-025).
-export function AgentPicker({ value, onChange, preselectDefault = false, onPreselect, currentName, labelId }: AgentPickerProps) {
+export function AgentPicker({ value, onChange, preselectDefault = false, onPreselect, currentName, labelId, classId }: AgentPickerProps) {
   const searchId = useId();
   const [term, setTerm] = useState("");
-  const { data: agents, isLoading, isError } = useQuery({ queryKey: ["usableAgents"], queryFn: agentService.usable });
+  const { data: agents, isLoading, isError } = useQuery({
+    queryKey: classId ? ["usableAgents", { classId }] : ["usableAgents"],
+    queryFn: () => agentService.usable(classId),
+  });
   const { user } = useCurrentUser();
   const fallback = agents?.find((a) => a.is_default);
 

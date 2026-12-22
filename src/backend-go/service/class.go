@@ -176,11 +176,39 @@ func (s *ClassService) Detail(ctx context.Context, user *model.User, id uuid.UUI
 	return nil, permissionErr("Access denied.")
 }
 
+// MsgClassEndedEdit refuses a teacher's change to a class that has ended
+// (PRD p.6: Ended, the teacher can "Read; review and revise ICAP; extend
+// the end date"; WP-17, D-043 Q-g).
+const MsgClassEndedEdit = "This class has ended. You can only extend its end date."
+
+// checkEditable refuses a teacher's write in an Ended class; an admin, the
+// super controller (PRD p.2), keeps full access.
+func checkEditable(user *model.User, c *model.Class, now time.Time) error {
+	if user.IsAdmin() || model.ClassState(c.StartDate, c.EndDate, now) != model.ClassEnded {
+		return nil
+	}
+	return permissionErr(MsgClassEndedEdit)
+}
+
+// onlyExtends is whether in changes nothing in c but a later end date.
+func onlyExtends(c *model.Class, in ClassInput) bool {
+	sameDesc := (c.Description == nil && (in.Description == nil || *in.Description == "")) ||
+		(c.Description != nil && in.Description != nil && *c.Description == *in.Description)
+	return in.Name == c.Name && sameDesc &&
+		model.DateOnly(in.StartDate).Equal(model.DateOnly(c.StartDate)) &&
+		model.DateOnly(in.EndDate).After(model.DateOnly(c.EndDate)) &&
+		(in.OwnerID == nil || *in.OwnerID == c.OwnerID)
+}
+
 // Update replaces the class's fields. Only an admin moves a class to
-// another teacher (PRD: owner reassignable by the Admin).
+// another teacher (PRD: owner reassignable by the Admin). In an Ended
+// class a teacher may only move the end date later (D-043 Q-g).
 func (s *ClassService) Update(ctx context.Context, user *model.User, id uuid.UUID, in ClassInput) (*model.Class, error) {
 	c, err := s.Get(ctx, user, id)
 	if err != nil {
+		return nil, err
+	}
+	if err := checkEditable(user, c, s.now()); err != nil && !onlyExtends(c, in) {
 		return nil, err
 	}
 	owner := c.OwnerID
@@ -217,7 +245,11 @@ func (s *ClassService) SetTaskEnds(e TaskEnds) { s.ends = e }
 // enrollments (the schema's cascades), then its stored objects. Keys are
 // read before the delete, since the rows that hold them go with it.
 func (s *ClassService) Delete(ctx context.Context, user *model.User, id uuid.UUID) error {
-	if _, err := s.Get(ctx, user, id); err != nil {
+	c, err := s.Get(ctx, user, id)
+	if err != nil {
+		return err
+	}
+	if err := checkEditable(user, c, s.now()); err != nil {
 		return err
 	}
 	keys := make([][]string, len(s.files))

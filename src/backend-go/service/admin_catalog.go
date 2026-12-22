@@ -286,9 +286,18 @@ func (s *AdminCatalogService) Students(ctx context.Context, classID uuid.UUID) (
 	return s.catalog.Students(ctx, classID)
 }
 
-func (s *AdminCatalogService) RemoveStudent(ctx context.Context, classID, studentID uuid.UUID) error {
+func (s *AdminCatalogService) RemoveStudent(ctx context.Context, user *model.User, classID, studentID uuid.UUID) error {
 	if _, err := s.Class(ctx, classID); err != nil {
 		return err
+	}
+	c, err := s.classes.classes.Get(ctx, classID)
+	if err != nil {
+		return err
+	}
+	if c != nil {
+		if err := checkEditable(user, c, s.now()); err != nil {
+			return err
+		}
 	}
 	ok, err := s.catalog.RemoveStudent(ctx, classID, studentID)
 	if err != nil {

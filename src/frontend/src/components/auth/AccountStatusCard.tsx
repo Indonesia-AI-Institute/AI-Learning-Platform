@@ -15,7 +15,7 @@ export type AccountState = "pending" | "rejected" | "suspended";
 const STATES: Record<AccountState, { title: string; body: string; hint: string; icon: React.ReactNode; iconClass: string }> = {
   pending: {
     title: "Waiting for admin approval",
-    body: "Your request is in the queue. You can sign in as soon as an admin approves your account.",
+    body: "Your account is waiting for approval. You can sign in as soon as an admin approves it.",
     hint: "Please check back later. If it takes long, ask your school admin.",
     icon: <Clock3 />,
     iconClass: "bg-warning-soft text-warning",

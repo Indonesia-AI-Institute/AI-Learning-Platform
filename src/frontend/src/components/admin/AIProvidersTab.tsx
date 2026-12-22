@@ -18,6 +18,9 @@ import {
   MIN_TOKENS,
   STATUS,
   TYPE_LABEL,
+  connectionOption,
+  NOT_PASSED_WARNING,
+  ONLY_TESTED_HINT,
   type DraftErrors,
   type JobDraft,
   type SettingsDraft,
@@ -129,6 +132,9 @@ function JobPickers({ prefix, job, connections, errors, onChange }: {
 }) {
   const ids = { conn: useId(), model: useId() };
   const listed = !job.connectionId || connections.some((c) => c.id === job.connectionId);
+  const chosen = connections.find((c) => c.id === job.connectionId);
+  const connHint = connections.length === 0 ? NO_CONNECTIONS
+    : chosen && chosen.status !== "connected" ? undefined : ONLY_TESTED_HINT;
   return (
     <div className="grid gap-3 sm:grid-cols-2">
       <div className="space-y-1.5">
@@ -143,12 +149,16 @@ function JobPickers({ prefix, job, connections, errors, onChange }: {
           disabled={connections.length === 0 && !job.connectionId}
         >
           <option value="">Choose a connection</option>
-          {connections.map((c) => (
-            <option key={c.id} value={c.id}>{c.name}</option>
-          ))}
+          {connections.map((c) => {
+            const o = connectionOption(c);
+            return <option key={c.id} value={c.id} disabled={o.disabled}>{o.label}</option>;
+          })}
           {!listed && <option value={job.connectionId}>Removed connection</option>}
         </select>
-        <FieldError id={ids.conn} error={errors[`${prefix}.connection`]} hint={connections.length === 0 ? NO_CONNECTIONS : undefined} />
+        <FieldError id={ids.conn} error={errors[`${prefix}.connection`]} hint={connHint} />
+        {!errors[`${prefix}.connection`] && chosen && chosen.status !== "connected" && (
+          <p className="text-xs text-warning">{NOT_PASSED_WARNING}</p>
+        )}
       </div>
       <div className="space-y-1.5">
         <Label htmlFor={ids.model}>Model ID</Label>

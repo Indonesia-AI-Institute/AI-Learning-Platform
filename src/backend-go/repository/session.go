@@ -73,7 +73,8 @@ func (r *sessionRepository) Get(ctx context.Context, id uuid.UUID) (*model.ChatS
 
 func (r *sessionRepository) ListByStudent(ctx context.Context, studentID uuid.UUID, skip, limit int) ([]model.ChatSession, error) {
 	var out []model.ChatSession
-	q := r.db.WithContext(ctx).Where("student_id = ?", studentID).Order("created_at DESC")
+	q := r.db.WithContext(ctx).Where("student_id = ? AND "+fmt.Sprintf(hasMessage, "chat_sessions"), studentID).
+		Order("created_at DESC")
 	err := page(q, skip, limit).Find(&out).Error
 	return out, err
 }
@@ -88,8 +89,14 @@ func (r *sessionRepository) ListByStudentTasks(ctx context.Context, studentID uu
 }
 
 // hasMessage is the SQL test for "the student sent a message" on the chat
-// aliased s.
+// aliased s. A chat without one is not started (PRD p.8) and is left out
+// of every count and list of chats (p.22: "n counts students who started";
+// WP-17).
 const hasMessage = "EXISTS (SELECT 1 FROM chat_histories h WHERE h.session_id = %s.id AND h.role = 'USER')"
+
+// startedSince is the SQL test for a chat on alias s whose first student
+// message is at or after a time (the one ? argument).
+const startedSince = "(SELECT min(h.created_at) FROM chat_histories h WHERE h.session_id = s.id AND h.role = 'USER') >= ?"
 
 func (r *sessionRepository) SetContextSummary(ctx context.Context, id uuid.UUID, summary string, until int) error {
 	return r.db.WithContext(ctx).Model(&model.ChatSession{}).Where("id = ?", id).

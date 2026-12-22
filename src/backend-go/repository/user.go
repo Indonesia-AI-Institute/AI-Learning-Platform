@@ -58,10 +58,18 @@ type UserRepository interface {
 	// already belong to an account, in two queries however many are
 	// passed, so a whole user import can be checked at once. Addresses
 	// include soft-deleted accounts, which still hold the address in the
-	// unique index and would fail an insert; ID numbers do not, since
-	// they are not unique in the schema and a soft-deleted account is
-	// hidden from every screen.
+	// unique index and would fail an insert; so do ID numbers, unique
+	// without case since 00003 (the returned set holds them lower-cased).
 	Taken(ctx context.Context, emails, idNumbers []string) (TakenUsers, error)
+	// AccountTaken reports whether email and idNumber belong to an account
+	// other than except (uuid.Nil for a new account). The ID number is
+	// compared without case, as its unique index does (00003); an empty
+	// one is never taken. Soft-deleted accounts count: they still hold
+	// both values in the unique indexes.
+	AccountTaken(ctx context.Context, email, idNumber string, except uuid.UUID) (emailTaken, idTaken bool, err error)
+	// EditAccount sets an account's full name, email and ID number (A-3,
+	// WP-17). A taken email or ID fails with gorm.ErrDuplicatedKey.
+	EditAccount(ctx context.Context, id uuid.UUID, fullName, email, idNumber string) (*model.User, error)
 }
 
 // TakenUsers are the email addresses and ID numbers that are already in
@@ -110,6 +118,9 @@ const (
 	RoleDataClasses RoleDataKind = "classes"
 	// RoleDataEnrollments: enrollments.student_id references the user.
 	RoleDataEnrollments RoleDataKind = "enrollments"
+	// RoleDataChats: the user has chats in N classes (chat_sessions are
+	// kept after a student is removed, TS-7).
+	RoleDataChats RoleDataKind = "chats"
 )
 
 // RoleDataError is ChangeRole refusing to leave N rows of Kind pointing
@@ -128,8 +139,12 @@ func (e *RoleDataError) Error() string {
 }
 
 // OwnsClassesError is ChangeStatus refusing to deactivate a teacher who
-// still owns N classes (PRD R-3).
-type OwnsClassesError struct{ N int64 }
+// still owns N classes (PRD R-3); Names lists them, oldest first, so the
+// refusal can name them (AS-3).
+type OwnsClassesError struct {
+	N     int64
+	Names []string
+}
 
 func (e *OwnsClassesError) Error() string {
 	return strconv.FormatInt(e.N, 10) + " classes are still owned by this teacher"
@@ -281,12 +296,13 @@ func (r *userRepository) ChangeStatusAndRole(ctx context.Context, id uuid.UUID, 
 		// PRD R-3: a teacher who owns classes is deactivated only after the
 		// admin reassigns those classes.
 		if u.Role == model.RoleTeacher && to == model.StatusSuspended {
-			var owned int64
-			if err := tx.Model(&model.Class{}).Where("owner_id = ?", id).Count(&owned).Error; err != nil {
+			var names []string
+			if err := tx.Model(&model.Class{}).Where("owner_id = ?", id).Order("created_at, id").
+				Pluck("name", &names).Error; err != nil {
 				return err
 			}
-			if owned > 0 {
-				return &OwnsClassesError{N: owned}
+			if len(names) > 0 {
+				return &OwnsClassesError{N: int64(len(names)), Names: names}
 			}
 		}
 		// The audit fields are written in the same statement as the
@@ -313,9 +329,7 @@ func (r *userRepository) ChangeStatusAndRole(ctx context.Context, id uuid.UUID, 
 	return out, err
 }
 
-// rolePlan is what a role change has to check before it writes: which
-// guards apply follows only from the role the user has now (and whether
-// it is an active admin seat) and the role being asked for.
+// rolePlan is what a role change has to check before it writes.
 type rolePlan struct {
 	// noop: the user already has this role, so there is nothing to write
 	// and nothing to check.
@@ -323,54 +337,67 @@ type rolePlan struct {
 	// lastAdmin: the user is leaving an active admin seat, so another
 	// active admin must remain.
 	lastAdmin bool
-	// classes: the new role cannot own a class, so none may be owned.
-	classes bool
-	// enrollments: the new role cannot be enrolled, so there may be no
-	// enrollments.
-	enrollments bool
+	// data: the PRD's role lock (p.4, FIELDS): the role "cannot change
+	// after the user has data in a class", so no owned class, enrollment
+	// or chat may exist (WP-17, D-043).
+	data bool
 }
 
-// planRoleChange decides which guards a role change needs.
-//
-// Only a student is ever enrolled, so leaving STUDENT must leave no
-// enrollment behind; only a teacher or an admin owns classes
-// (User.ManagesClasses, and TeacherScope gives an admin every teacher's
-// data), so becoming STUDENT must leave no class behind. That is why
-// teacher → admin needs no count: an admin manages all classes, so the
-// classes they own stay reachable and manageable. The last-admin guard
-// mirrors ChangeStatus exactly, including counting only ACTIVE admins:
-// a pending or suspended admin holds no seat.
+// planRoleChange decides which guards a role change needs. Every real
+// change is under the role lock, teacher to admin included (D-043): the
+// admin reassigns the classes first. The last-admin guard mirrors
+// ChangeStatus exactly, including counting only ACTIVE admins: a pending
+// or suspended admin holds no seat.
 func planRoleChange(cur model.UserRole, status model.UserStatus, to model.UserRole) rolePlan {
 	if cur == to {
 		return rolePlan{noop: true}
 	}
 	return rolePlan{
-		lastAdmin:   cur == model.RoleAdmin && status == model.StatusActive,
-		classes:     to == model.RoleStudent,
-		enrollments: cur == model.RoleStudent,
+		lastAdmin: cur == model.RoleAdmin && status == model.StatusActive,
+		data:      true,
 	}
 }
 
-// roleDataCheck refuses a role change that would leave classes or
-// enrollments with a user whose new role cannot hold them.
+// roleDataCheck refuses a role change while the user has data in a
+// class: owned classes first, then enrollments, then chats.
 func roleDataCheck(tx *gorm.DB, id uuid.UUID, plan rolePlan) error {
-	if plan.classes {
-		var n int64
-		if err := tx.Model(&model.Class{}).Where("owner_id = ?", id).Count(&n).Error; err != nil {
-			return err
-		}
-		if n > 0 {
-			return &RoleDataError{Kind: RoleDataClasses, N: n}
-		}
+	if !plan.data {
+		return nil
 	}
-	if plan.enrollments {
-		var n int64
-		if err := tx.Model(&model.Enrollment{}).Where("student_id = ?", id).Count(&n).Error; err != nil {
-			return err
-		}
-		if n > 0 {
-			return &RoleDataError{Kind: RoleDataEnrollments, N: n}
-		}
+	d, err := roleData(tx, id)
+	if err != nil {
+		return err
+	}
+	if e := d.Block(); e != nil {
+		return e
+	}
+	return nil
+}
+
+// roleData counts what holds an account to its role.
+func roleData(db *gorm.DB, id uuid.UUID) (RoleData, error) {
+	var out RoleData
+	if err := db.Model(&model.Class{}).Where("owner_id = ?", id).Count(&out.OwnedClasses).Error; err != nil {
+		return out, err
+	}
+	if err := db.Model(&model.Enrollment{}).Where("student_id = ?", id).Count(&out.Enrollments).Error; err != nil {
+		return out, err
+	}
+	err := db.Raw(`SELECT count(DISTINCT t.class_id) FROM chat_sessions s JOIN tasks t ON t.id = s.task_id
+		WHERE s.student_id = ?`, id).Scan(&out.ChatClasses).Error
+	return out, err
+}
+
+// Block is the role lock's refusal for this data, or nil when there is
+// none.
+func (d RoleData) Block() *RoleDataError {
+	switch {
+	case d.OwnedClasses > 0:
+		return &RoleDataError{Kind: RoleDataClasses, N: d.OwnedClasses}
+	case d.Enrollments > 0:
+		return &RoleDataError{Kind: RoleDataEnrollments, N: d.Enrollments}
+	case d.ChatClasses > 0:
+		return &RoleDataError{Kind: RoleDataChats, N: d.ChatClasses}
 	}
 	return nil
 }
@@ -526,8 +553,12 @@ func (r *userRepository) Taken(ctx context.Context, emails, idNumbers []string) 
 	}
 	if len(idNumbers) > 0 {
 		var found []string
-		if err := db.Model(&model.User{}).Where("id_number IN ? AND is_deleted = false", idNumbers).
-			Pluck("id_number", &found).Error; err != nil {
+		lowered := make([]string, len(idNumbers))
+		for i, id := range idNumbers {
+			lowered[i] = strings.ToLower(id)
+		}
+		if err := db.Model(&model.User{}).Where("lower(id_number) IN ?", lowered).
+			Pluck("lower(id_number)", &found).Error; err != nil {
 			return out, err
 		}
 		for _, id := range found {
@@ -535,6 +566,35 @@ func (r *userRepository) Taken(ctx context.Context, emails, idNumbers []string) 
 		}
 	}
 	return out, nil
+}
+
+func (r *userRepository) AccountTaken(ctx context.Context, email, idNumber string, except uuid.UUID) (bool, bool, error) {
+	db := r.db.WithContext(ctx)
+	var emailN, idN int64
+	if err := db.Model(&model.User{}).Where("email = ? AND id <> ?", email, except).Count(&emailN).Error; err != nil {
+		return false, false, err
+	}
+	if strings.TrimSpace(idNumber) != "" {
+		if err := db.Model(&model.User{}).Where("lower(id_number) = lower(?) AND id <> ?", idNumber, except).
+			Count(&idN).Error; err != nil {
+			return false, false, err
+		}
+	}
+	return emailN > 0, idN > 0, nil
+}
+
+func (r *userRepository) EditAccount(ctx context.Context, id uuid.UUID, fullName, email, idNumber string) (*model.User, error) {
+	db := r.db.WithContext(ctx)
+	res := db.Model(&model.User{}).Where("id = ? AND is_deleted = false", id).Updates(map[string]any{
+		"full_name": fullName, "email": email, "id_number": idNumber, "updated_at": utils.Now(),
+	})
+	if res.Error != nil {
+		return nil, res.Error
+	}
+	if res.RowsAffected == 0 {
+		return nil, ErrUserNotFound
+	}
+	return findOne[model.User](db.Where("id = ?", id))
 }
 
 type TokenBlacklistRepository interface {

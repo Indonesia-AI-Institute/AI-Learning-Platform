@@ -20,6 +20,8 @@ interface ConfirmDialogProps {
   destructive?: boolean
   /** Disables both buttons while the confirmed action runs. */
   pending?: boolean
+  /** Disables only the confirm button, when the action cannot run yet. */
+  confirmDisabled?: boolean
   /** Optional element that opens the dialog, e.g. a Delete button. */
   trigger?: React.ReactNode
 }
@@ -37,6 +39,7 @@ function ConfirmDialog({
   onConfirm,
   destructive = false,
   pending = false,
+  confirmDisabled = false,
   trigger,
 }: ConfirmDialogProps) {
   const focus = useReturnFocus(undefined, undefined)
@@ -58,8 +61,9 @@ function ConfirmDialog({
           <AlertDialogPrimitive.Title className="font-display text-[17px] font-semibold text-foreground">
             {title}
           </AlertDialogPrimitive.Title>
-          <AlertDialogPrimitive.Description className="leading-normal text-ink-subtle">
-            {description}
+          {/* A div, not Radix's default p: a description may hold a list (AS-3). */}
+          <AlertDialogPrimitive.Description asChild>
+            <div className="leading-normal text-ink-subtle">{description}</div>
           </AlertDialogPrimitive.Description>
           <div className="mt-1.5 flex justify-end gap-2">
             <AlertDialogPrimitive.Cancel asChild>
@@ -69,7 +73,7 @@ function ConfirmDialog({
             </AlertDialogPrimitive.Cancel>
             <Button
               variant={destructive ? "destructive-solid" : "default"}
-              disabled={pending}
+              disabled={pending || confirmDisabled}
               onClick={onConfirm}
             >
               {confirmLabel}

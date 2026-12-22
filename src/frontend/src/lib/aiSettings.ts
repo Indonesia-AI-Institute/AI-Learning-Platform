@@ -397,3 +397,14 @@ export function characters(text: string): string {
   const n = [...text].length;
   return `${n.toLocaleString("en-US")} ${n === 1 ? "character" : "characters"}`;
 }
+
+/** PRD flow 9 (WP-17): only a connection that passed its test serves models. */
+export const ONLY_TESTED_HINT = "Only a connection that passed its test can serve models. Test it in the table above.";
+export const NOT_PASSED_WARNING = "This connection has not passed its last test.";
+
+/** A job picker's option: a connection that is not Connected is shown with
+ *  its status and cannot be chosen. */
+export function connectionOption(c: Pick<AIConnection, "name" | "status">): { label: string; disabled: boolean } {
+  if (c.status === "connected") return { label: c.name, disabled: false };
+  return { label: `${c.name} (${STATUS[c.status].label})`, disabled: true };
+}

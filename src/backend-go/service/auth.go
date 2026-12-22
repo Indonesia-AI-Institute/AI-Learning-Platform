@@ -57,24 +57,57 @@ func newUser(in RegisterInput) (*model.User, error) {
 	}, nil
 }
 
-// createUser stores u, reporting a taken email address as a ValueError.
+// createUser stores u, reporting a taken email address or ID number as
+// FieldErrors with the PRD's words (AS-1).
 func createUser(ctx context.Context, users repository.UserRepository, u *model.User) error {
-	existing, err := users.GetByEmail(ctx, u.Email)
-	if err != nil {
+	if err := takenFields(ctx, users, u.Email, idNumberOf(u), uuid.Nil); err != nil {
 		return err
 	}
-	if existing != nil {
-		return valueErr("Email already registered")
-	}
 	if err := users.Create(ctx, u); err != nil {
-		// A soft-deleted account (or a concurrent registration) still
-		// holds the address in the unique index.
+		// A concurrent request took one of them between the check and
+		// the insert: the unique index refused it, so ask again which.
 		if errors.Is(err, gorm.ErrDuplicatedKey) {
-			return valueErr("Email already registered")
+			return takenAfterRace(ctx, users, u.Email, idNumberOf(u), uuid.Nil)
 		}
 		return err
 	}
 	return nil
+}
+
+func idNumberOf(u *model.User) string {
+	if u.IDNumber == nil {
+		return ""
+	}
+	return *u.IDNumber
+}
+
+// takenFields is FieldErrors for the email and ID number another account
+// than except already has, or nil.
+func takenFields(ctx context.Context, users repository.UserRepository, email, idNumber string, except uuid.UUID) error {
+	emailTaken, idTaken, err := users.AccountTaken(ctx, email, idNumber, except)
+	if err != nil {
+		return err
+	}
+	var out FieldErrors
+	if emailTaken {
+		out = append(out, FieldError{Field: "email", Msg: MsgTaken})
+	}
+	if idTaken {
+		out = append(out, FieldError{Field: "id_number", Msg: MsgTaken})
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+// takenAfterRace explains a unique-index refusal: the fields now taken,
+// or the email when the other write has gone again.
+func takenAfterRace(ctx context.Context, users repository.UserRepository, email, idNumber string, except uuid.UUID) error {
+	if err := takenFields(ctx, users, email, idNumber, except); err != nil {
+		return err
+	}
+	return FieldErrors{{Field: "email", Msg: MsgTaken}}
 }
 
 // Register records a teacher's or student's request for an account. It

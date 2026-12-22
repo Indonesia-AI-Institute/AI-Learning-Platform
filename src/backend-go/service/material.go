@@ -163,7 +163,11 @@ func (s *MaterialService) List(ctx context.Context, user *model.User, classID uu
 // row is then refused (class full, class gone) the object is removed.
 func (s *MaterialService) Upload(ctx context.Context, user *model.User, classID uuid.UUID, name string,
 	size int64, body io.Reader) (*repository.MaterialRow, error) {
-	if _, err := s.class(ctx, user, classID); err != nil {
+	c, err := s.class(ctx, user, classID)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkEditable(user, c, s.now()); err != nil {
 		return nil, err
 	}
 	name = cleanFileName(name)
@@ -187,7 +191,7 @@ func (s *MaterialService) Upload(ctx context.Context, user *model.User, classID 
 	if err := s.store.Put(ctx, m.ObjectKey, io.LimitReader(body, size), size, m.ContentType); err != nil {
 		return nil, err
 	}
-	err := s.materials.Create(ctx, m, MaxClassMaterials)
+	err = s.materials.Create(ctx, m, MaxClassMaterials)
 	if err != nil {
 		s.RemoveObjects(ctx, []string{m.ObjectKey})
 	}
@@ -281,6 +285,13 @@ func (s *MaterialService) Open(ctx context.Context, user *model.User, id uuid.UU
 func (s *MaterialService) Delete(ctx context.Context, user *model.User, id uuid.UUID) error {
 	m, err := s.file(ctx, user, id)
 	if err != nil {
+		return err
+	}
+	c, err := s.class(ctx, user, m.ClassID)
+	if err != nil {
+		return err
+	}
+	if err := checkEditable(user, c, s.now()); err != nil {
 		return err
 	}
 	ok, err := s.materials.Delete(ctx, id)

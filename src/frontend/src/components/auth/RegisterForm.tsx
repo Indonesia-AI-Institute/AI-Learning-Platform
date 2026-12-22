@@ -18,7 +18,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { getErrorMessage } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import type { RegistrationRole } from "@/types/auth.types";
-import { fullNameField, newPasswordField, userIdField } from "@/lib/accountFields";
+import { fieldErrors, fullNameField, newPasswordField, userIdField } from "@/lib/accountFields";
 
 const registerSchema = z
   .object({
@@ -71,7 +71,11 @@ export function RegisterForm({ defaultRole = "student", onClose, heading }: Regi
   const roleName = role === "teacher" ? "teacher" : "student";
 
   const onSubmit = ({ confirm_password: _, ...values }: RegisterFormValues) =>
-    register(values, { onSuccess: () => setSent(true) });
+    register(values, {
+      onSuccess: () => setSent(true),
+      // AS-1: a taken email or ID shows under its field.
+      onError: (err) => fieldErrors(err).forEach((f) => form.setError(f.field, { message: f.message })),
+    });
 
   const startOver = () => {
     form.reset({ ...form.getValues(), full_name: "", email: "", id_number: "", password: "", confirm_password: "" });
@@ -209,7 +213,7 @@ export function RegisterForm({ defaultRole = "student", onClose, heading }: Regi
           />
         </div>
 
-        {registerError && (
+        {registerError && fieldErrors(registerError).length === 0 && (
           <Alert variant="error">
             {getErrorMessage(registerError, "Your request could not be sent. Please try again.")}
           </Alert>

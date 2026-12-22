@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, mock } from "bun:test";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { server } from "../mocks/server";
@@ -164,5 +164,23 @@ describe("RegisterForm (request an account)", () => {
     await user.click(screen.getByRole("button", { name: "Submit another request" }));
     expect(screen.getByRole("heading", { name: "Request an account" })).toBeInTheDocument();
     expect(screen.getByLabelText(/full name/i)).toHaveValue("");
+  });
+
+  // PRD AS-1 (WP-17): a taken email or ID shows under its field, not as a
+  // form-level alert, and the request is not sent.
+  it("shows a taken ID under the ID field", async () => {
+    server.use(
+      http.post(REGISTER_URL, () =>
+        HttpResponse.json({ detail: [{ type: "value_error", loc: ["body", "id_number"], msg: "Already used by another account", input: "2024-1132" }] }, { status: 422 })
+      )
+    );
+    const user = userEvent.setup();
+    renderRegisterForm();
+    await fill(user);
+    await user.click(screen.getByRole("button", { name: "Send student request" }));
+    const id = screen.getByLabelText("Student ID");
+    await waitFor(() => expect(id).toHaveAttribute("aria-invalid", "true"));
+    expect(screen.getByText("Already used by another account")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Request sent" })).toBeNull();
   });
 });

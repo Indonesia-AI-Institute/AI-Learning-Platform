@@ -40,10 +40,11 @@ type UserChatRow struct {
 }
 
 // RoleData is what holds an account to its role (PRD p.4): classes it
-// owns and classes it is enrolled in.
+// owns, classes it is enrolled in, and classes it has chats in.
 type RoleData struct {
 	OwnedClasses int64
 	Enrollments  int64
+	ChatClasses  int64
 }
 
 // AdminInsightsRepository reads what the admin Dashboard and the admin
@@ -90,7 +91,8 @@ type AdminInsightsRepository interface {
 	UserAttempt(ctx context.Context, studentID uuid.UUID) (*model.LiteracyAttempt, error)
 	// UserChats is a student's newest chats with their message counts.
 	UserChats(ctx context.Context, studentID uuid.UUID, limit int) ([]UserChatRow, error)
-	// RoleData counts the classes the user owns and is enrolled in.
+	// RoleData counts the classes the user owns, is enrolled in and has
+	// chats in.
 	RoleData(ctx context.Context, userID uuid.UUID) (RoleData, error)
 }
 
@@ -108,7 +110,7 @@ func (r *adminInsightsRepository) ClassDates(ctx context.Context) ([]ClassDates,
 
 func (r *adminInsightsRepository) ChatsSince(ctx context.Context, since time.Time) (int64, error) {
 	var n int64
-	err := r.db.WithContext(ctx).Table("chat_sessions").Where("created_at >= ?", since).Count(&n).Error
+	err := r.db.WithContext(ctx).Table("chat_sessions AS s").Where(startedSince, since).Count(&n).Error
 	return n, err
 }
 
@@ -258,11 +260,5 @@ func (r *adminInsightsRepository) UserChats(ctx context.Context, studentID uuid.
 }
 
 func (r *adminInsightsRepository) RoleData(ctx context.Context, userID uuid.UUID) (RoleData, error) {
-	var out RoleData
-	db := r.db.WithContext(ctx)
-	if err := db.Model(&model.Class{}).Where("owner_id = ?", userID).Count(&out.OwnedClasses).Error; err != nil {
-		return out, err
-	}
-	err := db.Model(&model.Enrollment{}).Where("student_id = ?", userID).Count(&out.Enrollments).Error
-	return out, err
+	return roleData(r.db.WithContext(ctx), userID)
 }

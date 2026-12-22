@@ -15,7 +15,6 @@ package main
 import (
 	"context"
 	"crypto/rand"
-	"database/sql"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -35,8 +34,6 @@ import (
 	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
 	"gorm.io/gorm"
-
-	_ "github.com/jackc/pgx/v5/stdlib" // database/sql driver "pgx", for migrate
 
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/events"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/migrations"
@@ -138,7 +135,11 @@ func runMigrate() error {
 	if err != nil {
 		return err
 	}
-	db, err := sql.Open("pgx", dsn)
+	// A migration's NOTICE says what it changed in the data (00003: each
+	// suffixed ID number), so it goes to the log, not nowhere.
+	db, err := migrations.Open(dsn, func(msg string) {
+		log.Warn().Str("notice", msg).Msg("migration notice")
+	})
 	if err != nil {
 		return err
 	}
@@ -310,6 +311,7 @@ func newServer(bg context.Context, cfg *utils.Config, db *gorm.DB, rdb redis.Uni
 	classService := service.NewClassService(classRepo, userRepo, enrollmentRepo)
 	enrollmentService := service.NewEnrollmentService(enrollmentRepo, classRepo)
 	tutorAgentService := service.NewTutorAgentService(tutorAgentRepo)
+	tutorAgentService.SetClasses(classRepo)
 	taskService := service.NewTaskService(taskRepo, classRepo, enrollmentRepo, tutorAgentService)
 	analyticsService := service.NewAnalyticsService(db)
 	sessionService := service.NewSessionService(sessionRepo, taskRepo, classRepo, enrollmentRepo, analyticsService)

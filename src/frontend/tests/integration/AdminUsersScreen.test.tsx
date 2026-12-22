@@ -200,6 +200,51 @@ describe("AdminUsersScreen row actions menu", () => {
     await waitFor(() => expect(calls).toBe(1));
   });
 
+  it("asks before reactivating, then reactivates (A-3, WP-17)", async () => {
+    let calls = 0;
+    server.use(
+      http.post(`${USERS_URL}/user-9/reactivate`, () => {
+        calls += 1;
+        return HttpResponse.json(makeRow({ id: "user-9", status: "active" }));
+      })
+    );
+    renderScreen([makeRow({ id: "user-9", full_name: "Paused Pia", status: "suspended" })]);
+    const { user, menu } = await openMenu("Paused Pia");
+    await user.click(within(menu).getByRole("menuitem", { name: "Reactivate account" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent("Reactivate Paused Pia?");
+    expect(calls).toBe(0);
+    await user.click(within(dialog).getByRole("button", { name: "Reactivate account" }));
+    await waitFor(() => expect(calls).toBe(1));
+  });
+
+  // PRD AS-3 (R-3): "the modal lists them" and the suspend cannot go ahead.
+  const teacherCases = [
+    { name: "a teacher who owns classes: listed, confirm disabled", owned: ["Physics 11-A", "Biology 10-B"], enabled: false },
+    { name: "a teacher with no classes: confirm enabled", owned: [], enabled: true },
+  ];
+  for (const c of teacherCases) {
+    it(`suspending ${c.name}`, async () => {
+      const klass = (name: string, ownerId: string) => ({ id: name, name, owner: { id: ownerId, full_name: "x" } });
+      server.use(http.get(`${API}/admin/classes`, () =>
+        HttpResponse.json([...c.owned.map((n) => klass(n, "t-7")), klass("Someone else's", "t-other")])));
+      renderScreen([makeRow({ id: "t-7", full_name: "Teacher Tia", role: "teacher", status: "active", class_count: c.owned.length })]);
+      const { user, menu } = await openMenu("Teacher Tia");
+      await user.click(within(menu).getByRole("menuitem", { name: "Suspend account" }));
+      const dialog = await screen.findByRole("alertdialog");
+      const confirm = within(dialog).getByRole("button", { name: "Suspend account" });
+      if (c.enabled) {
+        await waitFor(() => expect(confirm).toBeEnabled());
+        expect(within(dialog).queryByRole("list", { name: "Classes owned" })).toBeNull();
+      } else {
+        const list = await within(dialog).findByRole("list", { name: "Classes owned" });
+        expect(within(list).getAllByRole("listitem").map((li) => li.textContent)).toEqual(c.owned);
+        expect(dialog).toHaveTextContent(/Reassign them/);
+        expect(confirm).toBeDisabled();
+      }
+    });
+  }
+
   it("offers no actions on the admin's own row", async () => {
     renderScreen([makeRow({ id: TEST_ADMIN.id, full_name: TEST_ADMIN.full_name, role: "admin", status: "active" })]);
     expect(await screen.findByText("You")).toBeInTheDocument();

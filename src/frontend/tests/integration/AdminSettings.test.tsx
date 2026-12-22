@@ -405,3 +405,29 @@ describe("AdminSettingsScreen, AI providers", () => {
     expect(screen.getByRole("status")).toHaveTextContent("You have unsaved changes.");
   });
 });
+
+// PRD flow 9 (D-043 Q-c): only a connection that passed its test serves models.
+describe("AdminSettingsScreen job pickers (WP-17)", () => {
+  const cases = [
+    { name: "connected: choosable, the hint", status: "connected", label: "OpenRouter", disabled: false, warning: false },
+    { name: "not tested: disabled, the warning", status: "not_tested", label: "OpenRouter (Not tested)", disabled: true, warning: true },
+    { name: "unreachable: disabled, the warning", status: "unreachable", label: "OpenRouter (Unreachable)", disabled: true, warning: true },
+  ];
+  for (const c of cases) {
+    it(c.name, async () => {
+      const { user } = renderSettings({ connections: [{ ...CONN, status: c.status }] });
+      await openAI(user);
+      const pickers = await screen.findAllByLabelText("Provider connection");
+      expect(pickers.length).toBe(3);
+      for (const picker of pickers) {
+        const option = within(picker).getByRole("option", { name: c.label }) as HTMLOptionElement;
+        expect(option.disabled).toBe(c.disabled);
+      }
+      const warnings = screen.queryAllByText("This connection has not passed its last test.");
+      const hints = screen.queryAllByText("Only a connection that passed its test can serve models. Test it in the table above.");
+      expect(warnings.length).toBe(c.warning ? 3 : 0);
+      expect(hints.length).toBe(c.warning ? 0 : 3);
+    });
+  }
+});
+

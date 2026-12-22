@@ -1,3 +1,4 @@
+import axios from "axios";
 import type { AgentInput, TutorAgent } from "@/types/agent.types";
 
 export type AgentSection = "persona" | "approach" | "guardrails" | "response_style";
@@ -95,4 +96,17 @@ export function visibilityNote(agent: Pick<TutorAgent, "is_shared" | "owner_name
   return agent?.is_shared
     ? "This agent is shared by an admin. You can use it but not edit it. Use Duplicate to get your own copy you can change."
     : "Agents you create are private: only you can edit and use them.";
+}
+
+/** The API's 409 words when a name is already used in its scope (WP-17). */
+export const AGENT_NAME_TAKEN = [
+  "An agent with this name already exists.",
+  "You already have an agent with this name.",
+] as const;
+
+/** The name-taken message of a refused save, to show under Name; null otherwise. */
+export function agentNameTaken(error: unknown): string | null {
+  if (!axios.isAxiosError(error) || error.response?.status !== 409) return null;
+  const detail = error.response.data?.detail;
+  return typeof detail === "string" && (AGENT_NAME_TAKEN as readonly string[]).includes(detail) ? detail : null;
 }

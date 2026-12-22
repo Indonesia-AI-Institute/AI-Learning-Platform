@@ -242,6 +242,7 @@ export function TaskEditorForm({ classId, task, onSubmit, onCancel, onDirtyChang
             onPreselect={setAgentId}
             currentName={task?.agent_name}
             labelId={ids.agent}
+            classId={classId}
           />
         </div>
       </div>

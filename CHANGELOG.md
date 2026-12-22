@@ -1,6 +1,25 @@
 # CHANGELOG
 
 
+## v3.9.0 (2026-12-22)
+
+### Features
+
+- Visual pass, accessibility and access sweep (WP-13b)
+  ([`0ee6363`](https://github.com/Indonesia-AI-Institute/AI-Learning-Platform/commit/0ee636344a73487cd9567ed1ab3109c9307b250e))
+
+- Dialogs give focus back to the control that opened them (useReturnFocus), not only to a Radix
+  Trigger. - Pages for one role (analytics, chat history, class create, literacy test and results)
+  send other roles to /no-access through RequireRole; a 403 on class detail renders NoAccess
+  (isForbidden). - FormControl and the Settings hints point aria-describedby only at ids that are
+  rendered (axe found dangling ids). - Remaining empty states covered by tests; "No classes found"
+  typo fixed. - Visual pass against canvas 1797820792-9fef: admin Dashboard attempts out of 100
+  (D-034), D-042 Q-1 wordings (Admin Classes intro, "Remove this connection?", per-provider API key
+  hints, class Materials note) and the student Materials note; results recorded in the WP-13 plan.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+
 ## v3.8.0 (2026-12-21)
 
 ### Features

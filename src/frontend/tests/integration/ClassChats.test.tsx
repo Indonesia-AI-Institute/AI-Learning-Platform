@@ -90,6 +90,21 @@ describe("ClassDetailScreen, teacher scope", () => {
     expect(screen.getByRole("link", { name: /All classes/ })).toHaveAttribute("href", "/classes");
   });
 
+  it("shows the no-access page for another teacher's class (403, PRD p.35)", async () => {
+    setup([http.get(`${API}/classes/k-1/card`, () => HttpResponse.json({ detail: "Access denied." }, { status: 403 }))]);
+    expect(await screen.findByText("You don't have access to this page.")).toBeInTheDocument();
+    expect(screen.queryByText("Access denied.")).toBeNull();
+  });
+
+  it("shows the PRD empty text with New task when the class has no tasks (PRD p.34)", async () => {
+    const user = userEvent.setup();
+    setup([http.get(`${API}/classes/k-1/tasks`, () => HttpResponse.json([]))]);
+    await user.click(await screen.findByRole("tab", { name: /Tasks/ }));
+    expect(await screen.findByText("No tasks yet. Add the first task for this class.")).toBeInTheDocument();
+    const empty = screen.getByText("No tasks yet. Add the first task for this class.");
+    expect(within(empty).getByRole("button", { name: "New task" })).toBeInTheDocument();
+  });
+
   it("lists chats with the PRD columns, Pending while the AI has not finished (T-13, I-4)", async () => {
     const user = userEvent.setup();
     const { seen } = setup();

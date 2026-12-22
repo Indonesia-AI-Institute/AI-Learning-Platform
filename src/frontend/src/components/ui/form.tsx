@@ -52,10 +52,11 @@ const useFormField = () => {
     throw new Error("useFormField should be used within <FormField>")
   }
 
-  const { id } = itemContext
+  const { id, hasDescription } = itemContext
 
   return {
     id,
+    hasDescription,
     name: fieldContext.name,
     formItemId: `${id}-form-item`,
     formDescriptionId: `${id}-form-item-description`,
@@ -66,6 +67,10 @@ const useFormField = () => {
 
 type FormItemContextValue = {
   id: string
+  // Set by FormDescription, so FormControl only points aria-describedby at a
+  // description that is there (axe aria-valid-attr-value, WP-13b).
+  hasDescription?: boolean
+  setHasDescription?: (has: boolean) => void
 }
 
 const FormItemContext = React.createContext<FormItemContextValue>(
@@ -77,9 +82,11 @@ const FormItem = React.forwardRef<
   React.HTMLAttributes<HTMLDivElement>
 >(({ className, ...props }, ref) => {
   const id = React.useId()
+  const [hasDescription, setHasDescription] = React.useState(false)
+  const value = React.useMemo(() => ({ id, hasDescription, setHasDescription }), [id, hasDescription])
 
   return (
-    <FormItemContext.Provider value={{ id }}>
+    <FormItemContext.Provider value={value}>
       <div ref={ref} className={cn("flex flex-col gap-1.5", className)} {...props} />
     </FormItemContext.Provider>
   )
@@ -109,17 +116,14 @@ const FormControl = React.forwardRef<
   React.ComponentRef<typeof Slot>,
   React.ComponentPropsWithoutRef<typeof Slot>
 >(({ ...props }, ref) => {
-  const { error, formItemId, formDescriptionId, formMessageId } = useFormField()
+  const { error, hasDescription, formItemId, formDescriptionId, formMessageId } = useFormField()
+  const describedBy = [hasDescription && formDescriptionId, error && formMessageId].filter(Boolean).join(" ")
 
   return (
     <Slot
       ref={ref}
       id={formItemId}
-      aria-describedby={
-        !error
-          ? `${formDescriptionId}`
-          : `${formDescriptionId} ${formMessageId}`
-      }
+      aria-describedby={describedBy || undefined}
       aria-invalid={!!error}
       {...props}
     />
@@ -132,6 +136,11 @@ const FormDescription = React.forwardRef<
   React.HTMLAttributes<HTMLParagraphElement>
 >(({ className, ...props }, ref) => {
   const { formDescriptionId } = useFormField()
+  const { setHasDescription } = React.useContext(FormItemContext)
+  React.useEffect(() => {
+    setHasDescription?.(true)
+    return () => setHasDescription?.(false)
+  }, [setHasDescription])
 
   return (
     <p

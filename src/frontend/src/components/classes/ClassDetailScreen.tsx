@@ -25,7 +25,8 @@ import { catalogKeys, detailRoutes, useClassMutations, useMaterialMutations, use
 import {
   fileType, formatBytes, formatDate, formatDay, formatDue, includesTerm, MATERIAL_BADGE, plural,
 } from "@/lib/catalog";
-import { getErrorMessage } from "@/lib/errors";
+import { getErrorMessage, isForbidden } from "@/lib/errors";
+import { NoAccess } from "@/components/layout/NoAccess";
 import { instructionsText } from "@/lib/richText";
 import { cn } from "@/lib/utils";
 import type { AdminClass, AdminTask, ClassMaterial, ClassScope, ClassStudent } from "@/types/catalog.types";
@@ -67,7 +68,9 @@ export function ClassDetailScreen({ classId, scope, enabled = true }: { classId:
     <DashboardLayout title="Classes">
       <div className="space-y-2">
         <BackLink href={listHref}>All classes</BackLink>
-        {klass.isError ? (
+        {klass.isError && isForbidden(klass.error) ? (
+          <NoAccess />
+        ) : klass.isError ? (
           <Alert variant="error">{getErrorMessage(klass.error, "The class could not be loaded.")}</Alert>
         ) : !k ? (
           <EmptyState>Loading class...</EmptyState>
@@ -388,7 +391,7 @@ function MaterialsTab({ scope, classId, materials, isLoading, isError }: {
         <Button onClick={() => setUploading(true)}><Upload />Upload materials</Button>
       </div>
       <p className="text-xs text-ink-subtle">
-        Accepted: PDF, Word (.docx), PowerPoint (.pptx), Excel (.xlsx), plain text (.txt) and images (.png, .jpg), up to 25 MB each.
+        Accepted: PDF, Word (.docx), PowerPoint (.pptx), Excel (.xlsx), plain text (.txt) and images (.png, .jpg), up to 25 MB each. Materials are shared with every student in this class.
       </p>
       {downloadError ? <Alert variant="error">{getErrorMessage(downloadError, "The file could not be downloaded.")}</Alert> : null}
       {isLoading ? (

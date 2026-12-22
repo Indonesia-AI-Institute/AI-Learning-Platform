@@ -44,6 +44,13 @@ function renderScreen() {
 }
 
 describe("StudentClassesScreen", () => {
+  it("shows the PRD empty text with Join class before joining (PRD p.34)", async () => {
+    server.use(http.get(`${API}/enrollments/me`, () => HttpResponse.json([])));
+    renderScreen();
+    expect(await screen.findByText("You have not joined a class. Enter the code from your teacher.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Join class" })).toBeInTheDocument();
+  });
+
   it("shows each class as a tile with teacher, dates and task counts (PRD S-3)", async () => {
     useApi();
     renderScreen();

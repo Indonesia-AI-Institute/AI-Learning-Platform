@@ -1,5 +1,7 @@
 "use client";
 
+import { RequireRole } from "@/components/layout/RequireRole";
+import { managesClasses } from "@/lib/roles";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
@@ -192,7 +194,7 @@ function SessionCard({ session }: { session: ChatSession }) {
   );
 }
 
-export default function StudentAnalyticsDetailPage() {
+function StudentAnalyticsDetailPage() {
   const { studentId } = useParams<{ studentId: string }>();
   const router = useRouter();
   const [taskFilter, setTaskFilter] = useState<string>("");
@@ -271,4 +273,9 @@ export default function StudentAnalyticsDetailPage() {
       </div>
     </DashboardLayout>
   );
+}
+
+// Another role gets the no-access page (WP-13b access sweep).
+export default function Page() {
+  return <RequireRole allow={managesClasses}><StudentAnalyticsDetailPage /></RequireRole>;
 }

@@ -16,7 +16,8 @@ import { Pagination } from "@/components/ui/pagination";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsCount, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { MATERIAL_BADGE, fileType, formatBytes, formatDate, formatDay, includesTerm } from "@/lib/catalog";
-import { getErrorMessage } from "@/lib/errors";
+import { getErrorMessage, isForbidden } from "@/lib/errors";
+import { NoAccess } from "@/components/layout/NoAccess";
 import { cn } from "@/lib/utils";
 import { myChatRows } from "@/lib/studentChats";
 import { chatService } from "@/services/chat.service";
@@ -163,6 +164,7 @@ function MaterialsTab({ materials, isLoading, isError }: {
         <Button type="submit"><Search />Search</Button>
         <Button type="button" variant="secondary" onClick={() => { setDraft(""); run(""); }}><RotateCcw />Reset</Button>
       </form>
+      <p className="text-sm text-muted-foreground">Files from your teacher for this class. Download them to read or study.</p>
       {downloadError ? <Alert variant="error">{getErrorMessage(downloadError, "The file could not be downloaded.")}</Alert> : null}
       {isLoading ? (
         <EmptyState>Loading files...</EmptyState>
@@ -243,6 +245,8 @@ export function StudentClassDetailScreen({ classId }: { classId: string }) {
 
         {klass.isLoading || tasks.isLoading ? (
           <EmptyState>Loading the class...</EmptyState>
+        ) : isForbidden(klass.error) || isForbidden(tasks.error) ? (
+          <NoAccess />
         ) : klass.isError || tasks.isError || !k ? (
           <Alert variant="error">This class could not be loaded. Please try again.</Alert>
         ) : (

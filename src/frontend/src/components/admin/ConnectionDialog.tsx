@@ -22,6 +22,15 @@ import {
 import { getErrorMessage } from "@/lib/errors";
 import type { AIConnection, ConnectionType } from "@/types/aiSettings.types";
 
+// The design's key hints per provider (D-042 Q-1).
+const KEY_PLACEHOLDER: Record<ConnectionType, string> = {
+  openai: "sk-...",
+  gemini: "AIza...",
+  claude: "sk-ant-...",
+  openrouter: "sk-or-...",
+  compatible: "Optional if your server has no key",
+};
+
 /**
  * Add connection / Edit connection, 520 px (PRD p.31). The key is never
  * shown again: on edit a blank key keeps the stored one.
@@ -111,7 +120,7 @@ function ConnectionFormBody({ connection, others, close }: { connection?: AIConn
           {...field("apiKey", ids.key)}
           type="password"
           autoComplete="off"
-          placeholder={connection?.key_mask ? "Saved. Enter a new key to replace it" : compatible ? "Optional for a server without auth" : ""}
+          placeholder={connection?.key_mask ? "Saved. Enter a new key to replace it" : KEY_PLACEHOLDER[form.type]}
           value={form.apiKey}
           onChange={(e) => set({ apiKey: e.target.value })}
         />
@@ -155,7 +164,7 @@ export function RemoveConnectionDialog({
         onOpenChange(next);
       }}
       width="max-w-[460px]"
-      title="Remove connection?"
+      title="Remove this connection?"
       description={connection ? `${connection.name} will be removed and its key deleted from the platform.` : ""}
       word="confirm"
       confirmLabel="Remove connection"

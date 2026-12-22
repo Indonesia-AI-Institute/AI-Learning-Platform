@@ -4,6 +4,7 @@ import * as React from "react"
 import { AlertDialog as AlertDialogPrimitive } from "radix-ui"
 
 import { Button } from "@/components/ui/button"
+import { useReturnFocus } from "@/components/ui/use-return-focus"
 
 interface ConfirmDialogProps {
   open: boolean
@@ -38,6 +39,7 @@ function ConfirmDialog({
   pending = false,
   trigger,
 }: ConfirmDialogProps) {
+  const focus = useReturnFocus(undefined, undefined)
   return (
     <AlertDialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       {trigger && (
@@ -50,6 +52,7 @@ function ConfirmDialog({
         />
         <AlertDialogPrimitive.Content
           data-slot="confirm-dialog"
+          {...focus}
           className="fixed top-1/2 left-1/2 z-50 flex w-[calc(100%-2rem)] max-w-[400px] -translate-x-1/2 -translate-y-1/2 flex-col gap-2.5 rounded-xl bg-card p-5 text-sm shadow-modal data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95"
         >
           <AlertDialogPrimitive.Title className="font-display text-[17px] font-semibold text-foreground">

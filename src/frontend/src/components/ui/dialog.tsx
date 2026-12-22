@@ -5,6 +5,7 @@ import { Dialog as DialogPrimitive } from "radix-ui"
 import { X } from "lucide-react"
 
 import { cn } from "@/lib/utils"
+import { useReturnFocus } from "@/components/ui/use-return-focus"
 
 // A modal with its own content (a form, a result). For a yes/no question
 // before an action, use ConfirmDialog instead.
@@ -15,8 +16,11 @@ const DialogClose = DialogPrimitive.Close
 function DialogContent({
   className,
   children,
+  onOpenAutoFocus,
+  onCloseAutoFocus,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content>) {
+  const focus = useReturnFocus(onOpenAutoFocus, onCloseAutoFocus)
   return (
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay
@@ -30,6 +34,7 @@ function DialogContent({
           className
         )}
         {...props}
+        {...focus}
       >
         {children}
       </DialogPrimitive.Content>

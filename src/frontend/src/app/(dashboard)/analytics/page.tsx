@@ -1,5 +1,7 @@
 "use client";
 
+import { RequireRole } from "@/components/layout/RequireRole";
+import { managesClasses } from "@/lib/roles";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
@@ -95,7 +97,7 @@ function ActivityTable({
   );
 }
 
-export default function TeacherAnalyticsPage() {
+function TeacherAnalyticsPage() {
   const router = useRouter();
   const [filterLevel, setFilterLevel] = useState<FilterLevel>("class");
   const [selectedClassId, setSelectedClassId] = useState<string | null>(null);
@@ -210,7 +212,7 @@ export default function TeacherAnalyticsPage() {
               <p className="text-xs text-muted-foreground">
                 {filterLevel === "task" && !selectedClassId
                   ? "Select a class first"
-                  : `No ${filterLevel}s found`}
+                  : filterLevel === "class" ? "No classes found" : "No tasks found"}
               </p>
             ) : (
               <div className="space-y-1.5 max-h-[400px] overflow-y-auto">
@@ -255,4 +257,9 @@ export default function TeacherAnalyticsPage() {
       </div>
     </DashboardLayout>
   );
+}
+
+// Another role gets the no-access page (WP-13b access sweep).
+export default function Page() {
+  return <RequireRole allow={managesClasses}><TeacherAnalyticsPage /></RequireRole>;
 }

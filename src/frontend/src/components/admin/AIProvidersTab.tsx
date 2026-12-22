@@ -51,7 +51,8 @@ function Section({ id, title, note, action, children }: {
 function FieldError({ id, error, hint }: { id: string; error?: string; hint?: string }) {
   if (error) return <p id={`${id}-hint`} className="text-xs text-destructive">{error}</p>;
   if (hint) return <p id={`${id}-hint`} className="text-xs text-muted-foreground">{hint}</p>;
-  return null;
+  // Inputs always point aria-describedby here, so the id must exist.
+  return <span id={`${id}-hint`} hidden />;
 }
 
 // P-1: Connection (name, masked key), Type, Endpoint (with the last test

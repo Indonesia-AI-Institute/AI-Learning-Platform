@@ -46,6 +46,15 @@ function renderScreen() {
 }
 
 describe("TeacherClassesScreen", () => {
+  it("shows the PRD empty text with New class when there are no classes (PRD p.34)", async () => {
+    asTeacher();
+    server.use(http.get(`${API}/classes/school`, () => HttpResponse.json([])));
+    renderScreen();
+    // The header has New class too; this one sits in the empty state.
+    expect(await screen.findByText("You have no classes yet.")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "New class" })).toHaveLength(2);
+  });
+
   // PRD T-1..T-3 and "Other teachers' classes": every school class; actions
   // only on the teacher's own; Copy on all.
   it("shows every school class, with actions only on the teacher's own", async () => {

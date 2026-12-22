@@ -182,7 +182,7 @@ describe("AdminDashboard", () => {
     expect(within(pending).getByRole("link", { name: "Review all" })).toHaveAttribute("href", "/admin/users?status=pending");
 
     const attempts = screen.getByRole("region", { name: "Recent literacy attempts" });
-    expect(within(attempts).getByText("15 / 20")).toBeInTheDocument();
+    expect(within(attempts).getByText("75 / 100")).toBeInTheDocument();
     expect(within(attempts).getByText("Grading")).toBeInTheDocument();
     expect(within(attempts).getByText("No class")).toBeInTheDocument();
     expect(within(attempts).getByRole("link", { name: "Open literacy test" })).toHaveAttribute("href", "/literacy/results");

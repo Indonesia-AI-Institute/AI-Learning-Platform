@@ -5,8 +5,9 @@ description: Review the integration surface between backend and frontend for sec
 
 # Full-stack security check
 
-Each project's own `security-check` skill (`src/backend/.claude/skills/`,
-`src/frontend/.claude/skills/`) reviews that project in isolation. This
+The frontend's own `security-check` skill (`src/frontend/.claude/skills/`)
+reviews that project in isolation; the Go API has no skill of its own
+(see `src/backend-go/CLAUDE.md`). This
 one is specifically for the seam between them — things that are only
 wrong when you look at both sides together.
 
@@ -19,7 +20,7 @@ wrong when you look at both sides together.
       fail loudly; browsers just silently block the response, which
       looks like "the API is broken" to whoever reports it.
 - [ ] The backend's cookie `samesite`/`secure` attributes
-      (`src/backend/api/v1/auth_routes.py`) are compatible with the
+      (`src/backend-go/transport/http/handler/auth.go`) are compatible with the
       actual deployment topology. `SameSite=Lax` works fine for same-site
       or same-registrable-domain deployments; if frontend and backend
       ever end up on genuinely different domains (not subdomains of the

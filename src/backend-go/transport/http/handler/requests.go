@@ -13,9 +13,9 @@ import (
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/utils"
 )
 
-// Request bodies, validated field by field in the order the Python pydantic
-// schemas declare them (src/backend/schemas), with the same limits and
-// messages.
+// Request bodies, validated field by field in the order the retired Python
+// API's pydantic schemas declared them, with the same limits and messages
+// (the web app reads that shape; Rule 5).
 
 var (
 	required    = utils.Field{}

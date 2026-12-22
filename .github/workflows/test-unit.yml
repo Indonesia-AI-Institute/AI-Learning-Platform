@@ -31,6 +31,32 @@ jobs:
         working-directory: src/backend-go
         run: go test ./... -count=1
 
+  test-release-tool:
+    name: Release Tool Tests (go test, tools/release)
+    runs-on: ubuntu-latest
+
+    steps:
+      # Full history and tags: the golden test renders every released
+      # version from the commits and compares it with CHANGELOG.md.
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: tools/release/go.mod
+          cache: false # no dependencies, so no go.sum
+
+      - name: Run go vet
+        working-directory: tools/release
+        run: go vet ./...
+
+      - name: Run go test
+        working-directory: tools/release
+        run: go test ./... -count=1
+
   test-frontend-unit:
     name: Frontend Tests (bun test, unit)
     runs-on: ubuntu-latest

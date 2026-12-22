@@ -27,7 +27,7 @@ not a hypothetical:
 ## Steps
 
 1. **Collect every path, filename, and command referenced by a `CLAUDE.md`
-   or `README.md`** in the repo (root, `src/backend/`, `src/frontend/`).
+   or `README.md`** in the repo (root, `src/backend-go/`, `src/frontend/`).
    For each one that names a file/script/directory, confirm it actually
    exists at that path:
    ```bash
@@ -37,11 +37,11 @@ not a hypothetical:
    don't just skim for obviously-wrong ones, actually verify each.
 
 2. **Confirm every skill's `name:` frontmatter field matches its
-   directory name**, across all three `.claude/skills/` trees (root,
-   backend, frontend) — a mismatch means the skill won't be found by its
+   directory name**, across both `.claude/skills/` trees (root,
+   frontend) — a mismatch means the skill won't be found by its
    documented name:
    ```bash
-   for f in .claude/skills/*/SKILL.md src/backend/.claude/skills/*/SKILL.md src/frontend/.claude/skills/*/SKILL.md; do
+   for f in .claude/skills/*/SKILL.md src/frontend/.claude/skills/*/SKILL.md; do
      dir=$(basename "$(dirname "$f")")
      name=$(grep -m1 "^name:" "$f" | cut -d' ' -f2)
      [ "$dir" != "$name" ] && echo "MISMATCH: $f (dir=$dir, name=$name)"

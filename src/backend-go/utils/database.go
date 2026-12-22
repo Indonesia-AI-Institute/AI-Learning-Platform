@@ -10,12 +10,9 @@ import (
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
-)
 
-// SchemaRevision is the Alembic revision these models were written against.
-// The schema is owned by the Python backend's Alembic migrations
-// (src/backend/alembic); this service never creates or alters tables.
-const SchemaRevision = "c8f3a1d7e5b2"
+	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/migrations"
+)
 
 // Now is the timestamp used for every write. Postgres stores microseconds,
 // so truncating here keeps the value returned in a response identical to
@@ -47,18 +44,25 @@ func InitDB(cfg *Config) (*gorm.DB, error) {
 	return db, nil
 }
 
-// CheckSchema fails when the Alembic-managed schema is missing, and reports
-// whether its revision differs from SchemaRevision (the models may be out
-// of date, but the service can still start).
-func CheckSchema(db *gorm.DB) (revision string, matches bool, err error) {
-	if err := db.Raw("SELECT version_num FROM alembic_version LIMIT 1").Scan(&revision).Error; err != nil {
-		return "", false, fmt.Errorf("database schema not found (run the Alembic migrations in "+
-			"src/backend first: alembic upgrade head): %w", err)
+// CheckSchema fails when the schema is missing, and reports the database's
+// goose version and whether it is the newest migration embedded in this
+// binary (the models may be out of date, but the service can still
+// start). The schema belongs to the migrations package, applied by
+// `backend-go migrate` (WP-15, D-033); this service never alters it.
+func CheckSchema(db *gorm.DB) (version, want int64, err error) {
+	want, err = migrations.Latest()
+	if err != nil {
+		return 0, 0, err
 	}
-	if revision == "" {
-		return "", false, errors.New("alembic_version is empty: run the Alembic migrations in src/backend first")
+	var versions []int64
+	q := "SELECT version_id FROM " + migrations.VersionTable + " ORDER BY id DESC LIMIT 1"
+	if err := db.Raw(q).Scan(&versions).Error; err != nil {
+		return 0, want, fmt.Errorf("database schema not found (run `backend-go migrate` first): %w", err)
 	}
-	return revision, revision == SchemaRevision, nil
+	if len(versions) == 0 {
+		return 0, want, errors.New(migrations.VersionTable + " is empty: run `backend-go migrate` first")
+	}
+	return versions[0], want, nil
 }
 
 // PostgresDSN accepts the Python backend's SQLAlchemy URL

@@ -17,9 +17,9 @@ import (
 	"github.com/spf13/viper"
 )
 
-// Config uses the same environment variable names as the Python backend's
-// Settings (src/backend/core/config.py), so one .env.be configures both.
-// Settings the Python code declares but never reads (DEBUG, ENABLE_RAG,
+// Config uses the environment variable names of the retired Python
+// backend's Settings, so existing .env.be files keep working. Settings the
+// Python code declared but never read (DEBUG, ENABLE_RAG,
 // ENABLE_STREAMING, STREAM_*, ...) are deliberately absent.
 type Config struct {
 	Environment  string
@@ -276,6 +276,18 @@ func parseEncryptionKey(raw string) ([]byte, error) {
 // backend's load_env_file(): .env.be then .env at the repository root (the
 // first directory upward containing .git), then .env in the working
 // directory. Only the first one found is loaded.
+// LoadDatabaseURL reads only DATABASE_URL (from the environment or
+// .env.be), for `backend-go migrate`, which runs before the services and
+// must not need their settings (S3, Redis, keys).
+func LoadDatabaseURL() (string, error) {
+	loadEnvFile()
+	u := strings.TrimSpace(os.Getenv("DATABASE_URL"))
+	if u == "" {
+		return "", errors.New("DATABASE_URL is not set")
+	}
+	return u, nil
+}
+
 func loadEnvFile() {
 	cwd, err := os.Getwd()
 	if err != nil {

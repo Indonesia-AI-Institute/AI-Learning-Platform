@@ -31,14 +31,18 @@ enough that sequencing matters.
    files' "known gaps") rather than guessing at authorization scope.
 
 2. **Backend first**, in this order — each step is its own skill:
-   - New table needed → `new-model` (backend), then `db-migrate` to
-     generate and review the migration.
-   - `new-endpoint` (backend) for the schema/service/route/tests. This is
-     where ownership scoping and auth dependencies get decided —
+   - New table or column needed → a new goose file in
+     `src/backend-go/migrations` (`NNNNN_<what>.sql`, Up and Down) and
+     the model in `model/entities.go` in the same commit
+     (`src/backend-go/CLAUDE.md` rule 2; `TestModelsMatchSchema` checks
+     them against each other).
+   - The route, service and tests (`src/backend-go/README.md`, "Adding a
+     route"). This is where ownership scoping and auth get decided —
      get this right before the frontend has anything to call.
-   - If the feature needs a new toggle/config value → `new-config-var`
-     (backend).
-   - Run the backend's own `test` skill before moving on — don't build
+   - If the feature needs a new toggle/config value → `utils/config.go`
+     and `.env.be.example`, read and tested in both states (Go rule 6).
+   - Run `go vet ./... && go test -race ./...` (and the migration tests
+     on Postgres if the schema changed) before moving on — don't build
      the frontend half against an API that doesn't actually work yet.
 
 3. **Frontend second**, in this order:

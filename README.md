@@ -174,11 +174,11 @@ separate background call tags that same message against all nine signals
 is never on the critical path — a slow classification, or even a failed
 one, has zero effect on how fast the student sees their reply.
 
-**Stack:** a Go API (Echo + GORM) on PostgreSQL, with the schema kept in
-Alembic, class files in MinIO (S3), a job queue and scheduler on Redis
-(Asynq), and Next.js 16 + React 19 on the frontend, shipped as three
-Docker images (`-migrate`, `-api-go`, `-frontend`; the `-api-go` image
-also runs the `worker` and the `scheduler`); the compose files add
+**Stack:** a Go API (Echo + GORM) on PostgreSQL, with the schema as goose
+migrations in the same binary, class files in MinIO (S3), a job queue and
+scheduler on Redis (Asynq), and Next.js 16 + React 19 on the frontend,
+shipped as two Docker images (`-api-go`, `-frontend`; the `-api-go` image
+also runs `migrate`, the `worker` and the `scheduler`); the compose files add
 Postgres (dev only), MinIO and Redis. See
 [Documentation](#-documentation) below for the full technical breakdown.
 
@@ -209,6 +209,28 @@ docker compose -f docker-compose.prod.yml pull
 docker compose -f docker-compose.prod.yml up -d
 ```
 
+#### Upgrading from Alembic (deployments before WP-15)
+
+Up to v3.8.x the schema was migrated by a separate `-migrate` image
+(Alembic). Since then the `-api-go` image's `migrate` command does it.
+Its first run on an existing database records the schema as migrated
+without touching a row, but only if the database is at the last Alembic
+revision, `c8f3a1d7e5b2`; at an older one it stops with a message and
+changes nothing. So, before moving to the new images:
+
+1. Back up the database.
+2. If you deployed a version older than v3.7.0, bring the database to
+   `c8f3a1d7e5b2` first with the v3.8.0 compose file, which still runs
+   the `-migrate` image:
+   ```bash
+   curl -o docker-compose.v3.8.0.yml https://raw.githubusercontent.com/Indonesia-AI-Institute/AI-Learning-Platform/v3.8.0/docker-compose.prod.yml
+   IMAGE_TAG=3.8.0 docker compose -f docker-compose.v3.8.0.yml run --rm migrate
+   ```
+3. Take the new `docker-compose.prod.yml` (its `migrate` service now runs
+   the `-api-go` image), then `pull` and `up -d` as above.
+   `docker compose -f docker-compose.prod.yml logs migrate` shows
+   "baseline recorded as applied, not run".
+
 ### Option B — Build from source
 
 Clone the repo and build the images yourself — useful if you want to
@@ -232,7 +254,7 @@ Either way, once it's up:
 ```bash
 docker compose ps -a                  # migrate exited 0; minio, redis, api, worker, scheduler, frontend healthy
 docker exec ailearning-worker ./backend-go ping   # a test job through the queue and a worker
-docker compose logs migrate           # the schema upgrade, if the api did not start
+docker compose logs migrate           # the schema migrations, if the api did not start
 docker compose logs api --tail=30     # tail the API if something looks off
 ```
 
@@ -268,8 +290,7 @@ in project-specific docs, each scoped to what it covers:
 | Doc | Covers |
 |---|---|
 | [`CLAUDE.md`](CLAUDE.md) | Repo-wide architecture, dev vs. prod Docker Compose, CI/CD pipeline, versioning |
-| [`src/backend-go/README.md`](src/backend-go/README.md) | The API: setup without Docker, environment variables, routes, testing |
-| [`src/backend/README.md`](src/backend/README.md) | The database schema: Alembic revisions and their tests |
+| [`src/backend-go/README.md`](src/backend-go/README.md) | The API and the database schema (its migrations): setup without Docker, environment variables, routes, testing |
 | [`src/frontend/README.md`](src/frontend/README.md) | Frontend setup without Docker, environment variables, pages, testing |
 | [`CHANGELOG.md`](CHANGELOG.md) | Version history, generated automatically on every release |
 

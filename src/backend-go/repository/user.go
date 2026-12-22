@@ -425,7 +425,7 @@ func (r *userRepository) ChangeRole(ctx context.Context, id uuid.UUID, to model.
 		// created in the same instant by its own route (which takes no
 		// such lock) is still possible; the window is one statement
 		// wide, and closing it fully would need a database constraint,
-		// which belongs to Alembic in src/backend.
+		// which belongs in a migration (src/backend-go/migrations).
 		if err := roleDataCheck(tx, id, plan); err != nil {
 			return err
 		}

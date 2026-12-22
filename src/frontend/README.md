@@ -110,7 +110,7 @@ before making non-trivial changes here.
 ## Getting started
 
 **Prerequisites:** [Bun](https://bun.sh) 1.4+, a reachable backend API
-(see [`src/backend/README.md`](../backend/README.md) or run the whole
+(see [`src/backend-go/README.md`](../backend-go/README.md) or run the whole
 stack via the [repo root README](../../README.md)).
 
 ```bash

@@ -11,7 +11,7 @@ on:
 
 jobs:
   test-schema-migrations:
-    name: Schema Tests (Alembic migrations)
+    name: Schema Tests (goose migrations, real Postgres)
     runs-on: ubuntu-latest
 
     services:
@@ -33,20 +33,19 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install uv
-        uses: astral-sh/setup-uv@v3
+      - name: Set up Go
+        uses: actions/setup-go@v5
         with:
-          version: "0.12.12" # pinned, matches src/backend/Dockerfile
+          go-version-file: src/backend-go/go.mod # pinned, matches src/backend-go/Dockerfile
 
-      - name: Sync schema dependencies
-        run: uv sync --project src/backend --extra dev
-
-      # Every revision up, all the way down, and up again on a fresh
-      # database, then the data-migration tests (src/backend/tests).
+      # The migrate decision table (fresh, stamped from Alembic, refused),
+      # two runs at once, the schema rules, and every GORM model against
+      # the migrated schema (src/backend-go/migrations, WP-15).
       - name: Run migration tests
+        working-directory: src/backend-go
         env:
-          DATABASE_URL: postgresql+asyncpg://test:test@localhost:5433/test
-        run: PYTHONPATH="$(pwd)/src" uv run --project src/backend pytest src/backend/tests -q
+          POSTGRES_TEST_URL: postgresql://test:test@localhost:5433/test?ssl=disable
+        run: go test -race -count=1 ./migrations/
 
   test-storage-integration:
     name: Backend Go Tests (file storage, real MinIO)

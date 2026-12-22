@@ -1,6 +1,6 @@
-// Package service holds the business rules. Each service mirrors its
-// Python counterpart in src/backend/services, including which condition
-// is checked first, because that decides which error a caller sees.
+// Package service holds the business rules. Services ported from the
+// retired Python API keep its order of checks, because that decides which
+// error a caller sees.
 package service
 
 import (

@@ -64,12 +64,15 @@ working on just one side without Docker, use that project's own
   differently-configured run (`docker compose down -v` to reset it, but
   confirm with the user first — this destroys the local database).
 - **`migrate` exited non-zero** (`docker compose ps -a`): check
-  `docker compose logs migrate` — the Alembic upgrade failed, and the
-  `api` service does not start until it succeeds.
+  `docker compose logs migrate` — the api-go image's `migrate` command
+  failed (a migration error, or it refused a database at an older
+  Alembic revision or with someone else's tables; its message says
+  which), and `api`, `worker` and `scheduler` do not start until it
+  succeeds.
 - **`api` unhealthy**: check `docker compose logs api` — the Go API exits
   at start with a clear message when `SECRET_KEY` or the database
   settings in `.env.be` are missing, and logs a warning when the
-  database's Alembic revision is not the one it was built for.
+  database's migration version is not the newest one it embeds.
 - **`frontend` unhealthy**: check `docker compose logs frontend` — this
   is rarer since the frontend has few runtime dependencies; if it's
   healthy but pages error, that's almost always `NEXT_PUBLIC_API_URL` in

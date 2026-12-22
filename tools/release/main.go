@@ -24,6 +24,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -125,54 +126,86 @@ type History struct {
 	Order      []string            // tags, newest first
 }
 
+// readHistory gives each commit reachable from HEAD to the oldest tag that
+// contains it: the release that first shipped it. Commits no tag contains
+// are unreleased. python-semantic-release instead walks `git log
+// --topo-order` and gives a commit to the last tag seen before it, which
+// files a branch's commits under a newer release when that release was
+// merged into the branch (main merged into a PR branch puts the main side
+// first). Within a release, commits keep the topo order PSR used, so every
+// past release renders as before.
 func readHistory() (History, error) {
 	h := History{Released: map[string][]Parsed{}, TagDates: map[string]string{}}
-	tags, err := git("for-each-ref", "refs/tags/v*",
-		"--format=%(refname:strip=2)%09%(*objectname)%(objectname)%09%(objecttype)%09%(taggerdate:short)%09%(creatordate:short)")
+	tags, err := git("for-each-ref", "--merged", "HEAD", "refs/tags/v*",
+		"--format=%(refname:strip=2)%09%(objecttype)%09%(taggerdate:short)%09%(creatordate:short)")
 	if err != nil {
 		return h, err
 	}
-	bySHA := map[string]string{}
+	var versions []string
 	for _, line := range strings.Split(strings.TrimSpace(tags), "\n") {
 		f := strings.Split(line, "\t")
-		if len(f) < 5 || !isVersion(strings.TrimPrefix(f[0], "v")) {
+		if len(f) < 4 || !isVersion(strings.TrimPrefix(f[0], "v")) {
 			continue
 		}
-		sha := f[1]
-		if f[2] == "tag" { // annotated: %(*objectname) is the commit, first 40
-			sha = sha[:40]
-			h.TagDates[f[0]] = f[3]
+		if f[1] == "tag" { // annotated: the tagger's date
+			h.TagDates[f[0]] = f[2]
 		} else {
-			h.TagDates[f[0]] = f[4]
+			h.TagDates[f[0]] = f[3]
 		}
-		bySHA[sha] = f[0]
+		versions = append(versions, f[0])
 	}
+	slices.SortFunc(versions, compareVersions)
+
+	owner := map[string]string{}
+	for i, tag := range versions {
+		args := append([]string{"rev-list", tag + "^{commit}", "--not"}, versions[:i]...)
+		out, err := git(args...)
+		if err != nil {
+			return h, err
+		}
+		for _, sha := range strings.Fields(out) {
+			owner[sha] = tag
+		}
+	}
+	for i := len(versions) - 1; i >= 0; i-- {
+		h.Order = append(h.Order, versions[i])
+	}
+	if len(versions) > 0 {
+		h.LastTag = versions[len(versions)-1]
+	}
+
 	log, err := git("log", "--topo-order", "--format=%H%x1f%B%x1e", "HEAD")
 	if err != nil {
 		return h, err
 	}
-	current := ""
 	for _, rec := range strings.Split(log, "\x1e") {
 		rec = strings.TrimLeft(rec, "\n")
 		if rec == "" {
 			continue
 		}
 		hash, msg, _ := strings.Cut(rec, "\x1f")
-		if tag, ok := bySHA[hash]; ok {
-			current = tag
-			h.Order = append(h.Order, tag)
-			if h.LastTag == "" {
-				h.LastTag = tag
-			}
-		}
 		p := Parse(Commit{Hash: hash, Message: msg})
-		if current == "" {
-			h.Unreleased = append(h.Unreleased, p)
+		if tag, ok := owner[hash]; ok {
+			h.Released[tag] = append(h.Released[tag], p)
 		} else {
-			h.Released[current] = append(h.Released[current], p)
+			h.Unreleased = append(h.Unreleased, p)
 		}
 	}
 	return h, nil
+}
+
+// compareVersions orders "vX.Y.Z" tags by number, oldest first.
+func compareVersions(a, b string) int {
+	pa := strings.Split(strings.TrimPrefix(a, "v"), ".")
+	pb := strings.Split(strings.TrimPrefix(b, "v"), ".")
+	for i := range 3 {
+		x, _ := strconv.Atoi(pa[i])
+		y, _ := strconv.Atoi(pb[i])
+		if x != y {
+			return x - y
+		}
+	}
+	return 0
 }
 
 func isVersion(v string) bool {

@@ -3,7 +3,8 @@
 The API of the AI Learning Platform (Echo + GORM + pgx, hexa-go layout):
 every route the web app calls, REST and SSE, on PostgreSQL. It was a port
 of a FastAPI app that has since been retired (decision D-002, 2026-12-08);
-the schema still lives in Alembic in `src/backend`. The product is
+since WP-15 (D-033) the schema is goose migrations in `migrations/`, run
+by the binary's own `migrate` command. The product is
 class-centric (decision D-001): a class has an owner, dates and its own
 tasks and files; there are no courses. See README.md for layout and
 commands.
@@ -18,9 +19,15 @@ PRD (`/Users/Project/IAII/docs/prd/prd.txt`), and a decision there
 overrides it. A rule from the PRD gets a service test that names it
 (e.g. `TestClassForInviteCode`, PRD C-4).
 
-**2. The schema belongs to Alembic in `src/backend`.** Never AutoMigrate or
-write DDL here. When an Alembic revision lands, update `model/entities.go`
-and `utils.SchemaRevision` together.
+**2. The schema belongs to `migrations/` (goose, WP-15, D-033).** Never
+AutoMigrate, and DDL only in a migration file: `NNNNN_<what>.sql` with an
+Up and a Down, with `model/entities.go` changed in the same commit
+(`TestModelsMatchSchema` checks every model against the migrated schema;
+a new model goes in its list). A released file is never edited; a fix is
+a new file. `migrate` is the only command that changes the schema; the
+others check the version against the newest embedded file
+(`utils.CheckSchema`). The migration tests need `POSTGRES_TEST_URL`
+(README, "Tests").
 
 **3. Routes are authenticated by default.** Access rules live in the
 `access` map in `transport/http/routes/routes.go`, not in routes.json

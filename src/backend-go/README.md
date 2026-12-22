@@ -31,17 +31,41 @@ repository/llm/              every AI call, over github.com/voocel/litellm (PRD 
                              anthropic; task images as inline image blocks (D-012)
 repository/agent/            direct and socratic tutors; prompts/ embeds their YAML
 events/                      analytics events (WP-11): the PRD's catalog, the envelope, Emit
-model/                       entities (the Alembic schema) and response bodies
+model/                       entities (the migrated schema) and response bodies
+migrations/                  the schema: goose SQL files embedded in the binary, run by `migrate`
 utils/                       config, DB, JWT, passwords, pydantic-compatible validation and JSON
 utils/guardrail/             keyword banlist
 ```
 
 ## Running it
 
-The schema is created and migrated only by the Alembic revisions in
-`src/backend` (the `migrate` service in Compose); this backend never
-changes it. At start it checks the `alembic_version` revision and logs a
-warning if it is not the one it was written for (`utils.SchemaRevision`).
+The schema is created and migrated only by `backend-go migrate` (the
+`migrate` service in Compose), which applies the goose files in
+`migrations/` (WP-15, D-033); the other commands never change it. At
+start they read the version from `goose_db_version` and log a warning if
+it is not the newest file embedded in the binary.
+
+### The schema and its migrations
+
+`migrations/00001_baseline.sql` is the schema at the last Alembic
+revision (`c8f3a1d7e5b2`, v3.7.0..v3.8.x), taken once with `pg_dump`;
+`00002` drops `alembic_version`. `migrate` holds a Postgres advisory lock
+while it runs (two at once: the second waits, then finds nothing to do)
+and decides from what it finds:
+
+| The database has | `migrate` does |
+|---|---|
+| `goose_db_version` | applies the pending files |
+| `alembic_version` at `c8f3a1d7e5b2` | records the baseline as applied without running it (no row changes), then the rest |
+| `alembic_version` at an older revision | refuses and changes nothing: upgrade it with a v3.7.0..v3.8.x `-migrate` image first |
+| no tables | applies every file |
+| tables but neither version table | refuses and changes nothing |
+
+A new migration is `migrations/NNNNN_<what>.sql` with `-- +goose Up` and
+`-- +goose Down`, and `model/entities.go` changes in the same commit
+(`TestModelsMatchSchema` checks every model against the migrated
+schema; a new model goes in its list). A released file is never edited:
+a fix is a new file. The baseline cannot be rolled back.
 
 Configuration is the repo-root `.env.be` (`DATABASE_URL`, `SECRET_KEY`,
 `ENCRYPTION_KEY`, `LLM_INTERNAL_HOSTS`, `CORS_ORIGINS`,
@@ -73,20 +97,22 @@ serves).
 
 ### With the dev stack and the frontend
 
-`docker compose up -d --build` from the repo root runs `migrate` (Alembic),
-then this API as the `api` service on port 8000, the `worker` and the
+`docker compose up -d --build` from the repo root runs `migrate` (this
+image's `migrate` command), then this API as the `api` service on port 8000, the `worker` and the
 `scheduler` (the same image, see below), then the frontend.
 
-### Commands: api, worker, scheduler (D-016)
+### Commands: api, worker, scheduler, migrate (D-016, D-033)
 
-One binary and one image, three long-running commands (the image's
-`ENTRYPOINT` is the binary, Compose passes the command):
+One binary and one image, three long-running commands and two one-shot
+ones (the image's `ENTRYPOINT` is the binary, Compose passes the
+command):
 
 | Command | Does | Needs |
 |---|---|---|
 | `api` (default) | the HTTP API | Postgres, MinIO; Redis only for `/health/ready` (it serves without it) |
 | `worker` | runs queued jobs: queues `critical` (6), `default` (3), `low` (1); `WORKER_CONCURRENCY` (default 10); on SIGTERM running jobs get 30 s | Postgres, MinIO, Redis |
 | `scheduler` | one leader at a time runs the Asynq Scheduler; each tick enqueues a `scheduler:run` trigger that a scheduler process handles: it records a `scheduler_runs` row, calls the job's `Find`, which only enqueues work | Postgres, Redis |
+| `migrate` | applies the schema migrations and exits (see "The schema and its migrations"); reads only `DATABASE_URL` | Postgres |
 | `ping` | enqueues `system:ping` and waits up to 30 s for a worker to run it: a check that the queue works (`docker exec ailearning-worker ./backend-go ping`) | Redis |
 
 The worker and the scheduler answer `/api/v1/health/live` and `/ready`
@@ -146,8 +172,22 @@ The PRD's rules are tested in `service/` against in-memory repositories
 (`service/fakes_test.go`): class names, dates and states, invitation codes,
 joining, chats in Upcoming/Ended classes, files, R-3. The request limits
 are tested in `transport/http/handler/class_requests_test.go`, the route
-table in `transport/http/routes/routes_test.go`. The schema's own tests
-(data moves, downgrade/upgrade) are in `src/backend/tests`.
+table in `transport/http/routes/routes_test.go`.
+
+The schema's tests are in `migrations/`, against a real Postgres, skipped
+unless `POSTGRES_TEST_URL` is set (CI's `test-schema-migrations` job runs
+them). They drop every table, so the database's name must contain
+"test": `migrate`'s decision table, two runs at once, the schema rules
+(limits, uniques, cascades, generated columns) and every model against
+the schema:
+
+```bash
+docker run -d --rm --name pg-test -p 5433:5432 -e POSTGRES_USER=test \
+  -e POSTGRES_PASSWORD=test -e POSTGRES_DB=test postgres:15-alpine
+POSTGRES_TEST_URL='postgresql://test:test@localhost:5433/test?ssl=disable' \
+  go test -race -count=1 ./migrations/
+docker stop pg-test
+```
 
 File storage is tested against `storage.Memory`; the MinIO adapter has
 its own test against a real server, skipped unless `S3_TEST_ENDPOINT` is

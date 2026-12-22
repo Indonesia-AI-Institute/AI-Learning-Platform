@@ -28,7 +28,7 @@ doesn't happen again silently.
    branch `chore/<area>-<what>` for tidy-up/infra, otherwise
    `feat|fix/<short-description>`; commit messages in Angular/
    conventional-commit style (`feat|fix|perf|refactor|docs|style|test|chore|ci|build|revert: ...`)
-   since `python-semantic-release` reads these on `main` to decide the
+   since `tools/release` reads these on `main` to decide the
    next version (see the `release` skill) — a vague message doesn't
    break anything but produces a useless changelog entry.
 

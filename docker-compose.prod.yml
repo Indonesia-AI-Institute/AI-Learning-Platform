@@ -57,11 +57,16 @@ services:
       start_period: 5s
 
   # MIGRATIONS
-  # One-shot: applies the Alembic migrations to the external Postgres in
-  # .env.be and exits. api-go waits for it, so `up -d` migrates first.
+  # One-shot: the api-go image's migrate command applies the schema
+  # migrations to the external Postgres in .env.be and exits. api-go
+  # waits for it, so `up -d` migrates first. A database still on Alembic
+  # must be at its last revision (c8f3a1d7e5b2, any v3.7.0..v3.8.x
+  # -migrate image) first: migrate refuses an older one unchanged
+  # (WP-15, D-033; see the README's "Upgrading from Alembic").
   migrate:
-    image: ghcr.io/indonesia-ai-institute/ai-learning-platform-migrate:${IMAGE_TAG:-latest}
+    image: ghcr.io/indonesia-ai-institute/ai-learning-platform-api-go:${IMAGE_TAG:-latest}
     container_name: ailearning-migrate
+    command: ["migrate"]
     restart: "no"
     env_file:
       - .env.be

@@ -1,18 +1,21 @@
 // Command backend-go is the AI Learning Platform's Go backend. One binary,
-// three commands (D-016 Q-1):
+// several commands (D-016 Q-1, D-033):
 //
 //	backend-go [api]     the HTTP API (the default)
 //	backend-go worker    runs queued jobs (Asynq, Redis)
 //	backend-go scheduler runs the scheduled jobs on one leader at a time
 //	backend-go ping      enqueues the test job and waits for a worker to
 //	                     run it (exit 0), or 30 s (exit 1): a queue check
+//	backend-go migrate   applies the schema migrations (package migrations)
+//	                     and exits; run before the others
 //
-// The schema belongs to the Alembic migrations in src/backend.
+// The schema belongs to the goose migrations in ./migrations (WP-15).
 package main
 
 import (
 	"context"
 	"crypto/rand"
+	"database/sql"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -33,7 +36,10 @@ import (
 	"github.com/rs/zerolog/log"
 	"gorm.io/gorm"
 
+	_ "github.com/jackc/pgx/v5/stdlib" // database/sql driver "pgx", for migrate
+
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/events"
+	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/migrations"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/queue"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/repository"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/repository/agent"
@@ -69,6 +75,11 @@ func setupLogging(cfg *utils.Config) {
 }
 
 func run() error {
+	// migrate runs before the services and needs only DATABASE_URL, so
+	// it skips the full configuration check.
+	if len(os.Args) > 1 && os.Args[1] == "migrate" {
+		return runMigrate()
+	}
 	cfg, err := utils.LoadConfig()
 	if err != nil {
 		return err
@@ -89,27 +100,64 @@ func run() error {
 	case "ping":
 		return runPing(cfg)
 	default:
-		return fmt.Errorf("unknown command %q: use api, worker, scheduler or ping", command)
+		return fmt.Errorf("unknown command %q: use api, worker, scheduler, ping or migrate", command)
 	}
 }
 
-// openDB connects and checks the schema revision. Alembic owns the
-// schema; this backend never changes it, only checks that it is the
-// version it was written against.
+// openDB connects and checks the schema version. Only `migrate` changes
+// the schema; the services check that it is the version they were
+// written against.
 func openDB(cfg *utils.Config) (*gorm.DB, error) {
 	db, err := utils.InitDB(cfg)
 	if err != nil {
 		return nil, err
 	}
-	revision, matches, err := utils.CheckSchema(db)
+	version, want, err := utils.CheckSchema(db)
 	if err != nil {
 		return nil, err
 	}
-	if !matches {
-		log.Warn().Str("found", revision).Str("expected", utils.SchemaRevision).
+	if version != want {
+		log.Warn().Int64("found", version).Int64("expected", want).
 			Msg("database schema revision differs from the one this backend was written for")
 	}
 	return db, nil
+}
+
+// runMigrate applies the pending migrations under an advisory lock and
+// exits. A database at the last Alembic revision is stamped; one at an
+// older revision, or with someone else's tables, is refused unchanged.
+func runMigrate() error {
+	if os.Getenv("ENVIRONMENT") != "production" {
+		log.Logger = log.Output(zerolog.ConsoleWriter{Out: os.Stderr, TimeFormat: time.RFC3339})
+	}
+	url, err := utils.LoadDatabaseURL()
+	if err != nil {
+		return err
+	}
+	dsn, err := utils.PostgresDSN(url)
+	if err != nil {
+		return err
+	}
+	db, err := sql.Open("pgx", dsn)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	ctx, cancel := signalContext()
+	defer cancel()
+	res, err := migrations.Run(ctx, db)
+	if res.Stamped {
+		log.Info().Str("alembic_revision", migrations.AlembicHead).
+			Msg("database was at the last Alembic revision: baseline recorded as applied, not run")
+	}
+	for _, f := range res.Applied {
+		log.Info().Str("file", f).Msg("migration applied")
+	}
+	if err != nil {
+		return fmt.Errorf("migrate: %w", err)
+	}
+	log.Info().Int64("version", res.Version).Int("applied", len(res.Applied)).Msg("schema is up to date")
+	return nil
 }
 
 func dbReady(db *gorm.DB) func(context.Context) error {

@@ -24,9 +24,9 @@ USER appuser
 # No EXPOSE and no PORT/HOST default baked in: both are runtime-only, read
 # from the environment (.env.be) like the Python backend's.
 #
-# This image runs no migrations. The schema belongs to the Python
-# backend's Alembic migrations, which must have been applied to the
-# database first (the Python image does that on start).
+# The schema migrations are embedded in the binary: `migrate` (the
+# compose files' migrate service) applies them before the other commands
+# start (WP-15, D-033).
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
     CMD wget -qO- "http://127.0.0.1:${PORT:-8000}/api/v1/health/live" >/dev/null || exit 1

@@ -83,14 +83,16 @@ services:
       start_period: 5s
 
   # MIGRATIONS
-  # One-shot: applies the Alembic migrations (src/backend, schema only)
-  # and exits. The API waits for it to finish.
+  # One-shot: the api-go image's migrate command applies the schema
+  # migrations (src/backend-go/migrations, goose) and exits. The API,
+  # worker and scheduler wait for it to finish (WP-15, D-033).
   migrate:
     build:
-      context: ./src/backend
+      context: ./src/backend-go
       dockerfile: Dockerfile
-    image: ghcr.io/indonesia-ai-institute/ai-learning-platform-migrate:latest
+    image: ghcr.io/indonesia-ai-institute/ai-learning-platform-api-go:latest
     container_name: ailearning-migrate
+    command: ["migrate"]
     restart: "no"
     env_file:
       - .env.be

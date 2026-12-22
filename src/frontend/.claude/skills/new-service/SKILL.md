@@ -19,8 +19,8 @@ already follows.
    duplicate for the same backend resource.
 
 2. **Confirm the exact backend route** (path, HTTP method, request/response
-   shape) before writing the call — check `src/backend/api/v1/*_routes.py`
-   if this repo has the backend checked out alongside, or ask rather than
+   shape) before writing the call — check `src/backend-go/transport/http/routes/`
+   and its handlers in this repo, or ask rather than
    guessing the path. A wrong path fails silently at runtime, not at
    compile time — TypeScript can't catch a typo'd URL string.
 

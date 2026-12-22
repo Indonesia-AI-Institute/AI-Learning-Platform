@@ -1,7 +1,7 @@
 # Config for GitHub's own "Generate release notes" button / `gh release
 # create --generate-notes`, which groups notes by PR label rather than
 # commit message. This repo's actual releases are fully automated by
-# python-semantic-release (see release.yml + templates/.release_notes.md.j2),
+# tools/release (see workflows/release.yml and tools/release/render.go),
 # which reads commit messages, not labels — this file only matters if
 # someone manually generates notes outside that pipeline (e.g. drafting
 # an out-of-band release, or comparing two arbitrary tags on GitHub).

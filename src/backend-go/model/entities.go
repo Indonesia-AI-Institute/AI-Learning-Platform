@@ -7,11 +7,13 @@ import (
 	"github.com/google/uuid"
 )
 
-// These structs map the tables created by the Python backend's Alembic
-// migrations (src/backend/alembic). This service never creates or alters
-// them, so every column is listed explicitly and nothing relies on GORM
-// defaults: the schema has no database default for ids, flags, status or
-// token counts (SQLAlchemy supplied them in Python), so the code here does.
+// These structs map the tables the migrations create
+// (src/backend-go/migrations; a table or column change goes there in the
+// same commit, and migrations.TestModelsMatchSchema checks every model
+// against the migrated schema). GORM never creates or alters them, so
+// every column is listed explicitly and nothing relies on GORM defaults:
+// the schema has no database default for ids, flags, status or token
+// counts (SQLAlchemy supplied them in Python), so the code here does.
 
 // UserRole is stored as the enum member name (STUDENT/TEACHER/ADMIN), the
 // way SQLAlchemy's Enum type stores it; the API uses the lowercase value.

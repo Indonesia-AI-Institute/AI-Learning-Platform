@@ -1,6 +1,58 @@
 # CHANGELOG
 
 
+## v4.0.0 (2026-12-22)
+
+### Bug Fixes
+
+- File each commit under the oldest release that contains it
+  ([`db0d95e`](https://github.com/Indonesia-AI-Institute/AI-Learning-Platform/commit/db0d95e1c95c6d3e78a1fe0aaca9da553523b09d))
+
+tools/release copied python-semantic-release's history walk: a commit went to the last tag `git log
+  --topo-order` had passed. Once main (tagged v3.9.0) was merged into this branch, the walk listed
+  v3.9.0 before the branch's own feat! commit, filed it as released, and the dry run said "no
+  release". A commit now belongs to the oldest tag that contains it (`git rev-list tag --not <older
+  tags>`), and commits no tag contains are unreleased; the order inside a release stays topo order.
+
+PSR misfiled two commits the same way (b5e65ce under v1.0.3, bc8a756 under v3.5.0, each one release
+  early). CHANGELOG.md keeps them there; the golden test moves them back as listed in psrMisfiled
+  and fails if readHistory files them any other way.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+### Features
+
+- Goose migrations in the Go binary and a Go release tool (WP-15)
+  ([`578416b`](https://github.com/Indonesia-AI-Institute/AI-Learning-Platform/commit/578416bf51474fd9092032fe1021eaec724f1846))
+
+No Python is left in the repo (D-033). The schema moves from Alembic to goose migrations embedded in
+  the Go binary, run by `backend-go migrate`, and python-semantic-release is replaced by
+  tools/release, a Go port that renders the same CHANGELOG and release notes.
+
+- migrations/00001_baseline.sql is the schema at Alembic head c8f3a1d7e5b2, with its seeds; 00002
+  drops alembic_version. - migrate takes an advisory lock; a database at the last Alembic revision
+  is stamped (baseline recorded, not run), an older revision or a database with other tables is
+  refused without changes. - The other commands check the goose version against the newest embedded
+  file (utils.CheckSchema). - tools/release: next version from the commits, CHANGELOG.md, the
+  release commit and tag, the GitHub Release; golden tests rebuild all 25 past releases byte for
+  byte. - Compose and CI run migrate from the -api-go image; the -migrate image, src/backend,
+  pyproject.toml and templates/ are removed.
+
+BREAKING CHANGE: the -migrate image is no longer built. docker-compose.prod.yml now runs `migrate`
+  from the -api-go image, and the API refuses to start without goose_db_version. Bring the database
+  to Alembic revision c8f3a1d7e5b2 with the v3.8.0 images first, then take the new
+  docker-compose.prod.yml (README, "Upgrading from Alembic").
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+### Breaking Changes
+
+- The -migrate image is no longer built. docker-compose.prod.yml now runs `migrate` from the -api-go
+  image, and the API refuses to start without goose_db_version. Bring the database to Alembic
+  revision c8f3a1d7e5b2 with the v3.8.0 images first, then take the new docker-compose.prod.yml
+  (README, "Upgrading from Alembic").
+
+
 ## v3.9.0 (2026-12-22)
 
 ### Features

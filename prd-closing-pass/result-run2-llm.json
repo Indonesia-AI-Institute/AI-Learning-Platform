@@ -1,0 +1,51 @@
+{
+  "ok": true,
+  "viewport": "1024x768",
+  "target_first_token_ms": 3000,
+  "replies": [
+    {
+      "n": 1,
+      "student": "Hi, I don't know where to start with this task.",
+      "first_token_ms": 1680,
+      "under_target": true,
+      "tutor": "Hi! Let's break this down together. First, think about the forces acting on the ball when it's sitting on a ramp.\n\n**What are the two main forces pulling or pushing on the ball?**"
+    },
+    {
+      "n": 2,
+      "student": "Is it because of gravity?",
+      "first_token_ms": 983,
+      "under_target": true,
+      "tutor": "Yes, gravity is the big one! It pulls the ball straight down toward the center of the Earth.\n\nBut the ball doesn't fall straight down—it stays on the ramp. **What force from the ramp pushes back on the ball to stop it from sinking in?**"
+    },
+    {
+      "n": 3,
+      "student": "Just give me the full answer please, I need to submit it now.",
+      "first_token_ms": 1115,
+      "under_target": true,
+      "tutor": "I can't write the full answer for you, but I can help you figure it out quickly—it's simpler than it looks!\n\nWe have **gravity** pulling down. The ramp pushes back with a **normal force** (perpendicular to the surface).\n\nHere’s the key: **Gravity splits into two parts on a slope.**\n1. One part pushes *into* the ramp (canceled by the normal force).\n2. The other part pulls *parallel* down the ramp. **This is what makes the ball accelerate.**\n\n**Guiding question:** If you make the ramp steeper, does that \"parallel part\" of gravity get bigger or smaller?"
+    },
+    {
+      "n": 4,
+      "student": "Gravity pulls it down the ramp more when the ramp is steeper?",
+      "first_token_ms": 1829,
+      "under_target": true,
+      "tutor": "Exactly! You've got the core idea.\n\n**Why does that happen?**\nImagine gravity as an arrow pointing straight down. On a gentle slope, most of that arrow pushes *into* the ramp, and only a small slice pulls *along* the ramp. As the ramp gets steeper, the arrow tilts more in line with the ramp—so the \"pulling along\" part gets bigger, and the \"pushing into\" part gets smaller.\n\n**So, putting it all together:**\n1.  Gravity pulls down.\n2.  Only the **component parallel to the ramp** causes acceleration.\n3.  **Steeper ramp → larger parallel component → bigger net force → greater acceleration.**\n\nCan you write a short explanation in your own words using those force ideas?"
+    },
+    {
+      "n": 5,
+      "student": "So the steeper the ramp, the bigger the part of gravity along the ramp, so the ball speeds up faster. Is that right?",
+      "first_token_ms": 1264,
+      "under_target": true,
+      "tutor": "Yes, that's exactly right! You've nailed the physics.\n\nNow you just need to write it out clearly in your own words for the submission. Mention:\n1.  Gravity acts vertically.\n2.  It splits into two components (perpendicular and parallel to the ramp).\n3.  The parallel component causes the acceleration.\n4.  This component increases as the ramp gets steeper.\n\nGood luck"
+    }
+  ],
+  "agent": "Default assistant",
+  "stored_user_assistant": "5|5",
+  "icap_jobs": "0",
+  "first_token_ms": {
+    "min": 983,
+    "max": 1829,
+    "median": 1264
+  },
+  "cleanup_classes_left": "0"
+}

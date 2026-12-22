@@ -1,0 +1,9 @@
+`go run . migrate` (feat/prd-closing-pass, after the fix) on a throwaway postgres:15-alpine,
+schema at 00002 with three users on id_number 123456 (created 1 Jan, 1 Feb, 1 Mar 2026):
+
+WRN migration notice notice="duplicate ID number 123456 on user 05d3ecee-a8a7-457a-99ba-7e48ab56f847: now 123456-2"
+WRN migration notice notice="duplicate ID number 123456 on user edd6d478-b82a-49ae-b523-5ca5aadc6d3d: now 123456-3"
+INF migration applied file=00003_users_id_number_unique.sql
+INF migration applied file=00004_tutor_agent_names_unique.sql
+INF migration applied file=00005_default_tutor_prompt.sql
+INF schema is up to date applied=3 version=5

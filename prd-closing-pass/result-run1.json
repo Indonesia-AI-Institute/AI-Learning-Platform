@@ -1,0 +1,231 @@
+{
+  "ok": true,
+  "steps": [
+    {
+      "name": "1. Add user: taken ID and email under their fields (AS-1)",
+      "ok": true
+    },
+    {
+      "name": "2. Edit account: taken ID refused, name saved (A-3)",
+      "ok": true
+    },
+    {
+      "name": "3. Suspend teacher-a lists classes; role lock (AS-3, FIELDS)",
+      "ok": true
+    },
+    {
+      "name": "4. Suspend student, Suspended on class Students tab, Reactivate asks",
+      "ok": true
+    },
+    {
+      "name": "5. Applicant registers, pending page text",
+      "ok": true
+    },
+    {
+      "name": "6. Ended class read only for teacher; extend reopens (CLS-STATE)",
+      "ok": true
+    },
+    {
+      "name": "7. Agent names per scope; copy and reassign copy agents",
+      "ok": true
+    },
+    {
+      "name": "8. Task editor picker: Shared + class owner Private only (T-8)",
+      "ok": true
+    },
+    {
+      "name": "9. Chat opened without a message is not counted (S-8, T-9)",
+      "ok": true
+    },
+    {
+      "name": "10. Only tested connections serve models (flow 9)",
+      "ok": true
+    },
+    {
+      "name": "11. Tablet: task panel overlay, English date (S-10, NFR)",
+      "ok": true
+    }
+  ],
+  "checks": [
+    {
+      "name": "seeded three classes",
+      "ok": true,
+      "detail": {
+        "E2E WP-17 e2e-wp17 active": "2b89ef75-f049-4313-8fcc-f96bba088894",
+        "E2E WP-17 e2e-wp17 ended": "ee4cd526-ba4d-4569-8ef2-b978dbd05a72",
+        "E2E WP-17 e2e-wp17 move": "83386212-1e22-49aa-b96b-dd730ac87029"
+      }
+    },
+    {
+      "name": "taken ID (other case) under ID",
+      "ok": true
+    },
+    {
+      "name": "taken email under Email",
+      "ok": true
+    },
+    {
+      "name": "no account created",
+      "ok": true
+    },
+    {
+      "name": "taken ID refused on edit",
+      "ok": true
+    },
+    {
+      "name": "name saved",
+      "ok": true
+    },
+    {
+      "name": "modal lists teacher-a classes",
+      "ok": true,
+      "detail": [
+        "E2E WP-17 e2e-wp17 move",
+        "E2E WP-17 e2e-wp17 ended",
+        "E2E WP-17 e2e-wp17 active"
+      ]
+    },
+    {
+      "name": "confirm disabled",
+      "ok": true
+    },
+    {
+      "name": "role lock text",
+      "ok": true,
+      "detail": "The role cannot change: this user has data in a class (3 classes owned)."
+    },
+    {
+      "name": "role unchanged",
+      "ok": true
+    },
+    {
+      "name": "student suspended",
+      "ok": true
+    },
+    {
+      "name": "Suspended badge on Students tab",
+      "ok": true
+    },
+    {
+      "name": "reactivate asks first",
+      "ok": true
+    },
+    {
+      "name": "student active again",
+      "ok": true
+    },
+    {
+      "name": "pending body is the PRD sentence",
+      "ok": true
+    },
+    {
+      "name": "Delete class disabled",
+      "ok": true
+    },
+    {
+      "name": "New task disabled",
+      "ok": true
+    },
+    {
+      "name": "name disabled",
+      "ok": true
+    },
+    {
+      "name": "start disabled",
+      "ok": true
+    },
+    {
+      "name": "extended: controls back",
+      "ok": true
+    },
+    {
+      "name": "end date moved",
+      "ok": true
+    },
+    {
+      "name": "same name in own scope refused",
+      "ok": true
+    },
+    {
+      "name": "teacher-b has the same name (allowed)",
+      "ok": true
+    },
+    {
+      "name": "admin copies teacher-a class to teacher-b",
+      "ok": true,
+      "detail": 201
+    },
+    {
+      "name": "copy task uses \"Physics coach (2)\"",
+      "ok": true,
+      "detail": "E2E Physics coach (2)"
+    },
+    {
+      "name": "admin reassigns class to teacher-b",
+      "ok": true,
+      "detail": 200
+    },
+    {
+      "name": "task agent copied for teacher-b",
+      "ok": true,
+      "detail": "E2E Physics coach (3)|9d5af4e8-83f2-4b3f-8913-4c3d92c48db5"
+    },
+    {
+      "name": "picker lists teacher-a Private agents only",
+      "ok": true,
+      "detail": {
+        "privates": 1,
+        "want": 1
+      }
+    },
+    {
+      "name": "task still Not started",
+      "ok": true
+    },
+    {
+      "name": "\"Chats (0)\"",
+      "ok": true,
+      "detail": "Chats (0)"
+    },
+    {
+      "name": "a session exists with no message",
+      "ok": true
+    },
+    {
+      "name": "listed disabled \"(Not tested)\"",
+      "ok": true
+    },
+    {
+      "name": "after a failed test \"(Unreachable)\"",
+      "ok": true
+    },
+    {
+      "name": "in-use connection unchanged and Connected",
+      "ok": true,
+      "detail": "connected|https://openrouter.ai/api/v1"
+    },
+    {
+      "name": "1024px: panel beside the chat",
+      "ok": true
+    },
+    {
+      "name": "1024px: task page date in English",
+      "ok": true,
+      "detail": "Due Tue 29 Dec"
+    },
+    {
+      "name": "768px: overlay opens",
+      "ok": true
+    },
+    {
+      "name": "768px: Escape closes, focus on rail",
+      "ok": true
+    },
+    {
+      "name": "768px: task page date in English",
+      "ok": true,
+      "detail": "Due Tue 29 Dec"
+    }
+  ],
+  "cleanup_left": "0|0"
+}

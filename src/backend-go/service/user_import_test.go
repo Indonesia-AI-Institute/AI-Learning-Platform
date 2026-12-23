@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -377,4 +378,15 @@ func TestImport(t *testing.T) {
 			}
 		})
 	}
+}
+
+func (u *importUsers) AccountTaken(_ context.Context, email, id string, _ uuid.UUID) (bool, bool, error) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	emailTaken, idTaken := slices.Contains(u.takenEmails, email), id != "" && slices.Contains(u.takenIDs, id)
+	for i := range u.created {
+		emailTaken = emailTaken || u.created[i].Email == email
+		idTaken = idTaken || (id != "" && u.created[i].IDNumber != nil && strings.EqualFold(*u.created[i].IDNumber, id))
+	}
+	return emailTaken, idTaken, nil
 }

@@ -171,7 +171,7 @@ function AdminShowcase() {
           <span className="font-semibold">Platform setup</span>
           <SampleList
             rows={[
-              { title: "AI providers", sub: "Chat, embedding and decision models", tag: <Pill className="bg-success-soft text-success">3 connected</Pill> },
+              { title: "AI providers", sub: "Chat, ICAP and essay models", tag: <Pill className="bg-success-soft text-success">3 connected</Pill> },
               { title: "Tutor agents", sub: "Shared agents for every teacher", tag: <Pill className="bg-accent text-accent-foreground">4 shared · 1 default</Pill> },
               { title: "Literacy test", sub: "Question bank and test settings", tag: <Pill className="bg-neutral-soft text-ink-subtle">40 questions</Pill> },
             ]}

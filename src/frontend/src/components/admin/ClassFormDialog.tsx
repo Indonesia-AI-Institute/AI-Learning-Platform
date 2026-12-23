@@ -71,6 +71,8 @@ function ClassFormBody({ scope, klass, copyOf, close, onSaved }: {
   const [starts, setStarts] = useState(klass?.start_date ?? "");
   const [ends, setEnds] = useState(klass?.end_date ?? "");
   const [tried, setTried] = useState(false);
+  // CLS-STATE (WP-17): a teacher may only extend an Ended class's end date.
+  const extendOnly = scope === "teacher" && klass?.state === "ended";
 
   const trimmed = name.trim();
   const errors = {
@@ -78,7 +80,9 @@ function ClassFormBody({ scope, klass, copyOf, close, onSaved }: {
     desc: description.trim().length > 300 ? "Description must be 300 characters or fewer." : null,
     owner: picksOwner && !ownerId ? "Choose an active teacher." : null,
     starts: !starts ? "Choose the start date." : null,
-    ends: !ends ? "Choose the end date." : starts && ends < starts ? "End date must be on or after the start date." : null,
+    ends: !ends ? "Choose the end date."
+      : starts && ends < starts ? "End date must be on or after the start date."
+      : extendOnly && klass && ends <= klass.end_date ? "Choose an end date after the current one." : null,
   };
   const shown = (k: keyof typeof errors) => (tried ? errors[k] : null);
 
@@ -115,17 +119,18 @@ function ClassFormBody({ scope, klass, copyOf, close, onSaved }: {
         <DialogDescription>
           {copyOf
             ? `Copying ${copyOf.name} by ${copyOf.owner.full_name}. The teacher you choose owns the new class.`
+            : extendOnly && klass ? `Class ID ${klass.code}. This class has ended. You can only extend its end date.`
             : klass ? `Class ID ${klass.code}.` : "You can add tasks and materials and enroll students after the class is created."}
         </DialogDescription>
       </DialogHeader>
       <div className="space-y-1.5">
         <Label htmlFor={ids.name}>Class name</Label>
-        <Input {...field("name", ids.name)} placeholder="For example, Physics 11-A" maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />
+        <Input {...field("name", ids.name)} placeholder="For example, Physics 11-A" maxLength={80} disabled={extendOnly} value={name} onChange={(e) => setName(e.target.value)} />
         {error("name", ids.name)}
       </div>
       <div className="space-y-1.5">
         <Label htmlFor={ids.desc}>Description</Label>
-        <textarea {...field("desc", ids.desc)} rows={4} maxLength={300} placeholder="Grade, track or any note for teachers" className={TEXTAREA} value={description} onChange={(e) => setDescription(e.target.value)} />
+        <textarea {...field("desc", ids.desc)} rows={4} maxLength={300} placeholder="Grade, track or any note for teachers" className={TEXTAREA} disabled={extendOnly} value={description} onChange={(e) => setDescription(e.target.value)} />
         {error("desc", ids.desc)}
       </div>
       {picksOwner && <div className="space-y-1.5">
@@ -141,7 +146,7 @@ function ClassFormBody({ scope, klass, copyOf, close, onSaved }: {
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="space-y-1.5">
           <Label htmlFor={ids.starts}>Start date</Label>
-          <Input type="date" {...field("starts", ids.starts)} value={starts} onChange={(e) => setStarts(e.target.value)} />
+          <Input type="date" {...field("starts", ids.starts)} disabled={extendOnly} value={starts} onChange={(e) => setStarts(e.target.value)} />
           {error("starts", ids.starts)}
         </div>
         <div className="space-y-1.5">

@@ -385,7 +385,7 @@ func TestClassEvents(t *testing.T) {
 			}
 		}},
 		{name: "student removed", act: func(t *testing.T, f *fixture) {
-			if err := f.w.adminSvc.RemoveStudent(teacherCtx(f), f.class.ID, student.ID); err != nil {
+			if err := f.w.adminSvc.RemoveStudent(teacherCtx(f), f.owner, f.class.ID, student.ID); err != nil {
 				t.Fatal(err)
 			}
 		}, event: events.StudentRemoved, props: events.Props{"by_role": "teacher"}},
@@ -908,4 +908,12 @@ func TestEssayRevisedEvent(t *testing.T) {
 			propsAre(t, r.only(t, events.EssayRevised), c.props)
 		})
 	}
+}
+
+func (u *authUsers) AccountTaken(_ context.Context, email, _ string, _ uuid.UUID) (bool, bool, error) {
+	return u.byEmail[email] != nil, false, nil
+}
+
+func (u *eventAdminUsers) AccountTaken(context.Context, string, string, uuid.UUID) (bool, bool, error) {
+	return false, false, nil
 }

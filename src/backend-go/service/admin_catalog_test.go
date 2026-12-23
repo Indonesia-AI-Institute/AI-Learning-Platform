@@ -249,7 +249,7 @@ func TestRemoveStudent(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			w := newWorld()
 			k := activeClass(w)
-			err := w.adminSvc.RemoveStudent(context.Background(), k.ID, c.student)
+			err := w.adminSvc.RemoveStudent(context.Background(), admin, k.ID, c.student)
 			if c.wantErr != "" {
 				if !isValue(err, c.wantErr) || len(w.catalog.removed) != 0 {
 					t.Fatalf("err %v removed %v", err, w.catalog.removed)

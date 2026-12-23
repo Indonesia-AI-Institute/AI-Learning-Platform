@@ -21,6 +21,10 @@ type CopySource struct {
 	Materials []model.ClassMaterial
 	// Agents the tasks link, by id.
 	Agents map[uuid.UUID]model.TutorAgent
+	// OwnerNames are the new owner's Private agent names (as
+	// model.AgentNameKey), so an agent copy gets a name of its own
+	// (D-043 Q-e).
+	OwnerNames map[string]bool
 }
 
 // ClassCopy is a copy ready to insert: every row has its new id, and its
@@ -34,7 +38,8 @@ type ClassCopy struct {
 }
 
 type ClassCopyRepository interface {
-	Source(ctx context.Context, classID uuid.UUID) (*CopySource, error)
+	// Source reads classID for a copy owned by owner.
+	Source(ctx context.Context, classID, owner uuid.UUID) (*CopySource, error)
 	// Insert writes the copy in one transaction: all of it or none.
 	Insert(ctx context.Context, c *ClassCopy) error
 }
@@ -43,9 +48,14 @@ type classCopyRepository struct{ db *gorm.DB }
 
 func NewClassCopyRepository(db *gorm.DB) ClassCopyRepository { return &classCopyRepository{db: db} }
 
-func (r *classCopyRepository) Source(ctx context.Context, classID uuid.UUID) (*CopySource, error) {
+func (r *classCopyRepository) Source(ctx context.Context, classID, owner uuid.UUID) (*CopySource, error) {
 	db := r.db.WithContext(ctx)
 	src := &CopySource{Agents: map[uuid.UUID]model.TutorAgent{}}
+	names, err := agentScopeNames(db, false, owner, uuid.Nil)
+	if err != nil {
+		return nil, err
+	}
+	src.OwnerNames = names
 	if err := db.Where("class_id = ?", classID).Order("created_at, id").Find(&src.Tasks).Error; err != nil {
 		return nil, err
 	}

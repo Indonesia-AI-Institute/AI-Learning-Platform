@@ -13,8 +13,11 @@ import (
 )
 
 const (
-	agentNameMax = 120
+	agentNameMax = model.AgentNameMax
 	msgNoAgent   = "Tutor agent not found."
+	// The PRD's name rule (p.8: "unique within its visibility"), D-043 Q-e.
+	msgSharedNameTaken  = "An agent with this name already exists."
+	msgPrivateNameTaken = "You already have an agent with this name."
 )
 
 // AgentInput is the editable part of a tutor agent, already validated by
@@ -36,8 +39,12 @@ type AgentInput struct {
 // own Private ones) and resolves the agent a
 // task's chats use.
 type TutorAgentService struct {
-	agents repository.TutorAgentRepository
+	agents  repository.TutorAgentRepository
+	classes repository.ClassRepository
 }
+
+// SetClasses lets Usable answer for a class (the task form's picker).
+func (s *TutorAgentService) SetClasses(c repository.ClassRepository) { s.classes = c }
 
 func NewTutorAgentService(agents repository.TutorAgentRepository) *TutorAgentService {
 	return &TutorAgentService{agents: agents}
@@ -60,13 +67,57 @@ func (s *TutorAgentService) List(ctx context.Context) ([]repository.AgentRow, er
 	return s.agents.List(ctx)
 }
 
-// Usable is what the user may attach to a task: every agent for an admin,
-// shared ones plus their own for a teacher.
-func (s *TutorAgentService) Usable(ctx context.Context, user *model.User) ([]repository.AgentRow, error) {
+// Usable is what may be attached to a task. For a class (the task form):
+// Shared agents plus the class owner's Private ones (PRD p.8), for anyone
+// who manages the class. Without one: shared ones plus the user's own,
+// and every agent for an admin.
+func (s *TutorAgentService) Usable(ctx context.Context, user *model.User, classID *uuid.UUID) ([]repository.AgentRow, error) {
+	if classID != nil && s.classes != nil {
+		c, err := s.classes.Get(ctx, *classID)
+		if err != nil {
+			return nil, err
+		}
+		if c == nil {
+			return nil, valueErr(msgNoClass)
+		}
+		if !user.Manages(c) {
+			return nil, permissionErr("You do not own this class.")
+		}
+		return s.agents.ListUsable(ctx, c.OwnerID)
+	}
 	if user.Role == model.RoleAdmin {
 		return s.agents.List(ctx)
 	}
 	return s.agents.ListUsable(ctx, user.ID)
+}
+
+// checkName refuses a name another agent in the same visibility has
+// (PRD p.8): Shared among Shared, Private among the owner's.
+func (s *TutorAgentService) checkName(ctx context.Context, name string, shared bool, owner, except uuid.UUID) error {
+	taken, err := s.agents.ScopeNames(ctx, shared, owner, except)
+	if err != nil {
+		return err
+	}
+	if taken[model.AgentNameKey(name)] {
+		return nameTaken(shared)
+	}
+	return nil
+}
+
+func nameTaken(shared bool) error {
+	if shared {
+		return conflictErr(msgSharedNameTaken)
+	}
+	return conflictErr(msgPrivateNameTaken)
+}
+
+// uniqueName is name, or "<name> (2)" ... when the visibility has it.
+func (s *TutorAgentService) uniqueName(ctx context.Context, name string, shared bool, owner uuid.UUID) (string, error) {
+	taken, err := s.agents.ScopeNames(ctx, shared, owner, uuid.Nil)
+	if err != nil {
+		return "", err
+	}
+	return model.UniqueAgentName(name, taken), nil
 }
 
 // Create makes a Shared agent owned by the admin (PRD p.8: admin agents
@@ -76,6 +127,9 @@ func (s *TutorAgentService) Create(ctx context.Context, admin *model.User, in Ag
 }
 
 func (s *TutorAgentService) create(ctx context.Context, owner *model.User, in AgentInput, shared bool) (*model.TutorAgent, error) {
+	if err := s.checkName(ctx, in.Name, shared, owner.ID, uuid.Nil); err != nil {
+		return nil, err
+	}
 	now := utils.Now()
 	a := &model.TutorAgent{
 		ID: uuid.New(), Name: in.Name, Description: in.Description, Persona: in.Persona, Approach: in.Approach,
@@ -84,6 +138,9 @@ func (s *TutorAgentService) create(ctx context.Context, owner *model.User, in Ag
 		CreatedAt: now, UpdatedAt: now,
 	}
 	if err := s.agents.Create(ctx, a); err != nil {
+		if errors.Is(err, gorm.ErrDuplicatedKey) {
+			return nil, nameTaken(shared)
+		}
 		return nil, err
 	}
 	// Number is assigned by the database.
@@ -91,7 +148,15 @@ func (s *TutorAgentService) create(ctx context.Context, owner *model.User, in Ag
 }
 
 func (s *TutorAgentService) Update(ctx context.Context, id uuid.UUID, in AgentInput) (*model.TutorAgent, error) {
-	if _, err := s.get(ctx, id); err != nil {
+	cur, err := s.get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	var owner uuid.UUID
+	if cur.OwnerID != nil {
+		owner = *cur.OwnerID
+	}
+	if err := s.checkName(ctx, in.Name, cur.IsShared, owner, id); err != nil {
 		return nil, err
 	}
 	cols := map[string]any{
@@ -104,8 +169,10 @@ func (s *TutorAgentService) Update(ctx context.Context, id uuid.UUID, in AgentIn
 	if in.WebFetch != nil {
 		cols["web_fetch"] = *in.WebFetch
 	}
-	err := s.agents.Update(ctx, id, cols)
-	if err != nil {
+	if err := s.agents.Update(ctx, id, cols); err != nil {
+		if errors.Is(err, gorm.ErrDuplicatedKey) {
+			return nil, nameTaken(cur.IsShared)
+		}
 		return nil, err
 	}
 	return s.get(ctx, id)
@@ -131,6 +198,10 @@ func (s *TutorAgentService) Delete(ctx context.Context, id uuid.UUID) error {
 func (s *TutorAgentService) MakeDefault(ctx context.Context, id uuid.UUID) error {
 	if err := s.agents.MakeDefault(ctx, id); errors.Is(err, gorm.ErrRecordNotFound) {
 		return valueErr(msgNoAgent)
+	} else if errors.Is(err, gorm.ErrDuplicatedKey) {
+		// A Private agent made default becomes Shared: a Shared agent
+		// already has its name.
+		return conflictErr(msgSharedNameTaken)
 	} else if err != nil {
 		return err
 	}
@@ -138,13 +209,25 @@ func (s *TutorAgentService) MakeDefault(ctx context.Context, id uuid.UUID) error
 }
 
 // Duplicate copies an agent's instructions into a new shared agent owned by
-// the admin, named "<name> (copy)".
+// the admin, named "<name> (copy)", then " (2)" ... when that is taken.
 func (s *TutorAgentService) Duplicate(ctx context.Context, admin *model.User, id uuid.UUID) (*model.TutorAgent, error) {
 	src, err := s.get(ctx, id)
 	if err != nil {
 		return nil, err
 	}
-	return s.create(ctx, admin, copyInput(src), true)
+	return s.createCopy(ctx, admin, src, true)
+}
+
+// createCopy is create with copyInput(src) under a name free in the
+// visibility.
+func (s *TutorAgentService) createCopy(ctx context.Context, owner *model.User, src *model.TutorAgent, shared bool) (*model.TutorAgent, error) {
+	in := copyInput(src)
+	name, err := s.uniqueName(ctx, in.Name, shared, owner.ID)
+	if err != nil {
+		return nil, err
+	}
+	in.Name = name
+	return s.create(ctx, owner, in, shared)
 }
 
 // copyInput is src's text under the name "<name> (copy)", cut to fit.
@@ -207,7 +290,7 @@ func (s *TutorAgentService) DuplicateMine(ctx context.Context, teacher *model.Us
 	if src == nil || !(src.IsShared || agentOwnedBy(src, teacher)) {
 		return nil, valueErr(msgNoAgent)
 	}
-	return s.create(ctx, teacher, copyInput(src), false)
+	return s.createCopy(ctx, teacher, src, false)
 }
 
 // mine is nil when id is the teacher's own Private agent. Another
@@ -236,14 +319,16 @@ func agentOwnedBy(a *model.TutorAgent, u *model.User) bool {
 	return a.OwnerID != nil && *a.OwnerID == u.ID
 }
 
-// CheckUsable is whether the user may attach the agent to a task: it must
-// exist and be shared, theirs, or the user an admin.
-func (s *TutorAgentService) CheckUsable(ctx context.Context, user *model.User, id uuid.UUID) error {
+// CheckUsable is whether the agent may be a task's in a class owned by
+// classOwner (PRD p.8: "a Shared agent or one of the owner's Private
+// agents"), for a teacher and an admin alike (WP-17, D-043 Q-f): it must
+// exist and be Shared or classOwner's.
+func (s *TutorAgentService) CheckUsable(ctx context.Context, classOwner uuid.UUID, id uuid.UUID) error {
 	a, err := s.agents.Get(ctx, id)
 	if err != nil {
 		return err
 	}
-	if a == nil || !(a.IsShared || user.Role == model.RoleAdmin || agentOwnedBy(a, user)) {
+	if a == nil || !(a.IsShared || (a.OwnerID != nil && *a.OwnerID == classOwner)) {
 		return valueErr(msgNoAgent)
 	}
 	return nil

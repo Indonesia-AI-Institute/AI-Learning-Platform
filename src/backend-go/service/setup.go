@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 
+	"github.com/google/uuid"
+
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/model"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/repository"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/utils"
@@ -68,11 +70,14 @@ func (s *SetupService) CreateAdmin(ctx context.Context, code string, in Register
 		return nil, err
 	}
 	u.Status = model.StatusActive
+	if err := takenFields(ctx, s.users, u.Email, idNumberOf(u), uuid.Nil); err != nil {
+		return nil, err
+	}
 	switch err := s.users.CreateFirstAdmin(ctx, u); {
 	case errors.Is(err, repository.ErrSetupComplete):
 		return nil, conflictErr("Setup is already complete.")
 	case errors.Is(err, repository.ErrDuplicateEmail):
-		return nil, valueErr("Email already registered")
+		return nil, takenAfterRace(ctx, s.users, u.Email, idNumberOf(u), uuid.Nil)
 	case err != nil:
 		return nil, err
 	}

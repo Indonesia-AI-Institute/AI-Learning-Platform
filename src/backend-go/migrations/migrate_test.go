@@ -83,6 +83,19 @@ func TestFiles(t *testing.T) {
 // database's name must contain "test": these tests drop every table.
 func testDB(t *testing.T) *sql.DB {
 	t.Helper()
+	db, err := sql.Open("pgx", testDSN(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	exec(t, db, "DROP SCHEMA public CASCADE", "CREATE SCHEMA public")
+	return db
+}
+
+// testDSN is POSTGRES_TEST_URL as a pgx DSN, refusing a database whose
+// name lacks "test".
+func testDSN(t *testing.T) string {
+	t.Helper()
 	raw := os.Getenv("POSTGRES_TEST_URL")
 	if raw == "" {
 		t.Skip("POSTGRES_TEST_URL not set")
@@ -99,13 +112,7 @@ func testDB(t *testing.T) *sql.DB {
 	if err != nil {
 		t.Fatal(err)
 	}
-	db, err := sql.Open("pgx", dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-	exec(t, db, "DROP SCHEMA public CASCADE", "CREATE SCHEMA public")
-	return db
+	return dsn
 }
 
 func exec(t *testing.T, db *sql.DB, statements ...string) {

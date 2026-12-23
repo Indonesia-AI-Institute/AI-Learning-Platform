@@ -18,7 +18,7 @@ import { useUserAdmin } from "@/hooks/useUserAdmin";
 import { PASSWORD_RULE, passwordFits } from "@/lib/adminUsers";
 import { getErrorMessage } from "@/lib/errors";
 import type { UserWithPassword } from "@/types/admin.types";
-import { fullNameField, userIdField } from "@/lib/accountFields";
+import { fieldErrors, fullNameField, userIdField } from "@/lib/accountFields";
 
 const ROLE_OPTIONS = [
   { value: "teacher", label: "Teacher" },
@@ -83,6 +83,8 @@ export function CreateUserDialog({ open, onOpenChange, onCreated }: CreateUserDi
           close(false);
           onCreated(result);
         },
+        // AS-1: a taken email or ID shows under its field.
+        onError: (err) => fieldErrors(err).forEach((f) => form.setError(f.field, { message: f.message })),
       }
     );
 
@@ -181,7 +183,7 @@ export function CreateUserDialog({ open, onOpenChange, onCreated }: CreateUserDi
                 We generate a random password and show it once after the account is created.
               </p>
             )}
-            {createUser.error && (
+            {createUser.error && fieldErrors(createUser.error).length === 0 && (
               <Alert variant="error">{getErrorMessage(createUser.error, "The user could not be created.")}</Alert>
             )}
             <div className="mt-1 flex flex-wrap items-center justify-between gap-2">

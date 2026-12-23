@@ -323,6 +323,11 @@
     },
     {
       "method": "PATCH",
+      "path": "/admin/users/:user_id",
+      "handler": "Admin.EditUser"
+    },
+    {
+      "method": "PATCH",
       "path": "/admin/users/:user_id/role",
       "handler": "Admin.ChangeRole"
     },

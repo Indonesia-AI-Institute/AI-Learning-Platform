@@ -155,6 +155,22 @@ func parseAdminCreateUser(errs *utils.Errors, raw any) service.RegisterInput {
 	return in
 }
 
+// parseAdminEditUser reads an account edit (A-3, D-043 Q-b): the same
+// field rules as creating one.
+func parseAdminEditUser(errs *utils.Errors, raw any) service.EditInput {
+	obj, ok := errs.BodyObject(raw)
+	if !ok {
+		return service.EditInput{}
+	}
+	name, _ := errs.Str(obj, body, "full_name", fullNameRule)
+	email, _ := errs.Email(obj, body, "email", required)
+	idNumber, _ := errs.Str(obj, body, "id_number", idNumberRule)
+	if errs.Len() > 0 {
+		return service.EditInput{}
+	}
+	return service.EditInput{FullName: *name, Email: *email, IDNumber: *idNumber}
+}
+
 // passwordShape checks a password an admin chose against the PRD's rule.
 func passwordShape(v string) (string, error) {
 	if !utils.PasswordFits(v) {

@@ -9,8 +9,7 @@ import type {
   ImportResult,
   UserFilter,
   UserSummary,
-  UserWithPassword,
-} from "@/types/admin.types";
+  UserWithPassword, EditUserRequest } from "@/types/admin.types";
 import type { User, UserRole } from "@/types/auth.types";
 
 export type StatusAction = "approve" | "reject" | "suspend" | "reactivate";
@@ -73,6 +72,12 @@ export const adminService = {
   changeRole: async (userId: string, role: UserRole): Promise<User> => {
     const body: ChangeRoleRequest = { role };
     const response = await api.patch<User>(`/admin/users/${userId}/role`, body);
+    return response.data;
+  },
+
+  // 422 with field errors when the email or ID is another account's.
+  editUser: async (userId: string, data: EditUserRequest): Promise<User> => {
+    const response = await api.patch<User>(`/admin/users/${userId}`, data);
     return response.data;
   },
 

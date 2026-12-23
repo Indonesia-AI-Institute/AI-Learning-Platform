@@ -61,6 +61,12 @@ and decides from what it finds:
 | no tables | applies every file |
 | tables but neither version table | refuses and changes nothing |
 
+A migration that changes data says what it changed with `RAISE NOTICE`;
+`migrate` opens its connection with `migrations.Open`, which logs each one
+as `WRN migration notice` (a plain `sql.Open("pgx")` drops them). `00003`
+logs one line per ID number it suffixed: `duplicate ID number 123456 on
+user <id>: now 123456-2`. Keep that log from a production run.
+
 A new migration is `migrations/NNNNN_<what>.sql` with `-- +goose Up` and
 `-- +goose Down`, and `model/entities.go` changes in the same commit
 (`TestModelsMatchSchema` checks every model against the migrated
@@ -133,7 +139,10 @@ container, so the image's `HEALTHCHECK` works for all three.
   `SET NX` before it starts. A failed run is not retried; the next tick
   is the retry (SC-5). Three failures in a row log `scheduler.alert`
   (the Admin dashboard card is WP-10).
-- Times are in `SCHOOL_TIMEZONE` (default `Asia/Jakarta`, SC-3).
+- Times are in `SCHOOL_TIMEZONE` (default `Asia/Jakarta`, SC-3). It moves
+  only the scheduler's clock: class days, due dates and task ends are
+  always Asia/Jakarta (UTC+7, `model.SchoolDay`) until a school outside
+  WIB needs it (WP-17, D-043 Q-4).
 - **Pause** a job with `SCHEDULER_PAUSED_JOBS=name,name` and a restart of
   the scheduler container (SC-7): its ticks are recorded as `paused`.
   `SCHEDULER_CRON_OVERRIDES=name=spec;name=spec` changes a spec (for
@@ -282,6 +291,7 @@ Alembic revision `0b4656e6c1bd`, which backfilled every existing account as
 | `POST /admin/users/{id}/suspend` | admin | active → suspended |
 | `POST /admin/users/{id}/reactivate` | admin | suspended → active |
 | `POST /admin/users/{id}/reset-password` | admin | new one-time `temporary_password`; the user must change it |
+| `PATCH /admin/users/{id}` | admin | `full_name`, `email`, `id_number` with the Add user rules (A-3, D-043 Q-b); `422` at `body.email` / `body.id_number` "Already used by another account"; nothing else changes |
 | `PATCH /admin/users/{id}/role` | admin | `role`; guarded (see below), no status change and no audit columns |
 | `POST /admin/users/import/validate` | admin | dry run of a CSV import (`csv`, columns `full_name,email,id,role` and an optional `password`): the verdict on every row (`password_from_file`, never the password), nothing created |
 | `POST /admin/users/import` | admin | creates the rows that pass; `created`, `skipped`, one-time `passwords`, and the same per-row verdicts |
@@ -310,11 +320,20 @@ always the number of rows).
 
 A role change runs under the same advisory lock as a status change and is
 refused with a `409` when it would demote the caller themselves, take the
-last active admin out of the admin role, make a teacher who owns classes a
-student, or move an enrolled student to another role; the message says how
-many classes stand in the way. Asking for the role the account already has
-writes nothing and answers `200`. Teacher → admin is allowed even with
-classes: an admin manages every class.
+last active admin out of the admin role, or change the role of an account
+with data in a class (PRD FIELDS, D-043 Q-6): one that owns a class, is
+enrolled in one, or has a chat in one; the message says which and how many
+("The role cannot change: this user has data in a class (2 classes
+owned)."). Asking for the role the account already has writes nothing and
+answers `200`.
+
+An email or ID number is used once across every account, deleted ones
+included: register, setup, Add user, the import and the edit compare the
+email exactly and the ID ignoring case, and answer `422` located at the
+field (`service.FieldErrors`). Migration `00003` made the ID unique
+(`uq_users_id_number` on `lower(id_number)`), suffixing older duplicates.
+Suspending a teacher who owns classes is refused with the class names (up
+to five, then "and N more").
 
 ## Tutor agents
 
@@ -338,8 +357,14 @@ prompt word for word.
 - **Make default** shares the agent. **Delete** refuses the default, and
   an agent tasks still use (`409`, with the count: give those tasks
   another agent first).
-- A task may name a shared agent, its teacher's own private one, or any
-  agent for an admin; otherwise `404 "Tutor agent not found."`.
+- A task may name a shared agent or a private one of the **class's owner**,
+  whoever edits it (an admin included); otherwise `404 "Tutor agent not
+  found."` (T-8, WP-17).
+- **Names are unique per scope** (WP-17, migration `00004`, ignoring case
+  and outer spaces): among Shared agents `409` "An agent with this name
+  already exists.", among one teacher's Private agents `409` "You already
+  have an agent with this name." A duplicate is `"<name> (copy)"`, then
+  `" (2)"`, `" (3)"`; a class copy names its agents the same way.
 - **Teachers** write only their own **Private** agents under `/agents`
   (PRD T-15, D-025); an admin calling those routes gets `403` and uses
   `/admin/agents`. Admin agents are always Shared.
@@ -352,7 +377,7 @@ prompt word for word.
 | `DELETE /admin/agents/{id}` | admin | `204`; `409` for the default or an agent in use |
 | `POST /admin/agents/{id}/default` | admin | makes it the default (and shared); returns the list |
 | `POST /admin/agents/{id}/duplicate` | admin | `"<name> (copy)"`, shared, owned by the admin |
-| `GET /agents` | teacher, admin | what the user may attach to a task: shared and own (every agent for an admin) |
+| `GET /agents?class_id=` | teacher, admin | what the user may attach to a task: shared and own (every agent for an admin); with `class_id`, shared and the class owner's private ones (`403` for a class the user does not manage) |
 | `POST /agents` | teacher | same body as the admin form; a **Private** agent owned by the teacher (PRD T-15, D-025) |
 | `PUT /agents/{id}` | teacher | edits the teacher's own Private agent; another teacher's is `404`, a Shared one `403` "Only an admin can change a Shared agent." |
 | `DELETE /agents/{id}` | teacher | `204`; same `404` / `403`, `409` while a task uses it |
@@ -373,6 +398,15 @@ the copy in the student's class.
 - **State** is derived, never stored: **Upcoming** before the start date,
   **Active** from the start to the end date (inclusive), **Ended** after,
   on the school day in Asia/Jakarta.
+- **Ended is read only for its teacher** (CLS-STATE, WP-17,
+  `ClassService.checkEditable`): tasks, task images, files, student removal
+  and the class delete answer `403` "This class has ended. You can only
+  extend its end date."; an update may only move the end date later.
+  Reading, the Chats tab and ICAP revision stay open. Admins are exempt.
+- **Reassigning a class** to another teacher copies the Private agents of
+  other owners its tasks use into the new owner's Private agents, and
+  relinks the tasks (WP-17), so every task's agent stays Shared or the
+  owner's.
 - **Invitation codes** (PRD C-1–C-4): 8 characters from `A–Z` and `2–9`
   without `O` and `I`; valid 10 minutes; asking again returns the same
   code while it is valid, `renew` replaces it; an Ended class gets none
@@ -462,7 +496,7 @@ the copy in the student's class.
 | `GET/POST /admin/classes/{id}/tasks`, `PUT/DELETE /admin/tasks/{id}` | admin | tasks newest first with `agent_name` and `chats_count`; body `title`, `description`, `due_date`, `agent_id` |
 | `GET/POST /admin/classes/{id}/materials` | admin | list; upload one multipart `file` (`201`) |
 | `GET /admin/materials/{id}/download`, `DELETE /admin/materials/{id}` | admin | the stored file; delete it |
-| `GET /admin/classes/{id}/students`, `DELETE …/students/{student_id}` | admin | enrolled students with `chats_count`; remove one |
+| `GET /admin/classes/{id}/students`, `DELETE …/students/{student_id}` | admin | enrolled students with their account `status` and `chats_count`; remove one |
 | `POST /classes/`, `GET /classes/`, `GET/PUT/DELETE /classes/{id}` | teacher (own), admin | the same class fields; a teacher is the owner |
 | `GET /classes/school?state=&q=` | teacher, admin | every school class as a card (PRD T-1), with `mine` when the viewer manages it (T-2) |
 | `POST /classes/{id}/copy` | teacher, admin | copy any class (above); `201` with the new class's card; `404` unknown class, `409` name taken, `403` a teacher naming another owner |
@@ -473,6 +507,12 @@ the copy in the student's class.
 | `POST /enrollments/join` | student | `{"code": "..."}`; the only way into a class (D-007: there is no enrol-by-class-ID route) |
 | `POST /classes/{class_id}/task-images` | teacher (own), admin | one multipart `file`; `201 {id, url}`. Under `/classes`, not `/admin`, so the owning teacher's editor can use it too |
 | `GET /task-images/{id}` | class admin, owner, enrolled student | the image, `Cache-Control: private, immutable`, `nosniff` |
+
+A chat counts as **started** once its student has sent a message (S-8,
+T-9, WP-17): "Chats (n)", the class Chats tab, the student's My chats and
+dashboard, the teacher and admin dashboards and the admin catalog counts
+all skip a chat with no student message (`repository.hasMessage`);
+"started in the last 7 days" dates a chat by its first student message.
 
 ## ICAP classification (PRD I-1..I-10, JOB, REV; WP-6, D-028)
 
@@ -517,9 +557,14 @@ classifier and its `/analytics/*/classifications` routes are gone
 | `GET /admin/settings` | admin | `general` (the literacy gate, read only: it is saved through `PUT /admin/settings/literacy`, D-035), `web` (below), `chat` (`connection_id`, `model`, `temperature`, `max_tokens`, `multimodal`), `icap` and `essay` (`connection_id`, `model`, `prompt`, `version`, `default_prompt`) |
 | `PUT /admin/settings` | admin | any of `chat`, `icap`, `essay`, `web`; a section left out stays. Temperature 0–1, max tokens 256–8,192, a connection needs a model ID (≤ 200) and the other way round, a prompt 1–20,000 characters; `422` with the PRD's message. A changed prompt becomes its next version; one `settings_audit` row lists the changed fields |
 | `GET /admin/ai-connections` | admin | `connections`: `id`, `name`, `type` (`openai`, `gemini`, `claude`, `openrouter`, `compatible`), `base_url`, `key_mask`, `status` (`connected`, `unreachable`, `not_tested`), `status_message`, `tested_at`, `used_by` |
-| `POST /admin/ai-connections`, `PUT /admin/ai-connections/{id}` | admin | `type`, `name` (unique ignoring case, ≤ 60), `api_key` (required on create except `compatible`; blank on edit keeps it), `base_url` (blank = the type's default; `https://` unless the host is in `LLM_INTERNAL_HOSTS`). A new type, key or address is Not tested again |
+| `POST /admin/ai-connections`, `PUT /admin/ai-connections/{id}` | admin | `type`, `name` (unique ignoring case, ≤ 60), `api_key` (required on create except `compatible`; blank on edit keeps it), `base_url` (blank = the type's default; `https://` unless the host is in `LLM_INTERNAL_HOSTS`). A new type, key or address is Not tested again; on a connection a job uses it is tested on save (PRD flow 9, D-043 Q-3): a failed test saves nothing (`409` with the reason and the jobs it still serves) |
 | `DELETE /admin/ai-connections/{id}` | admin | `204`; `409 {"detail": {"message", "used_by"}}` while a job uses it |
 | `POST /admin/ai-connections/{id}/test` | admin | lists the provider's models (OpenRouter: `/models/user`, which checks the key) and stores `Responded in N ms` or why it failed |
+
+Only a tested connection serves models (PRD flow 9, D-043 Q-c): `PUT
+/admin/settings` refuses a newly chosen connection that is not `connected`
+(`422` "Test this connection first. Only a connection that passed its test
+can serve models."); a job keeps a connection it already had.
 
 The tutor reads the Chat model on every reply (`AISettingsService.ChatTarget`);
 with none set the reply fails with `502` (the chat shows its send-failed
@@ -580,9 +625,10 @@ nothing, so tests need no wiring.
   slowed.
 - **One row per event.** Each event is its own `analytics:event` task on
   the `low` queue (ID `analytics_event:<event_id>`, kept 10 minutes,
-  5 retries, 10 s). The worker re-validates it and inserts it with
-  `ON CONFLICT (event_id) DO NOTHING`; a bad payload is dropped, not
-  retried, and a write that fails on the last try is dropped.
+  3 retries as the PRD's diagram says (p.36, D-043), 10 s). The worker
+  re-validates it and inserts it with `ON CONFLICT (event_id) DO
+  NOTHING`; a bad payload is dropped, not retried, and a write that fails
+  on the last try is archived in Asynq.
 - **No content.** A property must be in the event's catalog entry with
   its type; a property named like content (`reason`, `prompt`) must have a
   closed set of codes (`events.Codes`). Message text, answers, reasons,

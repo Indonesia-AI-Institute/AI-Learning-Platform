@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { MoreHorizontal } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -12,6 +13,7 @@ import { ApproveDialog } from "@/components/admin/ApproveDialog";
 import { TemporaryPasswordDialog } from "@/components/admin/TemporaryPasswordDialog";
 import { useUserAdmin } from "@/hooks/useUserAdmin";
 import { getErrorMessage } from "@/lib/errors";
+import { catalogService } from "@/services/catalog.service";
 import type { StatusAction } from "@/services/admin.service";
 import type { UserWithPassword } from "@/types/admin.types";
 import type { User } from "@/types/auth.types";
@@ -67,6 +69,13 @@ function confirmation(user: User, action: UserAction) {
         description: "They are signed out at once and cannot sign in until an admin reactivates the account. Their data is kept.",
         destructive: true,
       };
+    // A-3: reactivating asks first too (PRD p.16: each action has a modal).
+    case "reactivate":
+      return {
+        title: `Reactivate ${user.full_name}?`,
+        description: "They can sign in again with the same data.",
+        destructive: false,
+      };
     case "reset-password":
       return {
         title: `Reset ${user.full_name}'s password?`,
@@ -76,6 +85,17 @@ function confirmation(user: User, action: UserAction) {
     default:
       return null;
   }
+}
+
+// PRD AS-3 (R-3): suspending a teacher who owns classes is blocked and
+// "the modal lists them". The classes come from the admin class list.
+function useOwnedClasses(user: User | null) {
+  const teacher = user?.role === "teacher" ? user : null;
+  return useQuery({
+    queryKey: ["adminClasses", "owner", teacher?.id],
+    queryFn: async () => (await catalogService.listClasses()).filter((c) => c.owner.id === teacher!.id).map((c) => c.name),
+    enabled: !!teacher,
+  });
 }
 
 // Runs account actions for a list of users: the confirmation, the call,
@@ -110,6 +130,17 @@ export function useUserActionFlow() {
 
   const pending = changeStatus.isPending || resetPassword.isPending;
   const c = confirming ? confirmation(confirming.user, confirming.action) : null;
+  const suspending = confirming?.action === "suspend" ? confirming.user : null;
+  const owned = useOwnedClasses(suspending);
+  const blocked = !!suspending && (owned.data?.length ?? 0) > 0;
+  const description = blocked && suspending ? (
+    <>
+      {suspending.full_name} owns these classes. Reassign them to another teacher before suspending the account.
+      <ul aria-label="Classes owned" className="mt-2 list-disc pl-5 text-foreground">
+        {owned.data!.map((name) => <li key={name}>{name}</li>)}
+      </ul>
+    </>
+  ) : c?.description;
 
   const dialogs = (
     <>
@@ -118,10 +149,11 @@ export function useUserActionFlow() {
           open
           onOpenChange={(open) => { if (!open && !pending) setConfirming(null); }}
           title={c.title}
-          description={c.description}
+          description={description}
           confirmLabel={LABELS[confirming.action]}
           destructive={c.destructive}
           pending={pending}
+          confirmDisabled={blocked || (!!suspending && owned.isLoading)}
           onConfirm={() => perform(confirming.user, confirming.action)}
         />
       )}

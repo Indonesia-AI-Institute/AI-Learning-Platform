@@ -39,6 +39,10 @@ const (
 	MsgConnGone      = "That connection no longer exists. Choose another one."
 	MsgPromptEmpty   = "The prompt cannot be empty."
 	MsgPromptLen     = "The prompt can be at most 20,000 characters."
+	// MsgConnNotTested refuses a newly chosen connection that has not
+	// passed its test (PRD flow 9: "Only a tested connection can serve
+	// models"; WP-17, D-043 Q-c).
+	MsgConnNotTested = "Test this connection first. Only a connection that passed its test can serve models."
 )
 
 // MsgNoChatModel is logged when a tutor reply cannot be sent; the student
@@ -64,6 +68,7 @@ var aiInputMsgs = map[string]bool{
 	MsgConnName: true, MsgConnNameLen: true, MsgConnNameTaken: true, MsgConnKey: true, MsgConnBase: true,
 	MsgConnBaseURL: true, MsgConnHTTPS: true, MsgTemperature: true, MsgMaxTokens: true, MsgModelID: true,
 	MsgModelIDLen: true, MsgChooseConn: true, MsgConnGone: true, MsgPromptEmpty: true, MsgPromptLen: true,
+	MsgConnNotTested: true,
 }
 
 // IsAISettingsInputError reports whether msg refuses what the admin wrote
@@ -309,17 +314,37 @@ func (s *AISettingsService) UpdateConnection(ctx context.Context, admin *model.U
 		c.KeyMask = &mask
 		fields = append(fields, "api_key")
 	}
-	// A new type, key or address has not been tested (PRD p.31).
+	st, err := s.repo.Settings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	// A new type, key or address has not been tested (PRD p.31). A
+	// connection a model uses is tested on save (flow 9, D-043 plan Q-3):
+	// a failure keeps the old values serving and saves nothing.
 	if slices.ContainsFunc(fields, func(f string) bool { return f != "name" }) {
-		msg := "Not tested since the last change"
-		c.Status, c.StatusMessage, c.TestedAt = model.ConnNotTested, &msg, nil
+		if used := usedBy(c.ID, st); len(used) > 0 {
+			t := llm.Target{Type: in.Type, BaseURL: base, APIKey: key}
+			if key == "" && c.APIKeyEnc != nil {
+				if t.APIKey, err = s.box.Open(c.APIKeyEnc); err != nil {
+					return nil, err
+				}
+			}
+			took, err := s.test(ctx, t)
+			if err != nil {
+				log.Warn().Err(err).Str("connection", c.Name).Msg("ai_connection.edit_test_failed")
+				return nil, conflictErr(fmt.Sprintf("The test failed, so the change was not saved: %s. %s still serves %s.",
+					strings.TrimSuffix(llm.TestFailure(err, base), "."), c.Name, joinAnd(used)))
+			}
+			msg, now := fmt.Sprintf("Responded in %d ms", took.Milliseconds()), s.now()
+			c.Status, c.StatusMessage, c.TestedAt = model.ConnConnected, &msg, &now
+			fields = append(fields, "test")
+		} else {
+			msg := "Not tested since the last change"
+			c.Status, c.StatusMessage, c.TestedAt = model.ConnNotTested, &msg, nil
+		}
 	}
 	c.Name, c.Type, c.BaseURL, c.UpdatedBy, c.UpdatedAt = name, in.Type, base, &admin.ID, s.now()
 	if err := s.repo.UpdateConnection(ctx, c, repository.Audit{Actor: &admin.ID, Area: model.AuditConnection, Subject: &c.Name, Fields: fields}); err != nil {
-		return nil, err
-	}
-	st, err := s.repo.Settings(ctx)
-	if err != nil {
 		return nil, err
 	}
 	return &ConnectionView{AIConnection: *c, UsedBy: usedBy(c.ID, st)}, nil
@@ -494,8 +519,11 @@ type SettingsInput struct {
 }
 
 // checkJob validates a job's connection and model: both or neither, a
-// connection that exists, a model ID of 1 to 200 characters.
-func (s *AISettingsService) checkJob(ctx context.Context, conn *uuid.UUID, mdl *string) (*uuid.UUID, *string, error) {
+// connection that exists, a model ID of 1 to 200 characters. A connection
+// newly chosen (not current) must have passed its test (flow 9); one the
+// job already has is not checked again, so saving another section never
+// fails because of it.
+func (s *AISettingsService) checkJob(ctx context.Context, conn *uuid.UUID, mdl *string, current *uuid.UUID) (*uuid.UUID, *string, error) {
 	var m *string
 	if mdl != nil {
 		if t := strings.TrimSpace(*mdl); t != "" {
@@ -520,6 +548,9 @@ func (s *AISettingsService) checkJob(ctx context.Context, conn *uuid.UUID, mdl *
 	}
 	if c == nil {
 		return nil, nil, valueErr(MsgConnGone)
+	}
+	if !sameConn(conn, current) && c.Status != model.ConnConnected {
+		return nil, nil, valueErr(MsgConnNotTested)
 	}
 	return conn, m, nil
 }
@@ -563,7 +594,7 @@ func (s *AISettingsService) Save(ctx context.Context, admin *model.User, in Sett
 		if c.MaxTokens < MinMaxTokens || c.MaxTokens > MaxMaxTokens {
 			return nil, valueErr(MsgMaxTokens)
 		}
-		conn, mdl, err := s.checkJob(ctx, c.ConnectionID, c.Model)
+		conn, mdl, err := s.checkJob(ctx, c.ConnectionID, c.Model, jobs.ChatConnectionID)
 		if err != nil {
 			return nil, err
 		}
@@ -588,7 +619,7 @@ func (s *AISettingsService) Save(ctx context.Context, admin *model.User, in Sett
 		if p.in == nil {
 			continue
 		}
-		conn, mdl, err := s.checkJob(ctx, p.in.ConnectionID, p.in.Model)
+		conn, mdl, err := s.checkJob(ctx, p.in.ConnectionID, p.in.Model, *p.conn)
 		if err != nil {
 			return nil, err
 		}

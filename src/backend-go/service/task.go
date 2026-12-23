@@ -125,13 +125,14 @@ func NewTaskService(tasks repository.TaskRepository, classes repository.ClassRep
 	return &TaskService{tasks: tasks, classes: classes, enrollments: enrollments, agents: agents, now: utils.Now}
 }
 
-// checkAgent refuses a tutor agent the user may not attach (a private agent
-// of someone else's, or one that does not exist) as not found.
-func (s *TaskService) checkAgent(ctx context.Context, user *model.User, id uuid.UUID) error {
+// checkAgent refuses a tutor agent the class's tasks may not use (a
+// Private agent of anyone but the class owner, or one that does not
+// exist) as not found.
+func (s *TaskService) checkAgent(ctx context.Context, class *model.Class, id uuid.UUID) error {
 	if s.agents == nil {
 		return nil
 	}
-	return s.agents.CheckUsable(ctx, user, id)
+	return s.agents.CheckUsable(ctx, class.OwnerID, id)
 }
 
 // class loads a class and checks the user may read its tasks: manage it,
@@ -164,10 +165,14 @@ func (s *TaskService) Create(ctx context.Context, user *model.User, classID uuid
 	if !user.ManagesClasses() {
 		return nil, permissionErr("Only teachers can create tasks.")
 	}
-	if _, err := s.class(ctx, user, classID, true); err != nil {
+	class, err := s.class(ctx, user, classID, true)
+	if err != nil {
 		return nil, err
 	}
-	if err := s.checkAgent(ctx, user, in.AgentID); err != nil {
+	if err := checkEditable(user, class, s.now()); err != nil {
+		return nil, err
+	}
+	if err := s.checkAgent(ctx, class, in.AgentID); err != nil {
 		return nil, err
 	}
 	desc, images, err := s.clean(ctx, classID, nil, in.Description)
@@ -289,6 +294,9 @@ func (s *TaskService) Update(ctx context.Context, user *model.User, id uuid.UUID
 	if err != nil {
 		return nil, err
 	}
+	if err := checkEditable(user, class, s.now()); err != nil {
+		return nil, err
+	}
 	// PRD p.35 edit conflict (WP-13, D-041 Q-4): a form that says when it
 	// loaded the task is refused if anyone saved it since; checked here
 	// and again in the UPDATE itself.
@@ -298,7 +306,7 @@ func (s *TaskService) Update(ctx context.Context, user *model.User, id uuid.UUID
 		return nil, conflictErr(MsgTaskChanged)
 	}
 	if agentID, ok := fields["agent_id"].(uuid.UUID); ok && agentID != t.AgentID {
-		if err := s.checkAgent(ctx, user, agentID); err != nil {
+		if err := s.checkAgent(ctx, class, agentID); err != nil {
 			return nil, err
 		}
 	}
@@ -349,8 +357,11 @@ func (s *TaskService) Update(ctx context.Context, user *model.User, id uuid.UUID
 // Delete removes the task with its chats and images (the schema's
 // cascades), then the images' objects.
 func (s *TaskService) Delete(ctx context.Context, user *model.User, id uuid.UUID) error {
-	t, _, err := s.Owned(ctx, user, id)
+	t, class, err := s.Owned(ctx, user, id)
 	if err != nil {
+		return err
+	}
+	if err := checkEditable(user, class, s.now()); err != nil {
 		return err
 	}
 	var keys []string

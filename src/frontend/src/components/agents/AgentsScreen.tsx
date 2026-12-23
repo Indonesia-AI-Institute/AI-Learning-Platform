@@ -200,7 +200,7 @@ export function AgentsScreen({ scope }: { scope: AgentScope }) {
 
   const { data: agents, isLoading, isError } = useQuery({
     queryKey: scope === "admin" ? ["adminAgents"] : ["usableAgents"],
-    queryFn: scope === "admin" ? agentService.list : agentService.usable,
+    queryFn: scope === "admin" ? agentService.list : () => agentService.usable(),
     enabled: allowed,
   });
 

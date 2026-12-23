@@ -86,7 +86,18 @@ func (r *classRepository) ListByIDs(ctx context.Context, ids []uuid.UUID) ([]mod
 
 func (r *classRepository) Update(ctx context.Context, c *model.Class, fields map[string]any) error {
 	if len(fields) > 0 {
-		if err := r.db.WithContext(ctx).Model(&model.Class{}).Where("id = ?", c.ID).Updates(fields).Error; err != nil {
+		err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+			if err := tx.Model(&model.Class{}).Where("id = ?", c.ID).Updates(fields).Error; err != nil {
+				return err
+			}
+			// A new owner gets copies of the Private agents the tasks use
+			// (D-043 Q-f), in the same transaction as the move.
+			if owner, ok := fields["owner_id"].(uuid.UUID); ok && owner != c.OwnerID {
+				return copyAgentsForOwner(tx, c.ID, owner)
+			}
+			return nil
+		})
+		if err != nil {
 			return err
 		}
 	}

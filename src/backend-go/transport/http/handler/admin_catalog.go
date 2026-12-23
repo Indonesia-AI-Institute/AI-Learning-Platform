@@ -422,7 +422,7 @@ func (h *CatalogHandler) RemoveStudent(c echo.Context) error {
 	if err := errs.Err(); err != nil {
 		return err
 	}
-	if err := h.svc.RemoveStudent(c.Request().Context(), classID, studentID); err != nil {
+	if err := h.svc.RemoveStudent(c.Request().Context(), middleware.CurrentUser(c), classID, studentID); err != nil {
 		return serviceError(err, http.StatusNotFound)
 	}
 	return c.NoContent(http.StatusNoContent)

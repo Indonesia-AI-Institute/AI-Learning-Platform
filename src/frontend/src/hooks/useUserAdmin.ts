@@ -2,7 +2,7 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { adminService, type StatusAction } from "@/services/admin.service";
-import type { CreateUserRequest } from "@/types/admin.types";
+import type { CreateUserRequest, EditUserRequest } from "@/types/admin.types";
 import type { UserRole } from "@/types/auth.types";
 
 // The admin's account actions. Each one changes both the user lists and the
@@ -45,6 +45,11 @@ export function useUserAdmin() {
     onSuccess: refresh,
   });
 
+  const editUser = useMutation({
+    mutationFn: ({ userId, data }: { userId: string; data: EditUserRequest }) => adminService.editUser(userId, data),
+    onSuccess: refresh,
+  });
+
   const createUser = useMutation({
     mutationFn: (data: CreateUserRequest) => adminService.createUser(data),
     onSuccess: refresh,
@@ -64,5 +69,5 @@ export function useUserAdmin() {
     onSettled: refresh,
   });
 
-  return { changeStatus, approve, resetPassword, changeRole, createUser, validateImport, importUsers };
+  return { changeStatus, approve, resetPassword, changeRole, createUser, editUser, validateImport, importUsers };
 }

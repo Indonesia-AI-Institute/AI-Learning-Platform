@@ -10,9 +10,11 @@ export const agentService = {
     return response.data;
   },
 
-  // What the current user may attach to a task, default first.
-  usable: async (): Promise<TutorAgent[]> => {
-    const response = await api.get<TutorAgent[]>("/agents");
+  // What the current user may attach to a task, default first. With a
+  // class, what that class's owner may attach (T-8, WP-17): an admin
+  // editing a teacher's task sees the teacher's Private agents, not their own.
+  usable: async (classId?: string): Promise<TutorAgent[]> => {
+    const response = await api.get<TutorAgent[]>("/agents", { params: classId ? { class_id: classId } : undefined });
     return response.data;
   },
 

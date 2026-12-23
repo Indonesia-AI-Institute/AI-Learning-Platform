@@ -18,7 +18,7 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { useAgentWebTools, useTutorAgents } from "@/hooks/useTutorAgents";
 import {
-  AGENT_SECTIONS, AGENT_VARIABLES, insertAt, previewPrompt, visibilityNote, type AgentScope, type AgentSection,
+  AGENT_SECTIONS, AGENT_VARIABLES, agentNameTaken, insertAt, previewPrompt, visibilityNote, type AgentScope, type AgentSection,
 } from "@/lib/agents";
 import { getErrorMessage } from "@/lib/errors";
 import { cn } from "@/lib/utils";
@@ -114,7 +114,13 @@ function AgentFormBody({ mode, agent, scope, close }: {
 
   const onSubmit = (values: Values) => {
     const data = { ...values, description: values.description || null };
-    const done = { onSuccess: close };
+    const done = {
+      onSuccess: close,
+      onError: (err: unknown) => {
+        const taken = agentNameTaken(err);
+        if (taken) form.setError("name", { message: taken });
+      },
+    };
     if (mode === "edit" && agent) update.mutate({ id: agent.id, data }, done);
     else create.mutate(data, done);
   };
@@ -259,7 +265,7 @@ function AgentFormBody({ mode, agent, scope, close }: {
 
         <p className="rounded-md bg-accent px-2.5 py-2 text-xs leading-normal text-accent-foreground">{visibility}</p>
 
-        {mutation.error && (
+        {mutation.error && !agentNameTaken(mutation.error) && (
           <Alert variant="error">{getErrorMessage(mutation.error, "The agent could not be saved.")}</Alert>
         )}
         <div className="mt-1 flex justify-end gap-2">

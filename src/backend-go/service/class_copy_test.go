@@ -19,14 +19,16 @@ import (
 // fakeCopies serves a source per class and records inserted copies; an
 // insert also stores the new class, as the real one does.
 type fakeCopies struct {
+	ownerNames map[string]bool
 	classes    *fakeClasses
 	sources    map[uuid.UUID]*repository.CopySource
 	inserted   []*repository.ClassCopy
 	failInsert error
 }
 
-func (f *fakeCopies) Source(_ context.Context, classID uuid.UUID) (*repository.CopySource, error) {
+func (f *fakeCopies) Source(_ context.Context, classID, _ uuid.UUID) (*repository.CopySource, error) {
 	if s, ok := f.sources[classID]; ok {
+		s.OwnerNames = f.ownerNames
 		return s, nil
 	}
 	return &repository.CopySource{Agents: map[uuid.UUID]model.TutorAgent{}}, nil
@@ -212,19 +214,30 @@ func TestCopyClassAgents(t *testing.T) {
 		by         func(w *copyWorld) *model.User
 		owner      func(w *copyWorld) *uuid.UUID
 		wantCopies int
+		ownerHas   []string // the new owner's Private agent names
+		wantSuffix string
 	}{
 		{"colleague gets a copy of the Private agent", func(w *copyWorld) *model.User { return w.teacher() },
-			func(*copyWorld) *uuid.UUID { return nil }, 1},
+			func(*copyWorld) *uuid.UUID { return nil }, 1, nil, ""},
 		{"admin copying for another teacher copies it too", func(*copyWorld) *model.User { return admin },
-			func(w *copyWorld) *uuid.UUID { id := w.teacher().ID; return &id }, 1},
+			func(w *copyWorld) *uuid.UUID { id := w.teacher().ID; return &id }, 1, nil, ""},
 		{"admin copying for the same owner keeps it", func(*copyWorld) *model.User { return admin },
-			func(w *copyWorld) *uuid.UUID { return &w.owner.ID }, 0},
+			func(w *copyWorld) *uuid.UUID { return &w.owner.ID }, 0, nil, ""},
 		{"the owner copying their class keeps it", func(w *copyWorld) *model.User { return w.owner },
-			func(*copyWorld) *uuid.UUID { return nil }, 0},
+			func(*copyWorld) *uuid.UUID { return nil }, 0, nil, ""},
+		{"a name the new owner has gets (2)", func(w *copyWorld) *model.User { return w.teacher() },
+			func(*copyWorld) *uuid.UUID { return nil }, 1, []string{"PRIVATE"}, " (2)"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			w := newCopyWorld(t)
+			if c.ownerHas != nil {
+				w.copies.ownerNames = map[string]bool{}
+				for _, n := range c.ownerHas {
+					w.copies.ownerNames[model.AgentNameKey(n)] = true
+				}
+				w.copies.ownerNames[model.AgentNameKey(w.private.Name)] = true
+			}
 			got, err := w.svc.Copy(context.Background(), c.by(w), w.source.ID, copyIn("Copy of Physics 11-A", c.owner(w)))
 			if err != nil {
 				t.Fatal(err)
@@ -237,7 +250,7 @@ func TestCopyClassAgents(t *testing.T) {
 			if c.wantCopies == 1 {
 				a := ins.Agents[0]
 				if a.IsShared || a.IsDefault || a.OwnerID == nil || *a.OwnerID != got.OwnerID || a.ID == w.private.ID ||
-					a.Name != w.private.Name || a.Persona != w.private.Persona || a.Guardrails != w.private.Guardrails ||
+					a.Name != w.private.Name+c.wantSuffix || a.Persona != w.private.Persona || a.Guardrails != w.private.Guardrails ||
 					!a.WebSearch || !a.WebFetch {
 					t.Fatalf("agent copy %+v", a)
 				}

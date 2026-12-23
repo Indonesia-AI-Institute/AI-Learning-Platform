@@ -39,3 +39,32 @@ describe("ChatTaskPanel (PRD S-10)", () => {
     expect(screen.getByText("Inclined planes")).toBeInTheDocument();
   });
 });
+
+// Below lg there is no room beside the chat (WP-17): the rail opens the
+// panel over it, and Escape or Hide closes it with focus back on the rail.
+describe("ChatTaskPanel below lg (NFR tablet width)", () => {
+  const narrow = (fn: () => Promise<void>) => async () => {
+    const real = window.matchMedia;
+    window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+    try { await fn(); } finally { window.matchMedia = real; }
+  };
+  const cases: { name: string; close: (user: ReturnType<typeof userEvent.setup>) => Promise<void> }[] = [
+    { name: "Escape closes it", close: (user) => user.keyboard("{Escape}") },
+    { name: "Hide closes it", close: (user) => user.click(screen.getByRole("button", { name: "Hide task info" })) },
+  ];
+  for (const c of cases) {
+    it(c.name, narrow(async () => {
+      const user = userEvent.setup();
+      render(<ChatTaskPanel open={false} onToggle={() => { throw new Error("not on a narrow screen"); }} task={task}
+        className="Physics 11-A" teacher="Hendra Wijaya" messages={8} startedAt="2026-12-10T03:02:00Z" />);
+      const rail = screen.getByRole("button", { name: "Show task info" });
+      await user.click(rail);
+      const dialog = screen.getByRole("dialog", { name: "Task info" });
+      expect(dialog).toHaveTextContent("Inclined planes");
+      expect(screen.getByRole("button", { name: "Hide task info" })).toHaveFocus();
+      await c.close(user);
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(rail).toHaveFocus();
+    }));
+  }
+});

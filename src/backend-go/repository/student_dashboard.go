@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/google/uuid"
@@ -67,7 +68,8 @@ func (r *studentDashboardRepository) Tasks(ctx context.Context, studentID uuid.U
 	var out []StudentTaskRow
 	err := r.db.WithContext(ctx).Table("enrollments AS e").
 		Select(`t.id, t.title, c.id AS class_id, c.name AS class_name, t.due_date,
-			EXISTS (SELECT 1 FROM chat_sessions s WHERE s.task_id = t.id AND s.student_id = e.student_id) AS started`).
+			EXISTS (SELECT 1 FROM chat_sessions s WHERE s.task_id = t.id AND s.student_id = e.student_id
+				AND `+fmt.Sprintf(hasMessage, "s")+`) AS started`).
 		Joins("JOIN classes c ON c.id = e.class_id").
 		Joins("JOIN tasks t ON t.class_id = c.id AND t.is_active").
 		Where("e.student_id = ?", studentID).
@@ -86,7 +88,7 @@ func (r *studentDashboardRepository) RecentChats(ctx context.Context, studentID 
 		// Only classes the student is still in: a removed student's old
 		// chats are not theirs to open from here.
 		Joins("JOIN enrollments e ON e.class_id = c.id AND e.student_id = s.student_id").
-		Where("s.student_id = ?", studentID).
+		Where("s.student_id = ? AND "+fmt.Sprintf(hasMessage, "s"), studentID).
 		Order("s.updated_at DESC, s.id").Limit(limit).Scan(&out).Error
 	return out, err
 }

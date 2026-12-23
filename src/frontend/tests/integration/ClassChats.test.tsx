@@ -250,3 +250,92 @@ describe("ChatReviewDialog", () => {
     expect(await within(dialog).findByText("Access denied.")).toBeInTheDocument();
   });
 });
+
+// CLS-STATE (WP-17): an Ended class is read only for its teacher, who can
+// still review chats and extend the end date; admins keep every control.
+describe("ClassDetailScreen, ended class", () => {
+  const NOTE = "This class has ended. You can read it, review chats and revise ICAP levels, and extend the end date.";
+  const student = {
+    student_id: "s-1", full_name: "Budi Santoso", email: "b@x.id", id_number: "2024-0042", status: "suspended",
+    enrolled_at: null, chats_count: 1, literacy_score: null, literacy_grading: false,
+  };
+  const cases = [
+    { name: "teacher, ended: locked with the note", scope: "teacher" as const, state: "ended", locked: true },
+    { name: "teacher, active: open", scope: "teacher" as const, state: "active", locked: false },
+    { name: "admin, ended: open", scope: "admin" as const, state: "ended", locked: false },
+  ];
+  for (const c of cases) {
+    it(c.name, async () => {
+      const base = c.scope === "admin" ? `${API}/admin/classes/k-1` : `${API}/classes/k-1`;
+      const me = c.scope === "admin" ? { ...TEACHER, id: "a-1", role: "admin" } : TEACHER;
+      server.use(
+        http.get(`${API}/auth/me`, () => HttpResponse.json(me)),
+        http.get(c.scope === "admin" ? base : `${base}/card`, () => HttpResponse.json({ ...klass, state: c.state })),
+        http.get(`${base}/students`, () => HttpResponse.json([student])),
+        http.get(`${base}/tasks`, () => HttpResponse.json([task])),
+        http.get(`${base}/materials`, () => HttpResponse.json([])),
+      );
+      const Wrapper = withQueryClient();
+      render(<Wrapper><ClassDetailScreen classId="k-1" scope={c.scope} /></Wrapper>);
+      expect(await screen.findByText("Budi Santoso")).toBeInTheDocument();
+      // A suspended student is marked on every scope (D-038 B).
+      expect(screen.getByText("Suspended")).toBeInTheDocument();
+
+      const controls = [
+        screen.getByRole("button", { name: "Delete class" }),
+        screen.getByRole("button", { name: "Remove Budi Santoso from class" }),
+      ];
+      const user = userEvent.setup();
+      await user.click(screen.getByRole("tab", { name: /Tasks/ }));
+      await screen.findByText("Inclined planes");
+      controls.push(
+        screen.getByRole("button", { name: "New task" }),
+        screen.getByRole("button", { name: "Edit Inclined planes" }),
+        screen.getByRole("button", { name: "Delete Inclined planes" }),
+      );
+      await user.click(screen.getByRole("tab", { name: /Materials/ }));
+      controls.push(await screen.findByRole("button", { name: "Upload materials" }));
+      for (const el of controls) {
+        if (c.locked) expect(el).toBeDisabled();
+        else expect(el).toBeEnabled();
+      }
+      if (c.locked) expect(screen.getByText(NOTE)).toBeInTheDocument();
+      else expect(screen.queryByText(NOTE)).toBeNull();
+      // Chats and Edit class (to extend the end date) stay open.
+      expect(screen.getByRole("tab", { name: /Chats/ })).toBeEnabled();
+      expect(screen.getByRole("button", { name: "Edit class" })).toBeEnabled();
+    });
+  }
+
+  it("lets the teacher only extend the end date", async () => {
+    let sent: unknown = null;
+    server.use(
+      http.get(`${API}/auth/me`, () => HttpResponse.json(TEACHER)),
+      http.get(`${API}/classes/k-1/card`, () => HttpResponse.json({ ...klass, state: "ended" })),
+      http.get(`${API}/classes/k-1/students`, () => HttpResponse.json([])),
+      http.get(`${API}/classes/k-1/tasks`, () => HttpResponse.json([])),
+      http.get(`${API}/classes/k-1/materials`, () => HttpResponse.json([])),
+      http.put(`${API}/classes/k-1`, async ({ request }) => { sent = await request.json(); return HttpResponse.json({ ...klass, end_date: "2027-01-31" }); }),
+      http.patch(`${API}/classes/k-1`, async ({ request }) => { sent = await request.json(); return HttpResponse.json({ ...klass, end_date: "2027-01-31" }); }),
+    );
+    const Wrapper = withQueryClient();
+    render(<Wrapper><ClassDetailScreen classId="k-1" scope="teacher" /></Wrapper>);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Edit class" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("You can only extend its end date.");
+    expect(within(dialog).getByLabelText("Class name")).toBeDisabled();
+    expect(within(dialog).getByLabelText("Description")).toBeDisabled();
+    expect(within(dialog).getByLabelText("Start date")).toBeDisabled();
+    const end = within(dialog).getByLabelText("End date");
+    expect(end).toBeEnabled();
+    // The same end date is not an extension.
+    await user.click(within(dialog).getByRole("button", { name: "Save changes" }));
+    expect(dialog).toHaveTextContent("Choose an end date after the current one.");
+    expect(sent).toBeNull();
+    await user.clear(end);
+    await user.type(end, "2027-01-31");
+    await user.click(within(dialog).getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(sent).toMatchObject({ name: "Physics 7A", start_date: "2026-07-13", end_date: "2027-01-31" }));
+  });
+});

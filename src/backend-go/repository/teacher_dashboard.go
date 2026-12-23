@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/google/uuid"
@@ -84,7 +85,7 @@ func (r *teacherDashboardRepository) ChatsSince(ctx context.Context, owner *uuid
 	q := r.db.WithContext(ctx).Table("chat_sessions AS s").
 		Joins("JOIN tasks t ON t.id = s.task_id").
 		Joins("JOIN classes c ON c.id = t.class_id").
-		Where("s.created_at >= ?", since)
+		Where(startedSince, since)
 	err := ownedBy(q, "c.owner_id", owner).Count(&n).Error
 	return n, err
 }
@@ -97,6 +98,7 @@ func (r *teacherDashboardRepository) RecentChats(ctx context.Context, owner *uui
 		Joins("JOIN tasks t ON t.id = s.task_id").
 		Joins("JOIN classes c ON c.id = t.class_id").
 		Joins("JOIN users u ON u.id = s.student_id AND NOT u.is_deleted").
+		Where(fmt.Sprintf(hasMessage, "s")).
 		Order("s.updated_at DESC, s.id").Limit(limit)
 	err := ownedBy(q, "c.owner_id", owner).Scan(&out).Error
 	return out, err

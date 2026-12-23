@@ -72,7 +72,7 @@ func (s *ClassCopyService) Copy(ctx context.Context, user *model.User, sourceID 
 	if err := s.classes.check(ctx, user, owner, in.ClassInput, nil); err != nil {
 		return nil, err
 	}
-	source, err := s.copies.Source(ctx, src.ID)
+	source, err := s.copies.Source(ctx, src.ID, owner)
 	if err != nil {
 		return nil, err
 	}
@@ -123,7 +123,8 @@ type copyPlan struct {
 // planCopy gives every copied row a new id. Agents: a task keeps a shared
 // agent or one the new owner already owns; any other agent (a Private
 // agent of the source owner, TS-2) is copied once as a Private agent of
-// the new owner, and every task that used it links that copy.
+// the new owner, under a name free among the new owner's agents (" (2)"
+// ..., D-043 Q-e), and every task that used it links that copy.
 // Instructions get the new image ids; nothing else in them changes, so
 // they stay as clean as CleanInstructions left them. The files are added
 // to the new class by the person copying (by), now.
@@ -131,6 +132,10 @@ func planCopy(src *repository.CopySource, owner, by uuid.UUID, now time.Time) *c
 	p := &copyPlan{ClassCopy: &repository.ClassCopy{}, imageSrc: map[uuid.UUID]string{}, materialSrc: map[uuid.UUID]string{}}
 
 	agentFor := map[uuid.UUID]uuid.UUID{}
+	taken := map[string]bool{}
+	for k := range src.OwnerNames {
+		taken[k] = true
+	}
 	for _, t := range src.Tasks {
 		if _, done := agentFor[t.AgentID]; done {
 			continue
@@ -140,8 +145,10 @@ func planCopy(src *repository.CopySource, owner, by uuid.UUID, now time.Time) *c
 			agentFor[t.AgentID] = t.AgentID
 			continue
 		}
+		name := model.UniqueAgentName(a.Name, taken)
+		taken[model.AgentNameKey(name)] = true
 		cp := model.TutorAgent{
-			ID: uuid.New(), Name: a.Name, Description: a.Description, Persona: a.Persona, Approach: a.Approach,
+			ID: uuid.New(), Name: name, Description: a.Description, Persona: a.Persona, Approach: a.Approach,
 			Guardrails: a.Guardrails, ResponseStyle: a.ResponseStyle, OwnerID: &owner,
 			WebSearch: a.WebSearch, WebFetch: a.WebFetch,
 			IsShared: false, IsDefault: false, CreatedAt: now, UpdatedAt: now,

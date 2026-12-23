@@ -146,6 +146,13 @@ export interface ChangeRoleRequest {
   role: UserRole;
 }
 
+/** An admin's edit of an account's details (A-3, D-043 Q-b). */
+export interface EditUserRequest {
+  full_name: string;
+  email: string;
+  id_number: string;
+}
+
 export interface CreateUserRequest {
   full_name: string;
   email: string;

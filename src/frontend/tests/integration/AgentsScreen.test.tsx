@@ -171,6 +171,22 @@ describe("AgentsScreen, admin", () => {
     });
   });
 
+  // WP-17: names are unique per scope; the 409 goes under Agent name.
+  it("shows a taken name under Agent name", async () => {
+    const user = userEvent.setup();
+    server.use(http.post(AGENTS_URL, () => HttpResponse.json({ detail: "An agent with this name already exists." }, { status: 409 })));
+    renderScreen();
+    await user.click(await screen.findByRole("button", { name: "New agent" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.type(within(dialog).getByLabelText("Agent name"), "Socratic tutor");
+    await user.type(within(dialog).getByLabelText(/1\. Persona/), "You ask.");
+    await user.click(within(dialog).getByRole("button", { name: "Create agent" }));
+    const name = within(dialog).getByLabelText("Agent name");
+    await waitFor(() => expect(name).toHaveAttribute("aria-invalid", "true"));
+    expect(dialog).toHaveTextContent("An agent with this name already exists.");
+    expect(within(dialog).queryByRole("alert")).toBeNull();
+  });
+
   it("previews the assembled prompt and opens View read-only", async () => {
     const user = userEvent.setup();
     renderScreen();

@@ -535,6 +535,8 @@ func TestSettingsSave(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			f := newAIFixture(t)
 			conn := f.add(t, "Main", llm.TypeOpenAI, "sk-original-1234")
+			// Tested: only such a connection can be chosen (flow 9).
+			f.repo.conns[0].Status = model.ConnConnected
 			f.repo.prompts = []model.AIPrompt{{Kind: model.PromptICAP, Version: 1, Text: "old icap"}, {Kind: model.PromptICAP, Version: 2, Text: "saved icap"}}
 			f.repo.audits = nil
 			s := state{f: f, conn: conn.ID}

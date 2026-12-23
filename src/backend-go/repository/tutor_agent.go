@@ -42,6 +42,10 @@ type TutorAgentRepository interface {
 	// is blocked while any task uses the agent). ErrDefaultAgent for the
 	// default, *AgentInUseError while tasks use it.
 	Delete(ctx context.Context, id uuid.UUID) error
+	// ScopeNames are the names (as model.AgentNameKey) of the agents in one
+	// visibility (PRD p.8): the Shared ones, or ownerID's Private ones;
+	// except (uuid.Nil for none) is left out.
+	ScopeNames(ctx context.Context, shared bool, ownerID, except uuid.UUID) (map[string]bool, error)
 }
 
 type tutorAgentRepository struct{ db *gorm.DB }
@@ -142,6 +146,67 @@ func (r *tutorAgentRepository) Delete(ctx context.Context, id uuid.UUID) error {
 			return ErrDefaultAgent
 		}
 		return gorm.ErrRecordNotFound
+	}
+	return nil
+}
+
+func (r *tutorAgentRepository) ScopeNames(ctx context.Context, shared bool, ownerID, except uuid.UUID) (map[string]bool, error) {
+	return agentScopeNames(r.db.WithContext(ctx), shared, ownerID, except)
+}
+
+func agentScopeNames(db *gorm.DB, shared bool, ownerID, except uuid.UUID) (map[string]bool, error) {
+	q := db.Model(&model.TutorAgent{}).Where("id <> ?", except)
+	if shared {
+		q = q.Where("is_shared")
+	} else {
+		q = q.Where("NOT is_shared AND owner_id = ?", ownerID)
+	}
+	var names []string
+	if err := q.Pluck("name", &names).Error; err != nil {
+		return nil, err
+	}
+	out := make(map[string]bool, len(names))
+	for _, n := range names {
+		out[model.AgentNameKey(n)] = true
+	}
+	return out, nil
+}
+
+// copyAgentsForOwner gives owner a Private copy of every agent the class's
+// tasks use that is neither Shared nor already owner's, once each, named
+// to be unique among owner's agents, and points the tasks at the copies
+// (PRD p.8: a task's agent is Shared or one of the class owner's; WP-17,
+// D-043 Q-f, as D-018 Q-2 does for a class copy). Run in the transaction
+// that moves the class.
+func copyAgentsForOwner(tx *gorm.DB, classID, owner uuid.UUID) error {
+	var agents []model.TutorAgent
+	if err := tx.Where(`id IN (SELECT agent_id FROM tasks WHERE class_id = ?) AND NOT is_shared
+		AND (owner_id IS NULL OR owner_id <> ?)`, classID, owner).Order("number").Find(&agents).Error; err != nil {
+		return err
+	}
+	if len(agents) == 0 {
+		return nil
+	}
+	taken, err := agentScopeNames(tx, false, owner, uuid.Nil)
+	if err != nil {
+		return err
+	}
+	now := utils.Now()
+	for _, a := range agents {
+		name := model.UniqueAgentName(a.Name, taken)
+		taken[model.AgentNameKey(name)] = true
+		cp := model.TutorAgent{
+			ID: uuid.New(), Name: name, Description: a.Description, Persona: a.Persona, Approach: a.Approach,
+			Guardrails: a.Guardrails, ResponseStyle: a.ResponseStyle, OwnerID: &owner,
+			WebSearch: a.WebSearch, WebFetch: a.WebFetch, CreatedAt: now, UpdatedAt: now,
+		}
+		if err := tx.Create(&cp).Error; err != nil {
+			return err
+		}
+		if err := tx.Model(&model.Task{}).Where("class_id = ? AND agent_id = ?", classID, a.ID).
+			Updates(map[string]any{"agent_id": cp.ID, "updated_at": now}).Error; err != nil {
+			return err
+		}
 	}
 	return nil
 }

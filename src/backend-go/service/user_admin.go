@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"strconv"
+	"strings"
 
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/events"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/model"
@@ -205,7 +207,8 @@ func (s *UserAdminService) roleOptions(ctx context.Context, admin, u *model.User
 }
 
 // roleBlock is why u cannot move to role r now, or "" when it can (or
-// already has it).
+// already has it). It gives the reasons ChangeRole refuses with, in the
+// same order.
 func roleBlock(u, admin *model.User, r model.UserRole, data repository.RoleData, lastAdmin bool) string {
 	switch {
 	case r == u.Role:
@@ -214,10 +217,9 @@ func roleBlock(u, admin *model.User, r model.UserRole, data repository.RoleData,
 		return "You cannot change the role of your own account."
 	case lastAdmin:
 		return "You cannot change the role of the last active admin."
-	case r == model.RoleStudent && data.OwnedClasses > 0:
-		return roleDataMessage(&repository.RoleDataError{Kind: repository.RoleDataClasses, N: data.OwnedClasses})
-	case u.Role == model.RoleStudent && data.Enrollments > 0:
-		return roleDataMessage(&repository.RoleDataError{Kind: repository.RoleDataEnrollments, N: data.Enrollments})
+	}
+	if e := data.Block(); e != nil {
+		return roleDataMessage(e)
 	}
 	return ""
 }
@@ -385,9 +387,8 @@ func (s *UserAdminService) change(ctx context.Context, admin *model.User, id uui
 	case errors.Is(err, repository.ErrLastAdmin):
 		return nil, conflictErr("You cannot " + t.verb + " the last active admin.")
 	case errors.As(err, &owns):
-		// PRD R-3.
-		return nil, conflictErr("This teacher still owns " + plural(owns.N, "class", "classes") +
-			". Reassign them to another teacher first.")
+		// PRD R-3 and AS-3: the refusal names the classes.
+		return nil, conflictErr(ownsClassesMessage(owns))
 	case errors.As(err, &bad):
 		return nil, conflictErr("Cannot " + t.verb + " a user who is " + bad.Current.APIValue() + ".")
 	}
@@ -435,19 +436,80 @@ func (s *UserAdminService) ChangeRole(ctx context.Context, admin *model.User, id
 	return u, err
 }
 
-// roleDataMessage explains a refused role change in terms of what the
-// admin has to do about it, since only they can decide where that data
-// should go.
+// roleDataMessage is the role lock's refusal (PRD p.4, FIELDS; WP-17):
+// the role cannot change while the user has data in a class.
 func roleDataMessage(e *repository.RoleDataError) string {
+	var what string
 	switch e.Kind {
 	case repository.RoleDataClasses:
-		return "This user still owns " + plural(e.N, "class", "classes") +
-			". Reassign or delete them before changing the role."
+		what = plural(e.N, "class", "classes") + " owned"
 	case repository.RoleDataEnrollments:
-		return "This user is still enrolled in " + plural(e.N, "class", "classes") +
-			". Remove the enrollments before changing the role."
+		what = "enrolled in " + plural(e.N, "class", "classes")
+	case repository.RoleDataChats:
+		what = "chats in " + plural(e.N, "class", "classes")
+	default:
+		return "The role cannot change: this user has data in a class."
 	}
-	return "This user still has data that their new role cannot hold."
+	return "The role cannot change: this user has data in a class (" + what + ")."
+}
+
+// ownsClassesListed is how many class names a suspend refusal spells out
+// before "and N more".
+const ownsClassesListed = 5
+
+// ownsClassesMessage refuses suspending a teacher who owns classes, naming
+// them (AS-3: "the modal lists them").
+func ownsClassesMessage(e *repository.OwnsClassesError) string {
+	names := e.Names
+	more := len(names) - ownsClassesListed
+	if more > 0 {
+		names = names[:ownsClassesListed]
+	}
+	list := strings.Join(names, ", ")
+	if more > 0 {
+		list += " and " + strconv.Itoa(more) + " more"
+	}
+	msg := "This teacher still owns " + plural(e.N, "class", "classes")
+	if list != "" {
+		msg += ": " + list
+	}
+	return msg + ". Reassign them to another teacher first."
+}
+
+// EditInput is an admin's edit of an account's details (A-3, D-043 Q-b).
+// The role is not part of it: it changes through ChangeRole and its lock.
+type EditInput struct {
+	FullName string
+	Email    string
+	IDNumber string
+}
+
+// Edit sets an account's name, email and ID number, with the create rules
+// (the handler checks the shapes): an email or ID another account has is
+// refused under its field. It ends no session; a new email is used at the
+// next sign-in. Nothing changed writes nothing.
+func (s *UserAdminService) Edit(ctx context.Context, id uuid.UUID, in EditInput) (*model.User, error) {
+	u, err := s.users.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if u == nil || u.IsDeleted {
+		return nil, valueErr("User not found.")
+	}
+	if u.FullName == in.FullName && u.Email == in.Email && idNumberOf(u) == in.IDNumber {
+		return u, nil
+	}
+	if err := takenFields(ctx, s.users, in.Email, in.IDNumber, id); err != nil {
+		return nil, err
+	}
+	out, err := s.users.EditAccount(ctx, id, in.FullName, in.Email, in.IDNumber)
+	switch {
+	case errors.Is(err, repository.ErrUserNotFound):
+		return nil, valueErr("User not found.")
+	case errors.Is(err, gorm.ErrDuplicatedKey):
+		return nil, takenAfterRace(ctx, s.users, in.Email, in.IDNumber, id)
+	}
+	return out, err
 }
 
 func plural(n int64, one, many string) string {

@@ -91,9 +91,9 @@ var typeLimits = map[string]limits{
 	TypeClassifyChat: {ClassifyChatRetries, 5 * time.Minute},
 	// Invalid output is retried up to 3 times (PRD p.17, D-029).
 	TypeGradeEssay: {GradeEssayRetries, 2 * time.Minute},
-	// One insert; a failing database gets a few tries, then the event is
-	// dropped (D-040 Q-3).
-	TypeAnalyticsEvent: {5, 10 * time.Second},
+	// One insert; a failing database gets 3 tries, then the event is
+	// archived in Asynq (PRD p.36 diagram; D-040 Q-3 as amended by D-043).
+	TypeAnalyticsEvent: {3, 10 * time.Second},
 }
 
 var defaultLimits = limits{3, 10 * time.Minute}

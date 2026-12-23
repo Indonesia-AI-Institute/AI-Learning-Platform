@@ -371,12 +371,14 @@ func TestMaterialAccess(t *testing.T) {
 			w := newMaterialWorld()
 			ctx := context.Background()
 			w.enrolls.rows = append(w.enrolls.rows, model.Enrollment{ID: uuid.New(), StudentID: enrolled.ID, ClassID: w.class.ID})
-			if c.ended {
-				w.class.StartDate, w.class.EndDate = day("2020-01-01"), day("2020-02-01")
-			}
+			// Uploaded while open: an Ended class takes no new file from
+			// its teacher (D-043 Q-g).
 			r, err := up(w.svc, ctx, w.owner, w.class.ID, "notes.txt", []byte("hello"))
 			if err != nil {
 				t.Fatal(err)
+			}
+			if c.ended {
+				w.class.StartDate, w.class.EndDate = day("2020-01-01"), day("2020-02-01")
 			}
 			u := c.user(w)
 			rows, listErr := w.svc.List(ctx, u, w.class.ID)

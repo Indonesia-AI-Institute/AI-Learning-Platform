@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 
+	"github.com/google/uuid"
 	"github.com/labstack/echo/v4"
 
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/model"
@@ -77,11 +78,22 @@ func (h *AgentHandler) List(c echo.Context) error {
 	return c.JSON(http.StatusOK, agentRows(rows))
 }
 
-// Usable is the task form's picker: the agents the user may attach.
+// Usable is the task form's picker: with ?class_id=, the agents that
+// class's tasks may use (Shared plus the owner's Private ones, PRD p.8).
 func (h *AgentHandler) Usable(c echo.Context) error {
-	rows, err := h.svc.Usable(c.Request().Context(), middleware.CurrentUser(c))
-	if err != nil {
+	var errs utils.Errors
+	var classID *uuid.UUID
+	if raw := query(c, "class_id"); raw != nil && *raw != "" {
+		if id, ok := errs.ParseUUID([]any{"query", "class_id"}, *raw); ok {
+			classID = &id
+		}
+	}
+	if err := errs.Err(); err != nil {
 		return err
+	}
+	rows, err := h.svc.Usable(c.Request().Context(), middleware.CurrentUser(c), classID)
+	if err != nil {
+		return serviceError(err, http.StatusNotFound)
 	}
 	return c.JSON(http.StatusOK, agentRows(rows))
 }

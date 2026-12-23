@@ -22,6 +22,9 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
 )
 
@@ -125,6 +128,22 @@ func versionOf(name string) (int64, error) {
 		return 0, fmt.Errorf("migration %q: name is not NNNNN_<what>.sql", name)
 	}
 	return v, nil
+}
+
+// Open connects for Run with every server NOTICE handed to onNotice. A plain
+// sql.Open("pgx") drops them, and some migrations report through NOTICE
+// what they changed in the data (00003 names each ID number it suffixed).
+func Open(dsn string, onNotice func(msg string)) (*sql.DB, error) {
+	cfg, err := pgx.ParseConfig(dsn)
+	if err != nil {
+		return nil, err
+	}
+	cfg.OnNotice = func(_ *pgconn.PgConn, n *pgconn.Notice) {
+		if onNotice != nil {
+			onNotice(n.Message)
+		}
+	}
+	return stdlib.OpenDB(*cfg), nil
 }
 
 // Run brings the database to the newest embedded migration, holding an

@@ -79,6 +79,20 @@ function renderDialog(task?: Task) {
 }
 
 describe("TaskEditorDialog (PRD T-8, TS-4)", () => {
+  // T-8 (WP-17): the list is what the class's owner may attach, so an
+  // admin editing a teacher's task gets the teacher's agents.
+  it("asks for the agents of this class", async () => {
+    const seen: (string | null)[] = [];
+    handlers();
+    server.use(http.get(`${API}/agents`, ({ request }) => {
+      seen.push(new URL(request.url).searchParams.get("class_id"));
+      return HttpResponse.json(AGENTS);
+    }));
+    renderDialog();
+    expect(await screen.findByText("Socratic tutor")).toBeInTheDocument();
+    expect(seen).toEqual(["k-1"]);
+  });
+
   it("keeps Create task disabled until title, instructions and agent are filled", async () => {
     // No default agent, so none is picked for the user.
     handlers({ agents: [AGENTS[1]] });

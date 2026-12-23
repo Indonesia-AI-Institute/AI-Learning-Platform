@@ -1,6 +1,34 @@
 # CHANGELOG
 
 
+## v4.1.0 (2026-12-23)
+
+### Features
+
+- Prd closing pass from the whole-PRD check (WP-17)
+  ([`1d07195`](https://github.com/Indonesia-AI-Institute/AI-Learning-Platform/commit/1d0719549f3e00ec83dcd7d118be88ad1df16a1f))
+
+Closes the gaps the whole-PRD check of 22 Dec found (D-043):
+
+- Accounts: ID numbers are unique ignoring case (migration 00003 suffixes older duplicates and logs
+  each rename); a taken email or ID is a 422 at body.<field> ("Already used by another account") in
+  register, setup, Add user, the import and the new admin edit (PATCH /admin/users/{id}, Edit
+  account dialog). The role locks once an account owns a class, is enrolled in one or has a chat in
+  one; suspending a teacher with classes lists them; Reactivate asks first. - Classes: an Ended
+  class is read only for its teacher, who can still review chats, revise ICAP and extend the end
+  date; reassigning a class copies the Private agents its tasks use to the new owner. - Agents:
+  names are unique per scope (migration 00004), copies get " (2)"; a task's agent is Shared or the
+  class owner's, and the task editor lists that set (GET /agents?class_id=). - AI settings (PRD flow
+  9): only a tested connection can serve models; an edit of one in use is tested on save and refused
+  if it fails. - Counting: chats with no student message are not counted in Chats (n), the Chats
+  tab, My chats or the dashboards. - Default tutor prompt in the PRD p.25 style where unedited
+  (00005). - Task panel opens over the chat below lg; English task dates; pending page and showcase
+  texts; Suspended label on class students. - Analytics events retry 3 times (PRD p.36);
+  .env.be.example jobs list and SCHOOL_TIMEZONE note; migrate logs migration NOTICEs.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+
 ## v4.0.0 (2026-12-22)
 
 ### Bug Fixes

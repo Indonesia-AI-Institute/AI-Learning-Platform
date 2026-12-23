@@ -1,6 +1,23 @@
 # CHANGELOG
 
 
+## v4.1.1 (2026-12-23)
+
+### Bug Fixes
+
+- Student chat layout, display equations and stopped replies
+  ([`1d7a2bc`](https://github.com/Indonesia-AI-Institute/AI-Learning-Platform/commit/1d7a2bc5cf85632a1f1a4ef6b5d06047c29ceee1))
+
+- Scroll only the message list. scrollIntoView also scrolled the window, and the sr-only labels
+  (position:absolute with no positioned ancestor) made the page taller than the screen, so the chat
+  was pushed up with an empty band under it. - Turn a line that is only $$ ... $$ into a display
+  block, so equations written one per line no longer run together in one paragraph. - Mark a reply
+  saved ABORTED (Stop, a reload, a lost connection) as stopped in the chat history, and show a note
+  under it instead of presenting the cut-off text as a whole answer.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+
 ## v4.1.0 (2026-12-23)
 
 ### Features

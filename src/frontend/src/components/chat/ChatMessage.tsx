@@ -53,9 +53,18 @@ export function ChatMessage({ message }: ChatMessageProps) {
           <span className="sr-only">Tutor: </span>
           <MarkdownContent content={message.content} />
           <ChatSources sources={message.sources} />
+          {message.stopped && (
+            <p className="mt-1.5 border-t border-border pt-1.5 text-xs text-muted-foreground italic">
+              {STOPPED_NOTE}
+            </p>
+          )}
         </div>
       </div>
       <MessageTime value={message.created_at} />
     </div>
   );
 }
+
+/** Under a tutor reply that was cut off: it is partial, and the tutor does
+ *  not see it in later turns, so asking again gets a whole answer. */
+export const STOPPED_NOTE = "This reply stopped before it finished. Ask again to get the whole answer.";

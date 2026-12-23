@@ -42,6 +42,9 @@ export interface ChatMessage {
   images?: string[];
   /** The tutor reply's web sources, when it used the web (D-035). */
   sources?: WebSource[];
+  /** A tutor reply cut off before it finished (Stop, a reload, a lost
+   *  connection): shown as partial. */
+  stopped?: boolean;
 }
 
 /** An image uploaded for the next message. */

@@ -23,7 +23,7 @@ import { ArrowLeft, Lock, RotateCcw, WifiOff } from "lucide-react";
 export default function ChatRoomPage() {
   const { sessionId } = useParams<{ sessionId: string }>();
   const router = useRouter();
-  const bottomRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   // A send the server refused (PRD flow 5) locks the composer at once,
   // before the chat's own read-only state is fetched again.
   const [lockedNote, setLockedNote] = useState<string | null>(null);
@@ -91,8 +91,12 @@ export default function ChatRoomPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [history?.messages]);
 
+  // Scroll the message list only. scrollIntoView also scrolls every
+  // scrollable ancestor, the window included, which pushed the whole chat
+  // up and left an empty band under it.
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+    const list = listRef.current;
+    list?.scrollTo?.({ top: list.scrollHeight, behavior: "smooth" });
   }, [messages, streamingContent]);
 
   if (loadingSession) {
@@ -126,7 +130,7 @@ export default function ChatRoomPage() {
     .join(" · ");
 
   return (
-    <div className="flex h-screen gap-4 bg-background p-[18px]">
+    <div className="flex h-screen gap-4 overflow-hidden bg-background p-[18px]">
       <section aria-label="Chat" className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-card">
         <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border px-[18px] py-3">
           <div className="flex min-w-0 items-center gap-2.5">
@@ -149,7 +153,10 @@ export default function ChatRoomPage() {
           </p>
         )}
 
-        <div className="min-h-0 flex-1 overflow-y-auto bg-background">
+        {/* relative: the bubbles' sr-only labels are position:absolute, and
+            without a positioned ancestor they sat against the page and made
+            it taller than the screen once the chat was long. */}
+        <div ref={listRef} className="relative min-h-0 flex-1 overflow-y-auto bg-background">
           <div className="mx-auto flex w-full max-w-[820px] flex-col gap-3.5 px-[18px] py-5">
 
             {!loadingHistory && messages.length === 0 && !isStreaming && (
@@ -188,7 +195,6 @@ export default function ChatRoomPage() {
               </Alert>
             )}
 
-            <div ref={bottomRef} />
           </div>
         </div>
 

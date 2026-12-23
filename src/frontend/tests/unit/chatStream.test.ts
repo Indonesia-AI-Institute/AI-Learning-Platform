@@ -39,10 +39,20 @@ describe("chatImageError (D-031 Q-1)", () => {
 describe("normalizeMaths", () => {
   const cases = [
     { name: "inline \\( \\)", in: "So \\(x^2\\) holds", want: "So $x^2$ holds" },
-    { name: "display \\[ \\]", in: "\\[\\frac{a}{b}\\]", want: "$$\\frac{a}{b}$$" },
-    { name: "dollars untouched", in: "$a$ and $$b$$", want: "$a$ and $$b$$" },
+    { name: "display \\[ \\] inside a sentence", in: "So \\[\\frac{a}{b}\\] holds", want: "So $$\\frac{a}{b}$$ holds" },
+    { name: "display \\[ \\] on its own line becomes a block", in: "\\[\\frac{a}{b}\\]", want: "\n$$\n\\frac{a}{b}\n$$\n" },
+    { name: "dollars inside a sentence untouched", in: "$a$ and $$b$$", want: "$a$ and $$b$$" },
     { name: "inline code untouched", in: "`\\(x\\)` and \\(y\\)", want: "`\\(x\\)` and $y$" },
     { name: "code block untouched", in: "```\n\\[z\\]\n```", want: "```\n\\[z\\]\n```" },
+    { name: "a $$ line inside a code block untouched", in: "```\n$$ x $$\n```", want: "```\n$$ x $$\n```" },
+    // The reply in the bug report: one equation per line, no blank lines.
+    {
+      name: "equations on consecutive lines each become a block",
+      in: "Cari $c$!\n$$ c^2 = 3^2 + 4^2 $$\n$$ c^2 = 25 $$\n*(3-4-5)*",
+      want: "Cari $c$!\n\n$$\nc^2 = 3^2 + 4^2\n$$\n\n\n$$\nc^2 = 25\n$$\n\n*(3-4-5)*",
+    },
+    { name: "indentation is kept (a list item)", in: "*   x\n    $$ a = 1 $$", want: "*   x\n\n    $$\n    a = 1\n    $$\n" },
+    { name: "an already fenced block is left as is", in: "$$\nx\n$$", want: "$$\nx\n$$" },
   ];
   for (const c of cases) it(c.name, () => expect(normalizeMaths(c.in)).toBe(c.want));
 });

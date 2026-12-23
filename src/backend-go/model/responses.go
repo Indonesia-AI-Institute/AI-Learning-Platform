@@ -455,6 +455,10 @@ type ChatMessageItem struct {
 	Images []string `json:"images,omitempty"`
 	// Sources are the web pages a tutor reply's tools brought in (D-035).
 	Sources Sources `json:"sources,omitempty"`
+	// Stopped marks a tutor reply cut off before it finished (Stop, a
+	// reload, a lost connection or a provider error): the student sees
+	// that it is partial. Later turns leave it out of the context.
+	Stopped bool `json:"stopped,omitempty"`
 }
 
 type ChatHistoryResponse struct {
@@ -468,7 +472,8 @@ func NewChatHistoryResponse(sessionID uuid.UUID, msgs []ChatHistory, images map[
 	items := make([]ChatMessageItem, len(msgs))
 	for i, m := range msgs {
 		items[i] = ChatMessageItem{ID: m.ID, Role: m.Role.APIValue(), Content: m.Content,
-			CreatedAt: utils.PyTime{Time: m.CreatedAt}, Images: images[m.ID], Sources: m.Sources}
+			CreatedAt: utils.PyTime{Time: m.CreatedAt}, Images: images[m.ID], Sources: m.Sources,
+			Stopped: m.Status == MessageAborted}
 	}
 	return ChatHistoryResponse{SessionID: sessionID, Messages: items}
 }

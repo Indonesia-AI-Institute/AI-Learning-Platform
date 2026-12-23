@@ -86,6 +86,12 @@ export function normalizeMaths(markdown: string): string {
         : part
             .replace(/\\\[([\s\S]+?)\\\]/g, (_, m: string) => `$$${m}$$`)
             .replace(/\\\(([\s\S]+?)\\\)/g, (_, m: string) => `$${m}$`)
+            // A line that is only $$ … $$ is a display equation. Written one
+            // after another without blank lines, remark-math reads them as
+            // inline maths in one paragraph and runs them together, so each
+            // becomes its own block.
+            .replace(/^([ \t]*)\$\$(?!\$)(.+?)\$\$[ \t]*$/gm, (_, indent: string, m: string) =>
+              `\n${indent}$$\n${indent}${m.trim()}\n${indent}$$\n`)
     )
     .join("");
 }

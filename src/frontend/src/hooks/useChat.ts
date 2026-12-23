@@ -200,7 +200,7 @@ export function useChat({ sessionId, initialMessages = [], onLocked }: UseChatOp
     abortRef.current?.abort();
     const partial = partialRef.current;
     if (partial) {
-      setMessages((prev) => [...prev, { role: "assistant", content: partial, created_at: new Date().toISOString() }]);
+      setMessages((prev) => [...prev, { role: "assistant", content: partial, created_at: new Date().toISOString(), stopped: true }]);
     }
     partialRef.current = "";
     setIsStreaming(false);

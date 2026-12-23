@@ -1,6 +1,20 @@
 # CHANGELOG
 
 
+## v4.2.0 (2026-12-23)
+
+### Features
+
+- Confirm before logging out
+  ([`26ab10e`](https://github.com/Indonesia-AI-Institute/AI-Learning-Platform/commit/26ab10ef54bdff3cb72bcc0682bece5906750413))
+
+The Logout button in the top bar now opens a "Log out?" confirmation (the shared ConfirmDialog), so
+  a stray click does not end the session, for example in the middle of a chat. The session ends only
+  on Log out; Cancel keeps it. Applies to every role, since they share the top bar.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+
 ## v4.1.1 (2026-12-23)
 
 ### Bug Fixes

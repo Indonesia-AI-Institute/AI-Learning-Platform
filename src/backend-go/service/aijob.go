@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/repository/llm"
@@ -40,6 +41,20 @@ func NewJobCaller(o llm.Options) JobCaller {
 		}
 		return *resp.Content, nil
 	}
+}
+
+// jobSaveTime is what a job keeps of its timeout to save the outcome. At
+// the timeout Asynq gives up on the job, and on the last try it archives
+// it: the item would stay Pending with nothing stored.
+const jobSaveTime = 15 * time.Second
+
+// callContext is ctx for the job's AI calls: it ends jobSaveTime earlier.
+func callContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	end, ok := ctx.Deadline()
+	if !ok {
+		return context.WithCancel(ctx)
+	}
+	return context.WithDeadline(ctx, end.Add(-jobSaveTime))
 }
 
 // ErrInvalidOutput is a reply that is not the JSON the job asked for.

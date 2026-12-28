@@ -67,6 +67,11 @@ func TestEnqueuedTask(t *testing.T) {
 		{"unknown type, defaults", Task{Type: "other:type", ID: "d", Queue: Low, Source: SourceAPI}, Low, 3, 10 * time.Minute, ""},
 		{"analytics event, 3 retries (PRD p.36, D-043)", Task{Type: TypeAnalyticsEvent, ID: "e", Queue: Low, Source: SourceAPI},
 			Low, 3, 10 * time.Second, ""},
+		{"ICAP classification (PRD p.27)", Task{Type: TypeClassifyChat, ID: "f", Queue: Critical, Source: SourceAPI},
+			Critical, 3, 5 * time.Minute, ""},
+		// One call may take 3 x DEFAULT_TIMEOUT (180 s): the job outlasts it.
+		{"essay grading (PRD p.17)", Task{Type: TypeGradeEssay, ID: "g", Queue: Critical, Source: SourceAPI},
+			Critical, 3, 5 * time.Minute, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rdb := newRedis(t)
@@ -80,6 +85,67 @@ func TestEnqueuedTask(t *testing.T) {
 			if info.Type != tc.task.Type || info.MaxRetry != tc.wantRetry || info.Timeout != tc.wantTime ||
 				string(info.Payload) != tc.wantBody || info.Headers["source"] != tc.task.Source {
 				t.Errorf("task info: %+v", info)
+			}
+		})
+	}
+}
+
+// An archived task is dead but keeps its ID for up to 90 days: queueing the
+// ID again replaces it, or the item would stay Pending. A task that still
+// waits, or a finished one kept by its retention, holds its ID (SC-6).
+func TestEnqueueOverArchived(t *testing.T) {
+	const id = "grade_essay:1"
+	for _, tc := range []struct {
+		name    string
+		handler func(context.Context, *asynq.Task) error // nil: never run
+		opts    []asynq.Option
+		wantErr error
+		want    asynq.TaskState
+	}{
+		{"its last attempt failed", func(context.Context, *asynq.Task) error { return errors.New("db down") },
+			[]asynq.Option{asynq.MaxRetry(0)}, nil, asynq.TaskStatePending},
+		{"its last attempt timed out", func(ctx context.Context, _ *asynq.Task) error { <-ctx.Done(); return ctx.Err() },
+			[]asynq.Option{asynq.MaxRetry(0), asynq.Timeout(time.Second)}, nil, asynq.TaskStatePending},
+		{"it panicked on its last attempt", func(context.Context, *asynq.Task) error { panic("bug") },
+			[]asynq.Option{asynq.MaxRetry(0)}, nil, asynq.TaskStatePending},
+		{"it waits for a retry", func(context.Context, *asynq.Task) error { return errors.New("502") },
+			[]asynq.Option{asynq.MaxRetry(3)}, ErrAlreadyQueued, asynq.TaskStateRetry},
+		{"it is done and retained", func(context.Context, *asynq.Task) error { return nil },
+			[]asynq.Option{asynq.Retention(time.Hour)}, ErrAlreadyQueued, asynq.TaskStateCompleted},
+		{"it has not run yet", nil, nil, ErrAlreadyQueued, asynq.TaskStatePending},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			rdb := newRedis(t)
+			opts := append([]asynq.Option{asynq.Queue(Critical), asynq.TaskID(id)}, tc.opts...)
+			if _, err := asynq.NewClientFromRedisClient(rdb).Enqueue(asynq.NewTask(TypeGradeEssay, nil), opts...); err != nil {
+				t.Fatal(err)
+			}
+			insp := asynq.NewInspectorFromRedisClient(rdb)
+			if tc.handler != nil {
+				srv := asynq.NewServerFromRedisClient(rdb, asynq.Config{Concurrency: 1, Queues: map[string]int{Critical: 1},
+					LogLevel: asynq.FatalLevel})
+				if err := srv.Start(asynq.HandlerFunc(tc.handler)); err != nil {
+					t.Fatal(err)
+				}
+				for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+					if i, err := insp.GetTaskInfo(Critical, id); err == nil &&
+						i.State != asynq.TaskStatePending && i.State != asynq.TaskStateActive {
+						break
+					}
+				}
+				srv.Shutdown()
+			}
+			err := NewClient(rdb).Enqueue(context.Background(), Task{Type: TypeGradeEssay, ID: id, Queue: Critical, Source: SourceScheduler})
+			if !errors.Is(err, tc.wantErr) {
+				t.Errorf("enqueue: %v, want %v", err, tc.wantErr)
+			}
+			info, err := insp.GetTaskInfo(Critical, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if info.State != tc.want {
+				t.Errorf("state %s, want %s", info.State, tc.want)
 			}
 		})
 	}

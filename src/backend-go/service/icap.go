@@ -44,10 +44,11 @@ type ICAPService struct {
 	targets JobTargets
 	call    JobCaller
 	now     func() time.Time
+	attempt func(context.Context) int // which run of the job this is, from 1
 }
 
 func NewICAPService(repo repository.ICAPRepository, targets JobTargets, call JobCaller) *ICAPService {
-	return &ICAPService{repo: repo, targets: targets, call: call, now: utils.Now}
+	return &ICAPService{repo: repo, targets: targets, call: call, now: utils.Now, attempt: queue.Attempt}
 }
 
 // icapReply is the output schema (PRD p.28).
@@ -75,7 +76,9 @@ func (s *ICAPService) Classify(ctx context.Context, chatID uuid.UUID, lastTry bo
 	if src.Chat.AIStatus == model.ICAPReady && src.Chat.AISourceHash != nil && *src.Chat.AISourceHash == hash {
 		return nil // nothing changed since the last result (JOB re-run rule)
 	}
-	if src.Chat.AIStatus == model.ICAPFailed {
+	// Once per re-queue, not per attempt: the chat stays Failed between the
+	// attempts of one job, and the limit is on re-queues (D-028 Q-3).
+	if src.Chat.AIStatus == model.ICAPFailed && s.attempt(ctx) == 1 {
 		if err := s.repo.StartRerun(ctx, chatID); err != nil {
 			return err
 		}
@@ -88,7 +91,9 @@ func (s *ICAPService) Classify(ctx context.Context, chatID uuid.UUID, lastTry bo
 	if err != nil {
 		return err
 	}
-	level, reason, err := s.classify(ctx, target, prompt, &src.Task, lines, students)
+	callCtx, cancel := callContext(ctx)
+	defer cancel()
+	level, reason, err := s.classify(callCtx, target, prompt, &src.Task, lines, students)
 	if err != nil {
 		code := model.ICAPErrProvider
 		if errors.Is(err, ErrInvalidOutput) {

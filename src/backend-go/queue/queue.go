@@ -3,7 +3,8 @@
 //
 // Every task carries an ID (SC-6, E-6): enqueueing an ID that is still
 // queued, running or retained is ErrAlreadyQueued, which callers treat as
-// success, so a job enqueued twice runs once.
+// success, so a job enqueued twice runs once. An archived task (its last
+// attempt failed, timed out or crashed) is replaced.
 package queue
 
 import (
@@ -90,7 +91,8 @@ var typeLimits = map[string]limits{
 	// Invalid output is retried up to 3 times (PRD p.27, JOB).
 	TypeClassifyChat: {ClassifyChatRetries, 5 * time.Minute},
 	// Invalid output is retried up to 3 times (PRD p.17, D-029).
-	TypeGradeEssay: {GradeEssayRetries, 2 * time.Minute},
+	// The timeout outlasts one call: up to 3 x DEFAULT_TIMEOUT (180 s).
+	TypeGradeEssay: {GradeEssayRetries, 5 * time.Minute},
 	// One insert; a failing database gets 3 tries, then the event is
 	// archived in Asynq (PRD p.36 diagram; D-040 Q-3 as amended by D-043).
 	TypeAnalyticsEvent: {3, 10 * time.Second},
@@ -136,11 +138,14 @@ type Enqueuer interface {
 }
 
 // Client is the Enqueuer over Asynq.
-type Client struct{ c *asynq.Client }
+type Client struct {
+	c    *asynq.Client
+	insp *asynq.Inspector
+}
 
 // NewClient enqueues through rdb, which the caller keeps and closes.
 func NewClient(rdb redis.UniversalClient) *Client {
-	return &Client{c: asynq.NewClientFromRedisClient(rdb)}
+	return &Client{c: asynq.NewClientFromRedisClient(rdb), insp: asynq.NewInspectorFromRedisClient(rdb)}
 }
 
 func (c *Client) Enqueue(ctx context.Context, t Task) error {
@@ -156,10 +161,33 @@ func (c *Client) Enqueue(ctx context.Context, t Task) error {
 		opts = append(opts, asynq.Retention(t.Retention))
 	}
 	_, err = c.c.EnqueueContext(ctx, task, opts...)
+	if errors.Is(err, asynq.ErrTaskIDConflict) && c.dropArchived(t) {
+		_, err = c.c.EnqueueContext(ctx, task, opts...)
+	}
 	if errors.Is(err, asynq.ErrTaskIDConflict) {
 		return ErrAlreadyQueued
 	}
 	return err
+}
+
+// dropArchived deletes the task holding t's ID if Asynq archived it. Such a
+// task never runs again, but it keeps its ID for up to 90 days. If another
+// enqueue replaced it meanwhile, the next enqueue still leaves one task.
+func (c *Client) dropArchived(t Task) bool {
+	queueName := t.Queue
+	if queueName == "" {
+		queueName = Default
+	}
+	info, err := c.insp.GetTaskInfo(queueName, t.ID)
+	if err != nil || info.State != asynq.TaskStateArchived {
+		return false
+	}
+	if err := c.insp.DeleteTask(queueName, t.ID); err != nil && !errors.Is(err, asynq.ErrTaskNotFound) {
+		log.Warn().Err(err).Str("id", t.ID).Msg("queue.archived_not_dropped")
+		return false
+	}
+	log.Warn().Str("id", t.ID).Str("last_error", info.LastErr).Msg("queue.archived_replaced")
+	return true
 }
 
 // OpenRedis makes a client for REDIS_URL. It does not connect yet: the

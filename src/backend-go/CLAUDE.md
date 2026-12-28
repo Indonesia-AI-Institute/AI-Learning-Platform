@@ -199,8 +199,11 @@ stuck ones. Essays the same: Submit queues `grade_essay:<answer>`
 (`EssayQueue`), the worker grades it (`EssayGradingService`, saved
 through `UpdateAnswer`), and `essay_grading_check` re-queues Pending
 ones. A job that fails for good saves Failed and returns nil, so
-Asynq never archives it: an archived task keeps its ID and would block
-the next enqueue. There is no per-prompt classifier any more (D-028).
+Asynq does not archive it. Give its provider call `callContext(ctx)`, not
+`ctx`, so time is left to save when the provider hangs. A task that is
+archived anyway (a crash, the database down on the last attempt) is
+replaced by the next enqueue of its ID (`queue.Client.Enqueue`). There is
+no per-prompt classifier any more (D-028).
 
 **13. Unit tests are table-driven.** A slice of named cases looped with
 `t.Run(c.name, ...)`, one subtest per case, never one hand-written test

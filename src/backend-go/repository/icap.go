@@ -50,7 +50,7 @@ type ICAPRepository interface {
 	// MarkQueued notes when the chat was queued; a Failed chat shows
 	// Pending again, a Ready one keeps its level until the new run.
 	MarkQueued(ctx context.Context, chatID uuid.UUID, at time.Time) error
-	// StartRerun counts a run of a Failed chat (D-028 Q-3).
+	// StartRerun counts a re-queue of a Failed chat (D-028 Q-3).
 	StartRerun(ctx context.Context, chatID uuid.UUID) error
 	// SaveResult stores the AI result; it never touches the revision.
 	SaveResult(ctx context.Context, chatID uuid.UUID, r ICAPResult) error

@@ -91,7 +91,9 @@ func (s *EssayGradingService) Grade(ctx context.Context, answerID uuid.UUID, las
 	if err != nil {
 		return err
 	}
-	reply, err := s.call(ctx, target, essayMessages(prompt, ans, essay))
+	callCtx, cancel := callContext(ctx)
+	defer cancel()
+	reply, err := s.call(callCtx, target, essayMessages(prompt, ans, essay))
 	var grade essayGrade
 	if err == nil {
 		grade, err = parseEssayReply(reply, ans.QMaxScore)
@@ -213,7 +215,7 @@ func parseEssayReply(reply string, max int) (essayGrade, error) {
 // prompt from Settings, then the question as text, its rubric, the
 // maximum score and the student's answer.
 func essayMessages(prompt string, ans *model.LiteracyAnswer, essay string) []llm.Message {
-	question, _ := InstructionsText(ans.QPrompt)
+	question := QuestionText(ans.QPrompt)
 	if question == "" {
 		question = "(none)"
 	}

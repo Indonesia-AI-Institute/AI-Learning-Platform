@@ -129,7 +129,13 @@ container, so the image's `HEALTHCHECK` works for all three.
 - Every task has an ID (`queue.Task.ID`, SC-6, E-6). An ID that is still
   queued, running or retained is `queue.ErrAlreadyQueued`: treat it as
   success, so a job enqueued twice runs once. Retries use Asynq's
-  exponential backoff (3 by default; per type in `queue.typeLimits`).
+  exponential backoff (3 by default; per type in `queue.typeLimits`). An
+  archived task (its last attempt failed, timed out or crashed) is
+  replaced by the next enqueue of its ID, with a `queue.archived_replaced`
+  warning (WP-18).
+- **AI jobs save before their timeout** (WP-18): the provider call ends
+  15 s before the job does (`callContext`), so a provider that hangs on
+  the last attempt is stored as Failed instead of leaving the item Pending.
 - **Leader lease** (SC-2): key `scheduler:leader`, 60 s, extended every
   30 s; followers try every 15 s. A stopped leader releases it (handover
   in seconds); a dead one is replaced within about 75 s. A leader that
@@ -536,9 +542,9 @@ classifier and its `/analytics/*/classifications` routes are gone
   replaces the AI level only if the transcript changed
   (`ai_source_hash`).
 - **Re-runs.** `ended_task_check` re-queues chats Pending for over 1 h
-  and chats Failed for over 1 h with fewer than 3 re-runs
-  (`ai_requeues`); a Settings save that changes any `icap.*` field
-  re-queues every Failed chat.
+  and chats Failed for over 1 h with fewer than 3 re-queues
+  (`ai_requeues`, counted once per job, not per attempt); a Settings
+  save that changes any `icap.*` field re-queues every Failed chat.
 - **Revision.** The class owner or an Admin sets a level and a reason of
   10–500 characters, while Pending too. The AI result is kept; the
   teacher's level wins (`effective_level`, a generated column), and
@@ -712,10 +718,12 @@ the bank (A-7, D-026), and each essay is graded by AI in the background
 
 - **The job.** Submit scores the choices and, after its transaction,
   queues every essay as `grade_essay` (ID `grade_essay:<answer>`, queue
-  `critical`, 3 retries, 2 min; `EssayQueue`, which sets `ai_queued_at`).
+  `critical`, 3 retries, 5 min; `EssayQueue`, which sets `ai_queued_at`).
   A queue that is down does not fail the submit. The worker
   (`EssayGradingService.Grade`) sends the Essay grader prompt from Admin
-  Settings (`JobTarget("essay")`) with the question as text, its rubric,
+  Settings (`JobTarget("essay")`) with the question as text
+  (`QuestionText`: tables as `a | b` lines, images as
+  `[Image n: caption (alt text)]`, never the picture itself), its rubric,
   the maximum score and the answer, and expects `{"score", "feedback"}`:
   a number from 0 to the maximum, rounded to a whole number with halves
   up (Q-1), and non-empty feedback (cut at 1,000 characters). Anything

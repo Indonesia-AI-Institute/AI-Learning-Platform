@@ -195,16 +195,23 @@ func InstructionsText(s string) (string, []uuid.UUID) {
 	if !strings.HasPrefix(strings.TrimSpace(s), "<") {
 		return strings.TrimSpace(s), nil
 	}
-	t := &textWriter{}
+	t := &textWriter{src: imageSrc}
+	return t.text(s), t.ids
+}
+
+// textWriter turns sanitised editor HTML into plain text.
+type textWriter struct {
+	src    *regexp.Regexp // the images it names; any other is left out
+	alt    bool           // write each image's alt text too
+	blocks []string
+	ids    []uuid.UUID
+}
+
+func (t *textWriter) text(s string) string {
 	for _, n := range parseFragment(s) {
 		t.block(n)
 	}
-	return strings.Join(t.blocks, "\n\n"), t.ids
-}
-
-type textWriter struct {
-	blocks []string
-	ids    []uuid.UUID
+	return strings.Join(t.blocks, "\n\n")
 }
 
 func (t *textWriter) add(s string) {
@@ -214,13 +221,21 @@ func (t *textWriter) add(s string) {
 }
 
 func (t *textWriter) image(n *html.Node, caption string) string {
-	id, ok := imageID(n, imageSrc)
+	id, ok := imageID(n, t.src)
 	if !ok {
 		return ""
 	}
 	t.ids = append(t.ids, id)
 	label := "[Image " + strconv.Itoa(len(t.ids))
-	if caption = strings.TrimSpace(caption); caption != "" {
+	caption = strings.TrimSpace(caption)
+	if alt := strings.TrimSpace(attr(n, "alt")); t.alt && alt != "" && alt != caption {
+		if caption == "" {
+			caption = alt
+		} else {
+			caption += " (" + alt + ")"
+		}
+	}
+	if caption != "" {
 		label += ": " + caption
 	}
 	return label + "]"
@@ -237,13 +252,25 @@ func (t *textWriter) block(n *html.Node) {
 	switch n.DataAtom {
 	case atom.Ul, atom.Ol:
 		t.add(strings.Join(t.list(n, ""), "\n"))
+	case atom.Blockquote:
+		if !hasChild(n, atom.P) && !hasChild(n, atom.Ul) && !hasChild(n, atom.Ol) {
+			t.add(t.inline(n))
+			return
+		}
+		for c := n.FirstChild; c != nil; c = c.NextSibling {
+			t.block(c)
+		}
+	case atom.Table:
+		t.add(strings.Join(t.rows(n), "\n"))
 	case atom.Figure:
-		var img *html.Node
+		var img, table *html.Node
 		caption := ""
 		for c := n.FirstChild; c != nil; c = c.NextSibling {
 			switch {
 			case c.Type == html.ElementNode && c.DataAtom == atom.Img:
 				img = c
+			case c.Type == html.ElementNode && c.DataAtom == atom.Table:
+				table = c
 			case c.Type == html.ElementNode && c.DataAtom == atom.Figcaption:
 				caption = t.inline(c)
 			}
@@ -251,9 +278,51 @@ func (t *textWriter) block(n *html.Node) {
 		if img != nil {
 			t.add(t.image(img, caption))
 		}
+		if table != nil {
+			t.add(strings.TrimSpace(caption) + "\n" + strings.Join(t.rows(table), "\n"))
+		}
 	default:
 		t.add(t.inline(n))
 	}
+}
+
+// rows is a table as one line per row, its cells joined with " | ".
+func (t *textWriter) rows(n *html.Node) []string {
+	var out []string
+	for c := n.FirstChild; c != nil; c = c.NextSibling {
+		if c.Type != html.ElementNode {
+			continue
+		}
+		if c.DataAtom != atom.Tr { // thead, tbody
+			out = append(out, t.rows(c)...)
+			continue
+		}
+		var cells []string
+		for d := c.FirstChild; d != nil; d = d.NextSibling {
+			if d.Type == html.ElementNode && (d.DataAtom == atom.Td || d.DataAtom == atom.Th) {
+				cells = append(cells, t.cell(d))
+			}
+		}
+		out = append(out, strings.TrimSpace(strings.Join(cells, " | ")))
+	}
+	return out
+}
+
+// cell is a table cell on one line; its paragraphs and list items are kept
+// apart.
+func (t *textWriter) cell(n *html.Node) string {
+	var b strings.Builder
+	for c := n.FirstChild; c != nil; c = c.NextSibling {
+		switch {
+		case c.Type == html.ElementNode && (c.DataAtom == atom.Ul || c.DataAtom == atom.Ol):
+			b.WriteString(" " + strings.Join(t.list(c, ""), " ") + " ")
+		case c.Type == html.ElementNode && c.DataAtom == atom.P:
+			b.WriteString(t.inline(c) + " ")
+		default:
+			b.WriteString(t.inline(c))
+		}
+	}
+	return strings.Join(strings.Fields(b.String()), " ")
 }
 
 func (t *textWriter) list(n *html.Node, indent string) []string {

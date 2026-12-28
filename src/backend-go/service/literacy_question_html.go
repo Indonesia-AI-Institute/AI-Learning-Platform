@@ -2,6 +2,7 @@ package service
 
 import (
 	"regexp"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/microcosm-cc/bluemonday"
@@ -60,6 +61,17 @@ func CleanQuestion(raw string, allowed func(uuid.UUID) bool) (string, []uuid.UUI
 		return "", nil, valueErr(MsgQuestionImages)
 	}
 	return r.html, r.ids, nil
+}
+
+// QuestionText is a question as plain text for the essay grader (PRD p.17
+// Input): InstructionsText's rules, plus each image as "[Image n: caption
+// (alt text)]", tables as one line per row and block quotes. The grader
+// reads what an image shows only from its caption and alt text.
+func QuestionText(s string) string {
+	if !strings.HasPrefix(strings.TrimSpace(s), "<") {
+		return strings.TrimSpace(s)
+	}
+	return (&textWriter{src: literacyImageSrc, alt: true}).text(s)
 }
 
 // questionImageIDs are the candidate image ids in raw HTML, looked up

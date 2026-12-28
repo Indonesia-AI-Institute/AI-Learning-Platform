@@ -50,8 +50,12 @@ func (f *fakeEssayRepo) MarkQueued(_ context.Context, ids []uuid.UUID, at time.T
 	return f.err
 }
 
-func (f *fakeEssayRepo) Save(_ context.Context, attemptID, answerID uuid.UUID,
+// Save fails on an ended context, as the database does.
+func (f *fakeEssayRepo) Save(ctx context.Context, attemptID, answerID uuid.UUID,
 	change func(a *model.LiteracyAttempt, ans *model.LiteracyAnswer) error) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if f.attempt == nil || f.attempt.ID != attemptID {
 		return repository.ErrAttemptNotFound
 	}
@@ -148,6 +152,19 @@ func TestGradeEssay(t *testing.T) {
 					if !strings.Contains(user, want) {
 						t.Errorf("user message lacks %q:\n%s", want, user)
 					}
+				}
+			}},
+		{name: "the question's images and tables reach the grader as text", reply: valid,
+			edit: func(a *model.LiteracyAnswer) {
+				a.QPrompt = `<p>Explain the trend.</p><figure class="image"><img src="` + LiteracyImageURL(uuid.New()) +
+					`" alt="Bars rising"><figcaption>Rainfall</figcaption></figure>` +
+					`<figure class="table"><table><tbody><tr><td>Jan</td><td>10</td></tr></tbody></table></figure>`
+			},
+			wantCalls: 1, wantState: model.EssayAIGraded, wantScore: ref(3), wantFinal: true,
+			check: func(t *testing.T, _ *model.LiteracyAnswer, m *fakeModel) {
+				want := "Question:\nExplain the trend.\n\n[Image 1: Rainfall (Bars rising)]\n\nJan | 10\n\nRubric:"
+				if user := m.calls[0][1].Content; !strings.Contains(user, want) {
+					t.Errorf("user message lacks %q:\n%s", want, user)
 				}
 			}},
 		{name: "another essay still Pending: not final yet", reply: valid,

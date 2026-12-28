@@ -52,7 +52,11 @@ func (f *fakeICAPRepo) SaveResult(_ context.Context, _ uuid.UUID, r repository.I
 	return nil
 }
 
-func (f *fakeICAPRepo) SaveFailure(_ context.Context, _ uuid.UUID, code string, at time.Time) error {
+// SaveFailure fails on an ended context, as the database does.
+func (f *fakeICAPRepo) SaveFailure(ctx context.Context, _ uuid.UUID, code string, at time.Time) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	c := &f.src.Chat
 	c.AIStatus, c.AIError, c.AIFailedAt = model.ICAPFailed, &code, &at
 	return nil
@@ -231,6 +235,37 @@ func TestClassifyChat(t *testing.T) {
 			}
 			if tc.check != nil {
 				tc.check(t, c, m)
+			}
+		})
+	}
+}
+
+// D-028 Q-3: ai_requeues counts how often a Failed chat was queued again,
+// not the attempts of each job.
+func TestICAPRequeueCount(t *testing.T) {
+	const attempts = queue.ClassifyChatRetries + 1
+	for _, tc := range []struct {
+		name string
+		jobs int // jobs run one after another, every attempt failing
+		want int
+	}{
+		{"the first job is no re-queue", 1, 0},
+		{"one re-queue counts once", 2, 1},
+		{"three re-queues reach the limit", 1 + ICAPMaxRequeues, ICAPMaxRequeues},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := &fakeICAPRepo{src: icapSource(model.ICAPPending, true)}
+			svc := NewICAPService(repo, icapTargets(nil), (&fakeModel{err: errors.New("502")}).call)
+			for range tc.jobs {
+				for n := 1; n <= attempts; n++ {
+					svc.attempt = func(context.Context) int { return n }
+					if err := svc.Classify(context.Background(), uuid.New(), n == attempts); (err == nil) != (n == attempts) {
+						t.Fatalf("attempt %d: err = %v", n, err)
+					}
+				}
+			}
+			if repo.reruns != tc.want || repo.src.Chat.AIStatus != model.ICAPFailed {
+				t.Errorf("re-queues = %d (%s), want %d", repo.reruns, repo.src.Chat.AIStatus, tc.want)
 			}
 		})
 	}

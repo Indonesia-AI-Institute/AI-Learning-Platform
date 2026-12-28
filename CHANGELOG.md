@@ -1,6 +1,22 @@
 # CHANGELOG
 
 
+## v4.2.1 (2026-12-28)
+
+### Bug Fixes
+
+- Keep ICAP and essay grading jobs from getting stuck
+  ([`60dbfc5`](https://github.com/Indonesia-AI-Institute/AI-Learning-Platform/commit/60dbfc5614315564ba3abfc9a00d0f45a2b702c5))
+
+- Count a Failed chat's re-queues once per job, not per attempt: one re-queue used up the limit of 3
+  (D-028 Q-3). - Replace an archived task when its ID is queued again; it blocked the item for up to
+  90 days. End the AI call 15 s before the job's timeout so the outcome is saved, and give
+  grade_essay 5 minutes. - Send the essay grader the question's tables, and its images as caption
+  and alt text; both were lost.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+
+
 ## v4.2.0 (2026-12-23)
 
 ### Features

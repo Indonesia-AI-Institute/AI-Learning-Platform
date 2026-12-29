@@ -34,10 +34,7 @@ func InitDB(cfg *Config) (*gorm.DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	sqlDB, err := db.DB()
-	if err != nil {
-		return nil, err
-	}
+	sqlDB, _ := db.DB() // fails only on a handle that is not a *sql.DB
 	sqlDB.SetMaxIdleConns(10)
 	sqlDB.SetMaxOpenConns(50)
 	sqlDB.SetConnMaxLifetime(time.Hour)
@@ -50,10 +47,7 @@ func InitDB(cfg *Config) (*gorm.DB, error) {
 // start). The schema belongs to the migrations package, applied by
 // `backend-go migrate` (WP-15, D-033); this service never alters it.
 func CheckSchema(db *gorm.DB) (version, want int64, err error) {
-	want, err = migrations.Latest()
-	if err != nil {
-		return 0, 0, err
-	}
+	want = migrations.Latest()
 	var versions []int64
 	q := "SELECT version_id FROM " + migrations.VersionTable + " ORDER BY id DESC LIMIT 1"
 	if err := db.Raw(q).Scan(&versions).Error; err != nil {

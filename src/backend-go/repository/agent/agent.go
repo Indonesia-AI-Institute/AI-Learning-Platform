@@ -7,6 +7,7 @@ import (
 	"context"
 	"embed"
 	"fmt"
+	"io/fs"
 
 	"gopkg.in/yaml.v3"
 
@@ -39,16 +40,18 @@ type config struct {
 	Prompts      map[string]string `yaml:"prompts"`
 }
 
-func loadConfig(name string) (config, error) {
+// loadConfig reads an agent's file, which is part of the binary: a file
+// that is missing or not YAML is a mistake in the build, so it panics.
+func loadConfig(files fs.FS, name string) config {
 	var c config
-	raw, err := promptFiles.ReadFile("prompts/" + name + ".yaml")
+	raw, err := fs.ReadFile(files, "prompts/"+name+".yaml")
+	if err == nil {
+		err = yaml.Unmarshal(raw, &c)
+	}
 	if err != nil {
-		return c, fmt.Errorf("agent config not found: %s", name)
+		panic(fmt.Sprintf("agent config %s: %v", name, err))
 	}
-	if err := yaml.Unmarshal(raw, &c); err != nil {
-		return c, fmt.Errorf("agent config %s: %w", name, err)
-	}
-	return c, nil
+	return c
 }
 
 // injectSystemPrompt always puts the agent's own prompt first, whatever
@@ -62,16 +65,8 @@ func injectSystemPrompt(msgs []llm.Message, prompt string) []llm.Message {
 // Registry resolves agents by id, like the Python AgentRegistry.
 type Registry struct{ agents map[string]Agent }
 
-func NewRegistry(svc *llm.Service) (*Registry, error) {
-	direct, err := NewDirectTutor(svc)
-	if err != nil {
-		return nil, err
-	}
-	socratic, err := NewSocraticTutor(svc)
-	if err != nil {
-		return nil, err
-	}
-	return &Registry{agents: map[string]Agent{"direct_tutor": direct, "socratic_tutor": socratic}}, nil
+func NewRegistry(svc *llm.Service) *Registry {
+	return &Registry{agents: map[string]Agent{"direct_tutor": NewDirectTutor(svc), "socratic_tutor": NewSocraticTutor(svc)}}
 }
 
 func (r *Registry) Get(id string) (Agent, error) {

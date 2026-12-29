@@ -228,6 +228,7 @@ func TestCheckBaseURL(t *testing.T) {
 		{"no scheme", llm.TypeOpenAI, "api.openai.com/v1", "", MsgConnBaseURL},
 		{"other scheme", llm.TypeOpenAI, "ftp://x.example.com", "", MsgConnBaseURL},
 		{"credentials in the URL", llm.TypeOpenAI, "https://u:p@x.example.com", "", MsgConnBaseURL},
+		{"past 500 characters", llm.TypeOpenAI, "https://x.example.com/" + strings.Repeat("a", 500), "", MsgConnBaseURL},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -318,6 +319,8 @@ func TestConnectionEdit(t *testing.T) {
 			wantStatus: model.ConnNotTested, wantFields: []string{"base_url"}, wantKey: "sk-original-1234"},
 		{name: "new key untested", in: ConnectionInput{Type: llm.TypeOpenAI, Name: "Main", APIKey: strp("sk-replaced-5678")},
 			wantStatus: model.ConnNotTested, wantFields: []string{"api_key"}, wantKey: "sk-replaced-5678"},
+		{name: "another type untested", in: ConnectionInput{Type: llm.TypeOpenRouter, Name: "Main"},
+			wantStatus: model.ConnNotTested, wantFields: []string{"type", "base_url"}, wantKey: "sk-original-1234"},
 		{name: "name taken by another", in: ConnectionInput{Type: llm.TypeOpenAI, Name: "OTHER"}, wantErr: MsgConnNameTaken},
 		{name: "http address refused", in: ConnectionInput{Type: llm.TypeOpenAI, Name: "Main", BaseURL: "http://example.com"}, wantErr: MsgConnHTTPS},
 	}
@@ -480,8 +483,15 @@ func TestSettingsSave(t *testing.T) {
 		in         func(s state) SettingsInput
 		wantErr    string
 		wantFields []string
+		requeue    func() (int, error) // what queueing the Failed chats again answers; nil is none
 		check      func(t *testing.T, s state, v *SettingsView)
 	}{
+		{name: "a failed re-queue does not undo the save", in: func(s state) SettingsInput {
+			return SettingsInput{ICAP: &PromptInput{Prompt: "new icap"}}
+		}, wantFields: []string{"icap.prompt"}, requeue: func() (int, error) { return 0, errDB }},
+		{name: "failed chats are queued again", in: func(s state) SettingsInput {
+			return SettingsInput{ICAP: &PromptInput{Prompt: "new icap"}}
+		}, wantFields: []string{"icap.prompt"}, requeue: func() (int, error) { return 2, nil }},
 		{name: "temperature above 1", in: func(s state) SettingsInput { c := chat(s); c.Temperature = 1.1; return SettingsInput{Chat: c} }, wantErr: MsgTemperature},
 		{name: "temperature below 0", in: func(s state) SettingsInput { c := chat(s); c.Temperature = -0.1; return SettingsInput{Chat: c} }, wantErr: MsgTemperature},
 		{name: "max tokens below 256", in: func(s state) SettingsInput { c := chat(s); c.MaxTokens = 255; return SettingsInput{Chat: c} }, wantErr: MsgMaxTokens},
@@ -541,7 +551,13 @@ func TestSettingsSave(t *testing.T) {
 			f.repo.audits = nil
 			s := state{f: f, conn: conn.ID}
 			requeued := 0
-			f.svc.OnICAPChange(func(context.Context) (int, error) { requeued++; return 0, nil })
+			f.svc.OnICAPChange(func(context.Context) (int, error) {
+				requeued++
+				if c.requeue == nil {
+					return 0, nil
+				}
+				return c.requeue()
+			})
 			v, err := f.svc.Save(context.Background(), f.admin, c.in(s))
 			if c.wantErr != "" {
 				if !isValue(err, c.wantErr) {

@@ -190,6 +190,8 @@ func TestWebTests(t *testing.T) {
 				return
 			}
 			fmt.Fprint(w, `{"results":[{"title":"T","url":"https://t.org"}]}`)
+		case "/down":
+			w.WriteHeader(503)
 		case "/page":
 			w.Header().Set("Content-Type", "text/html")
 			fmt.Fprint(w, "<title>P</title><p>"+strings.Repeat("x", 3000)+"</p>")
@@ -241,6 +243,7 @@ func TestWebTests(t *testing.T) {
 		{"private", "http://intranet.test/", web.MsgBlockedPrivate, false, fetchDraft(nil)},
 		{"not allowed", "http://site.test:" + port + "/page", web.MsgNotAllowed, false, fetchDraft(func(i *WebFetchInput) { i.Allowed = []string{"wikipedia.org"} })},
 		{"not a URL", "wikipedia", web.MsgFullURL, false, fetchDraft(nil)},
+		{"a page that is down", "http://site.test:" + port + "/down", "The page answered 503", false, fetchDraft(func(i *WebFetchInput) { i.Robots = false })},
 	}
 	for _, c := range fetch {
 		t.Run("fetch "+c.name, func(t *testing.T) {

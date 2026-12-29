@@ -41,10 +41,7 @@ func TestDirectTutorPromptAlwaysFirst(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			rec := &recorder{}
-			a, err := NewDirectTutor(svc(rec))
-			if err != nil {
-				t.Fatal(err)
-			}
+			a := NewDirectTutor(svc(rec))
 			want := a.cfg.SystemPrompt
 			var tutor Agent = a
 			if c.prompt != "" {
@@ -89,10 +86,7 @@ func TestSocraticStages(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			rec := &recorder{reply: "UNDERSTANDING_LEVEL: HIGH\nNEXT_ACTION: FINALIZE"}
-			a, err := NewSocraticTutor(svc(rec))
-			if err != nil {
-				t.Fatal(err)
-			}
+			a := NewSocraticTutor(svc(rec))
 			if s, _ := a.stage(context.Background(), c.history); s != c.want || len(rec.msgs) != c.wantCalls {
 				t.Fatalf("stage %s with %d calls, want %s with %d", s, len(rec.msgs), c.want, c.wantCalls)
 			}
@@ -122,10 +116,7 @@ func TestParseReflection(t *testing.T) {
 }
 
 func TestSocraticStagePrompts(t *testing.T) {
-	a, err := NewSocraticTutor(svc(&recorder{}))
-	if err != nil {
-		t.Fatal(err)
-	}
+	a := NewSocraticTutor(svc(&recorder{}))
 	cases := []struct {
 		name, stage, other string
 	}{

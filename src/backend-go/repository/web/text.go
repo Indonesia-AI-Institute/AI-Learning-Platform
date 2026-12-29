@@ -3,7 +3,6 @@ package web
 import (
 	"strings"
 	"unicode"
-	"unicode/utf8"
 
 	"golang.org/x/net/html"
 )
@@ -105,9 +104,6 @@ func tidy(s string) string {
 
 // Cut keeps the first n characters of s (whole runes), marking a cut.
 func Cut(s string, n int) string {
-	if utf8.RuneCountInString(s) <= n {
-		return s
-	}
 	i := 0
 	for j := range s {
 		if i == n {

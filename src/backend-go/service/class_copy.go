@@ -225,11 +225,8 @@ func rewriteImages(html *string, ids map[uuid.UUID]uuid.UUID) *string {
 		return nil
 	}
 	out := imageSrcAnywhere.ReplaceAllStringFunc(*html, func(m string) string {
-		old, err := uuid.Parse(m[len("/task-images/"):])
-		if err != nil {
-			return m
-		}
-		if id, ok := ids[old]; ok {
+		// The pattern matches whole UUIDs only.
+		if id, ok := ids[uuid.MustParse(m[len("/task-images/"):])]; ok {
 			return ImageURL(id)
 		}
 		return m

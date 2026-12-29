@@ -194,10 +194,7 @@ type turnWorld struct {
 func newTurnWorld(t *testing.T, prov *scriptProvider) *turnWorld {
 	t.Helper()
 	w := newChatWorld()
-	reg, err := agent.NewRegistry(llm.NewServiceWithProvider(false, nil, prov))
-	if err != nil {
-		t.Fatal(err)
-	}
+	reg := agent.NewRegistry(llm.NewServiceWithProvider(false, nil, prov))
 	h := &memHistory{}
 	conv := NewConversationService(w.sessionSvc, h, reg, nil, nil)
 	conv.timeout = 50 * time.Millisecond
@@ -329,14 +326,23 @@ func TestRetry(t *testing.T) {
 
 // Retry checks the chat still takes messages, like a send.
 func TestRetryChecksAccess(t *testing.T) {
-	w := newTurnWorld(t, &scriptProvider{tokens: []string{"x"}})
-	w.history.add(w.chat.ID, model.MessageRoleUser, model.MessageCompleted, "Q")
-	if _, err := w.conv.RetrySessionStream(context.Background(), w.other, w.chat.ID); !isPermission(err) {
-		t.Fatalf("other student: %v", err)
-	}
-	w.enrollments.rows = nil
-	if _, err := w.conv.RetrySessionStream(context.Background(), w.student, w.chat.ID); !isPermissionMsg(err, "You are not enrolled in this class.") {
-		t.Fatalf("removed student: %v", err)
+	for _, c := range []struct {
+		name  string
+		as    func(w *turnWorld) *model.User
+		check func(error) bool
+	}{
+		{"another student", func(w *turnWorld) *model.User { return w.other }, isPermission},
+		{"a student who was removed", func(w *turnWorld) *model.User { w.enrollments.rows = nil; return w.student },
+			func(err error) bool { return isPermissionMsg(err, "You are not enrolled in this class.") }},
+		{"the student", func(w *turnWorld) *model.User { return w.student }, noErr},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := newTurnWorld(t, &scriptProvider{tokens: []string{"x"}})
+			w.history.add(w.chat.ID, model.MessageRoleUser, model.MessageCompleted, "Q")
+			if _, err := w.conv.RetrySessionStream(context.Background(), c.as(w), w.chat.ID); !c.check(err) {
+				t.Fatalf("got %v", err)
+			}
+		})
 	}
 }
 

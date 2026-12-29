@@ -333,25 +333,39 @@ func TestICAPChunks(t *testing.T) {
 }
 
 // A long chat is classified in as many calls as it has chunks, each told
-// which part it is.
+// which part it is; the level with the most prompts wins.
 func TestClassifyLongChat(t *testing.T) {
-	src := icapSource(model.ICAPPending, true)
 	long := strings.Repeat("word ", ICAPChunkChars/5)
-	src.Messages = []model.ChatHistory{
-		{Role: model.MessageRoleUser, Content: long, CreatedAt: clock},
-		{Role: model.MessageRoleUser, Content: "short one", CreatedAt: clock},
-		{Role: model.MessageRoleUser, Content: "short two", CreatedAt: clock},
-	}
-	repo := &fakeICAPRepo{src: src}
-	m := &fakeModel{replies: []string{`{"level":"Passive","reason":"p"}`, `{"level":"Active","reason":"a"}`}}
-	if err := NewICAPService(repo, icapTargets(nil), m.call).Classify(context.Background(), uuid.New(), false); err != nil {
-		t.Fatal(err)
-	}
-	if len(m.calls) != 2 || !strings.Contains(m.calls[1][1].Content, "part 2 of 2") {
-		t.Fatalf("calls %d", len(m.calls))
-	}
-	if got := *repo.src.Chat.AILevel; got != model.ICAPActive {
-		t.Errorf("level %s, want active (2 prompts against 1)", got)
+	passive, active := `{"level":"Passive","reason":"p"}`, `{"level":"Active","reason":"a"}`
+	for _, c := range []struct {
+		name     string
+		messages []string
+		replies  []string
+		lastCall string // what the last call says of its part
+		want     model.ICAPLevel
+	}{
+		{"short", []string{"short one"}, []string{passive}, "", model.ICAPPassive},
+		{"two parts, more prompts in the second", []string{long, "short one", "short two"}, []string{passive, active}, "part 2 of 2", model.ICAPActive},
+		{"two parts, more prompts in the first", []string{"short one", "short two", long}, []string{passive, active}, "part 2 of 2", model.ICAPPassive},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			src := icapSource(model.ICAPPending, true)
+			src.Messages = nil
+			for _, text := range c.messages {
+				src.Messages = append(src.Messages, model.ChatHistory{Role: model.MessageRoleUser, Content: text, CreatedAt: clock})
+			}
+			repo := &fakeICAPRepo{src: src}
+			m := &fakeModel{replies: c.replies}
+			if err := NewICAPService(repo, icapTargets(nil), m.call).Classify(context.Background(), uuid.New(), false); err != nil {
+				t.Fatal(err)
+			}
+			if len(m.calls) != len(c.replies) || !strings.Contains(m.calls[len(m.calls)-1][1].Content, c.lastCall) {
+				t.Fatalf("calls %d", len(m.calls))
+			}
+			if got := *repo.src.Chat.AILevel; got != c.want {
+				t.Errorf("level %s, want %s", got, c.want)
+			}
+		})
 	}
 }
 

@@ -78,10 +78,8 @@ func (p *pyJSON) decode() (v any, err *jsonErr) {
 			switch e := r.(type) {
 			case stopIteration:
 				err = &jsonErr{"Expecting value", e.pos}
-			case *jsonErr:
-				err = e
 			default:
-				panic(r)
+				err = e.(*jsonErr) // anything else is a bug and panics again
 			}
 		}
 	}()

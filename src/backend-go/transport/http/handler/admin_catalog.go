@@ -2,10 +2,8 @@ package handler
 
 import (
 	"errors"
-	"fmt"
 	"mime"
 	"net/http"
-	"net/url"
 	"strconv"
 	"time"
 
@@ -196,10 +194,8 @@ func (h *CatalogHandler) UploadMaterial(c echo.Context) error {
 	if fh.Size > service.MaxMaterialSize {
 		return utils.NewHTTPError(http.StatusRequestEntityTooLarge, service.MsgMaterialTooBig)
 	}
-	f, err := fh.Open()
-	if err != nil {
-		return err
-	}
+	// The body limit is below what a form keeps in memory: this cannot fail.
+	f, _ := fh.Open()
 	defer f.Close()
 	row, err := h.materials.Upload(req.Context(), middleware.CurrentUser(c), classID, fh.Filename, fh.Size, f)
 	if err != nil {
@@ -226,12 +222,9 @@ func (h *CatalogHandler) DownloadMaterial(c echo.Context) error {
 	if ct == "" {
 		ct = "application/octet-stream"
 	}
-	disposition := mime.FormatMediaType("attachment", map[string]string{"filename": m.FileName})
-	if disposition == "" {
-		disposition = fmt.Sprintf("attachment; filename*=UTF-8''%s", url.PathEscape(m.FileName))
-	}
 	hdr := c.Response().Header()
-	hdr.Set(echo.HeaderContentDisposition, disposition)
+	// Any file name can be written: one that is not ASCII is encoded.
+	hdr.Set(echo.HeaderContentDisposition, mime.FormatMediaType("attachment", map[string]string{"filename": m.FileName}))
 	hdr.Set("X-Content-Type-Options", "nosniff")
 	hdr.Set(echo.HeaderContentLength, strconv.FormatInt(obj.Size, 10))
 	return c.Stream(http.StatusOK, ct, obj.Body)

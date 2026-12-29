@@ -302,10 +302,7 @@ func newServer(bg context.Context, cfg *utils.Config, db *gorm.DB, rdb redis.Uni
 	envTarget, envOK := llm.EnvTarget(cfg)
 	aiSettingsService.Start(bg, envTarget, envOK, cfg.LLMMultimodal)
 	llmService := llm.NewService(cfg, aiSettingsService.ChatTarget)
-	agents, err := agent.NewRegistry(llmService)
-	if err != nil {
-		return nil, err
-	}
+	agents := agent.NewRegistry(llmService)
 	jwt := utils.NewJWT(cfg.SecretKey, utils.AccessTokenTTL)
 	authService := service.NewAuthService(userRepo, blacklistRepo, jwt)
 	classService := service.NewClassService(classRepo, userRepo, enrollmentRepo)
@@ -348,16 +345,7 @@ func newServer(bg context.Context, cfg *utils.Config, db *gorm.DB, rdb redis.Uni
 	classService.AddFiles(chatImageService)
 	taskService.AddTaskFiles(chatImageService)
 	conversationService.SetChatImages(chatImageService)
-	conversationService.SetSummarizer(func(ctx context.Context, msgs []llm.Message) (string, error) {
-		resp, err := llmService.Generate(ctx, msgs, llm.Params{})
-		if err != nil {
-			return "", err
-		}
-		if resp.Content == nil {
-			return "", errors.New("empty summary")
-		}
-		return *resp.Content, nil
-	})
+	conversationService.SetSummarizer(summarizer(llmService))
 	literacyService := service.NewLiteracyService(literacyRepo)
 	teacherDashboardService := service.NewTeacherDashboardService(teacherDashboardRepo)
 	literacyBankService := service.NewLiteracyBankService(repository.NewLiteracyBankRepository(db), store)
@@ -423,10 +411,7 @@ func newServer(bg context.Context, cfg *utils.Config, db *gorm.DB, rdb redis.Uni
 	e.HTTPErrorHandler = utils.ErrorHandler
 	e.JSONSerializer = utils.JSONSerializer{}
 
-	matcher, err := routes.SetupRoutes(e, &router, mw.NewAuth(authService).WithLiteracyGate(literacyTestService))
-	if err != nil {
-		return nil, err
-	}
+	matcher := routes.MustSetup(e, &router, mw.NewAuth(authService).WithLiteracyGate(literacyTestService))
 	announceSetup(setupService)
 	// CORS wraps everything, redirects and errors included, as Starlette's
 	// middleware does.
@@ -442,6 +427,20 @@ func newServer(bg context.Context, cfg *utils.Config, db *gorm.DB, rdb redis.Uni
 		},
 	}))
 	return e, nil
+}
+
+// summarizer asks the Chat model for the summary of a long chat (D-031 Q-2).
+func summarizer(svc *llm.Service) func(ctx context.Context, msgs []llm.Message) (string, error) {
+	return func(ctx context.Context, msgs []llm.Message) (string, error) {
+		resp, err := svc.Generate(ctx, msgs, llm.Params{})
+		if err != nil {
+			return "", err
+		}
+		if resp.Content == nil {
+			return "", errors.New("empty summary")
+		}
+		return *resp.Content, nil
+	}
 }
 
 // signalContext ends on SIGINT or SIGTERM.
@@ -596,8 +595,11 @@ func instanceID() string {
 	return host + "-" + hex.EncodeToString(b)
 }
 
+// pingWait is how long ping waits for a worker; its test waits less.
+var pingWait = 30 * time.Second
+
 func runPing(cfg *utils.Config) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), pingWait)
 	defer cancel()
 	rdb, err := openQueue(ctx, cfg)
 	if err != nil {
@@ -619,7 +621,7 @@ func runPing(cfg *utils.Config) error {
 		}
 		select {
 		case <-ctx.Done():
-			return fmt.Errorf("ping %s not run by a worker within 30 s (is the worker up?)", id)
+			return fmt.Errorf("ping %s not run by a worker within %.0f s (is the worker up?)", id, pingWait.Seconds())
 		case <-time.After(250 * time.Millisecond):
 		}
 	}

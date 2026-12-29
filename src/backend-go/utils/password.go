@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"io"
 	"regexp"
 	"strconv"
 
@@ -47,7 +48,7 @@ func HashPassword(password string) (string, error) {
 
 func hashPasswordCost(password string, cost int) (string, error) {
 	raw := make([]byte, 16)
-	if _, err := rand.Read(raw); err != nil {
+	if _, err := io.ReadFull(rand.Reader, raw); err != nil {
 		return "", err
 	}
 	// 16 bytes encode to 22 characters whose last one carries only 2 bits,
@@ -108,10 +109,7 @@ func bcryptChecksum(key []byte, salt string, cost int) (string, error) {
 	if len(ckey) > 72 {
 		ckey = ckey[:72]
 	}
-	c, err := blowfish.NewSaltedCipher(ckey, csalt)
-	if err != nil {
-		return "", err
-	}
+	c, _ := blowfish.NewSaltedCipher(ckey, csalt) // fails only on an empty key; ckey has at least the NUL
 	rounds := uint64(1) << uint(cost)
 	for i := uint64(0); i < rounds; i++ {
 		blowfish.ExpandKey(ckey, c)

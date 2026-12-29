@@ -58,9 +58,16 @@ type spec struct {
 // the service relies on, so a later swap touches this file only.
 type provider struct {
 	s       spec
-	vendor  litellm.Provider
+	vendor  vendorClient
 	client  *litellm.Client
 	options litellm.ProviderOptions
+}
+
+// vendorClient is a litellm provider that can also list its models, which
+// is the connection test (ListModels).
+type vendorClient interface {
+	litellm.Provider
+	litellm.ModelLister
 }
 
 func newProvider(s spec) (*provider, error) {
@@ -72,7 +79,7 @@ func newProvider(s spec) (*provider, error) {
 		MaxRetryAfter: time.Minute,
 	})
 	var (
-		vendor litellm.Provider
+		vendor vendorClient
 		err    error
 	)
 	switch s.dialect {

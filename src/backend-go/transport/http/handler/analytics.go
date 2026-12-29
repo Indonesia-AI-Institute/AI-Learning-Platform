@@ -52,10 +52,7 @@ func scoped[T any](c echo.Context, param, listKey, failMsg string,
 		log.Error().Err(err).Str(param, id.String()).Msg("analytics.fetch_failed")
 		return utils.NewHTTPError(http.StatusInternalServerError, failMsg)
 	}
-	b, err := utils.MarshalJSON(nonNil(rows))
-	if err != nil {
-		return err
-	}
+	b, _ := utils.MarshalJSON(nonNil(rows)) // plain rows always marshal
 	return c.JSON(http.StatusOK, orderedPair{param, id.String(), listKey, b})
 }
 

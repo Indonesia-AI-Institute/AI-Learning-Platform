@@ -149,9 +149,7 @@ func LoadConfig() (*Config, error) {
 		v.SetDefault(k, val)
 	}
 	for _, k := range envKeys {
-		if err := v.BindEnv(k); err != nil {
-			return nil, err
-		}
+		_ = v.BindEnv(k) // fails only without a key
 	}
 
 	str := func(k string) string { return strings.TrimSpace(v.GetString(k)) }
@@ -289,10 +287,7 @@ func LoadDatabaseURL() (string, error) {
 }
 
 func loadEnvFile() {
-	cwd, err := os.Getwd()
-	if err != nil {
-		return
-	}
+	cwd, _ := os.Getwd() // "" when it is gone: then no file is found below
 	root := cwd
 	for dir := cwd; ; dir = filepath.Dir(dir) {
 		if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {

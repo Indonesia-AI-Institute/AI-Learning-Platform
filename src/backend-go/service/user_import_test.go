@@ -296,7 +296,8 @@ func TestImport(t *testing.T) {
 		rows         []string
 		taken        []string
 		failOn       string
-		workers      int // 0 keeps the default
+		failErr      error // a lost connection when nil
+		workers      int   // 0 keeps the default
 		wantCreated  []string
 		wantProblems []bool // true where a row must carry a problem
 	}{
@@ -338,6 +339,19 @@ func TestImport(t *testing.T) {
 			wantCreated:  []string{"budi@school.sch.id"},
 			wantProblems: []bool{false, true, true},
 		},
+		{
+			name: "a refusal of one row leaves the others",
+			rows: []string{
+				"Budi,budi@school.sch.id,2024-1,student",
+				"Sari,sari@school.sch.id,2024-2,teacher",
+				"Dewi,dewi@school.sch.id,2024-3,student",
+			},
+			failOn:       "sari@school.sch.id",
+			failErr:      valueErr("This row was refused."),
+			workers:      1,
+			wantCreated:  []string{"budi@school.sch.id", "dewi@school.sch.id"},
+			wantProblems: []bool{false, true, false},
+		},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -345,7 +359,10 @@ func TestImport(t *testing.T) {
 				defer func(n int) { importWorkers = n }(importWorkers)
 				importWorkers = c.workers
 			}
-			repo := &importUsers{takenEmails: c.taken, failOn: c.failOn, failErr: errors.New("connection reset")}
+			if c.failErr == nil {
+				c.failErr = errors.New("connection reset")
+			}
+			repo := &importUsers{takenEmails: c.taken, failOn: c.failOn, failErr: c.failErr}
 			out, err := NewUserAdminService(repo, nil, nil, nil).Import(context.Background(), importHeader+strings.Join(c.rows, "\n")+"\n")
 			if err != nil {
 				t.Fatalf("a failed row must be reported, not returned: %v", err)

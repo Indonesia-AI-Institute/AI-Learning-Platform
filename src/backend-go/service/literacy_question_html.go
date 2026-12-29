@@ -48,10 +48,7 @@ func LiteracyImageURL(id uuid.UUID) string { return "/literacy-images/" + id.Str
 // are removed. A question needs some text or an image, alt text on every
 // image, and at most MaxQuestionImages images.
 func CleanQuestion(raw string, allowed func(uuid.UUID) bool) (string, []uuid.UUID, error) {
-	r, err := cleanRich(raw, questionPolicy, literacyImageSrc, allowed)
-	if err != nil {
-		return "", nil, err
-	}
+	r := cleanRich(raw, questionPolicy, literacyImageSrc, allowed)
 	switch {
 	case !r.hasText && len(r.ids) == 0:
 		return "", nil, valueErr(MsgNoQuestionText)

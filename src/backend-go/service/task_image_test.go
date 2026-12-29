@@ -376,8 +376,6 @@ func TestTaskNeedsInstructions(t *testing.T) {
 	}
 }
 
-func ptr(s string) *string { return &s }
-
 // A class delete takes its task images' objects with it, and only its own.
 func TestClassDeleteRemovesTaskImages(t *testing.T) {
 	cases := []struct {

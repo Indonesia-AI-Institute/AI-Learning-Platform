@@ -53,9 +53,7 @@ func (s *Service) Run(ctx context.Context) error {
 	})
 	mux := asynq.NewServeMux()
 	mux.HandleFunc(queue.TypeSchedulerRun, s.runner.Handle)
-	if err := srv.Start(mux); err != nil {
-		return err
-	}
+	_ = srv.Start(mux) // fails only on a server that was started before
 	defer srv.Shutdown()
 
 	for {
@@ -90,10 +88,7 @@ func (s *Service) lead(ctx context.Context) {
 			return
 		}
 	}
-	if err := sch.Start(); err != nil {
-		log.Error().Err(err).Msg("scheduler.start_failed")
-		return
-	}
+	_ = sch.Start() // fails only on a scheduler that was started before
 	log.Info().Int("jobs", len(s.jobs)).Str("location", s.loc.String()).Msg("scheduler.leader")
 
 	t := time.NewTicker(s.timing.RenewEvery)

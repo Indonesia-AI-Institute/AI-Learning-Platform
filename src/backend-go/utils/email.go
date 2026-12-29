@@ -136,7 +136,8 @@ func splitEmail(email string) (local, domain string, quoted bool, reason string)
 		var b strings.Builder
 		esc := false
 		rs := []rune(local)
-		for i := 1; i < len(rs); i++ {
+		// The quote is closed: the search above splits only outside quotes.
+		for i := 1; ; i++ {
 			c := rs[i]
 			switch {
 			case esc:
@@ -157,7 +158,6 @@ func splitEmail(email string) (local, domain string, quoted bool, reason string)
 				b.WriteRune(c)
 			}
 		}
-		return b.String(), domain, true, ""
 	}
 	return local, domain, false, ""
 }
@@ -170,7 +170,7 @@ func validateLocalPart(local string, quoted bool) (string, bool, string) {
 		return local, false, ""
 	}
 	if dotAtomIntl.MatchString(local) {
-		if r := unsafeChars(local, false); r != "" {
+		if r := unsafeChars(local); r != "" {
 			return "", false, r
 		}
 		return local, true, ""
@@ -181,11 +181,9 @@ func validateLocalPart(local string, quoted bool) (string, bool, string) {
 	if bad := badChars(local, func(c rune) bool { return atextIntlDot.MatchString(string(c)) }); bad != "" {
 		return "", false, "The email address contains invalid characters before the @-sign: " + bad + "."
 	}
-	if r := checkDotAtom(local, "An email address cannot start with a %s.",
-		"An email address cannot have a %s immediately before the @-sign.", false); r != "" {
-		return "", false, r
-	}
-	return "", false, "The email address contains invalid characters before the @-sign."
+	// Every character is allowed, so only the periods can be wrong.
+	return "", false, checkDotAtom(local, "An email address cannot start with a %s.",
+		"An email address cannot have a %s immediately before the @-sign.", false)
 }
 
 func validateDomain(domain string) (ascii, unicodeForm, reason string) {
@@ -193,7 +191,7 @@ func validateDomain(domain string) (ascii, unicodeForm, reason string) {
 	if bad := badChars(domain, isHostChar); bad != "" {
 		return "", "", "The part after the @-sign contains invalid characters: " + bad + "."
 	}
-	if r := unsafeChars(domain, false); r != "" {
+	if r := unsafeChars(domain); r != "" {
 		return "", "", r
 	}
 	// UTS-46 mapping: case folding, NFC, and the other full stops to ".".
@@ -300,15 +298,9 @@ func badChars(s string, ok func(rune) bool) string {
 	return strings.Join(out, ", ")
 }
 
-func unsafeChars(s string, allowSpace bool) string {
+func unsafeChars(s string) string {
 	return badChars(s, func(c rune) bool {
-		switch {
-		case c == ' ' && allowSpace:
-			return true
-		case unicode.IsControl(c), unicode.In(c, unicode.Cf, unicode.Co, unicode.Cs, unicode.Zl, unicode.Zp, unicode.Zs):
-			return false
-		}
-		return true
+		return !unicode.IsControl(c) && !unicode.In(c, unicode.Cf, unicode.Co, unicode.Cs, unicode.Zl, unicode.Zp, unicode.Zs)
 	})
 }
 

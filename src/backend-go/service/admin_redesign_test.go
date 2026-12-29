@@ -262,6 +262,7 @@ func TestCreateUserPassword(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel() // hashing is slow
 			repo := &importUsers{}
 			id := "2024-1"
 			u, pw, err := NewUserAdminService(repo, nil, nil, nil).Create(context.Background(),

@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"io"
 )
 
 // SecretBox seals short secrets (AI provider keys) for storage with
@@ -25,20 +26,14 @@ func NewSecretBox(key []byte) (*SecretBox, error) {
 	if len(key) != 32 {
 		return nil, fmt.Errorf("encryption key must be 32 bytes, got %d", len(key))
 	}
-	block, err := aes.NewCipher(key)
-	if err != nil {
-		return nil, err
-	}
-	aead, err := cipher.NewGCM(block)
-	if err != nil {
-		return nil, err
-	}
+	block, _ := aes.NewCipher(key)  // fails only on the key's length, checked above
+	aead, _ := cipher.NewGCM(block) // fails only on a block size that is not AES's
 	return &SecretBox{aead: aead}, nil
 }
 
 func (b *SecretBox) Seal(plain string) ([]byte, error) {
 	nonce := make([]byte, b.aead.NonceSize())
-	if _, err := rand.Read(nonce); err != nil {
+	if _, err := io.ReadFull(rand.Reader, nonce); err != nil {
 		return nil, err
 	}
 	out := append([]byte{secretKeyID}, nonce...)

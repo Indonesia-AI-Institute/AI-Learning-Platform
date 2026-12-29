@@ -14,12 +14,8 @@ type SocraticTutor struct {
 	llm *llm.Service
 }
 
-func NewSocraticTutor(svc *llm.Service) (*SocraticTutor, error) {
-	cfg, err := loadConfig("socratic_tutor")
-	if err != nil {
-		return nil, err
-	}
-	return &SocraticTutor{cfg: cfg, llm: svc}, nil
+func NewSocraticTutor(svc *llm.Service) *SocraticTutor {
+	return &SocraticTutor{cfg: loadConfig(promptFiles, "socratic_tutor"), llm: svc}
 }
 
 var (

@@ -73,10 +73,7 @@ func (f PyFloat) MarshalJSON() ([]byte, error) {
 // value, with exact ties going to the even digit (round(0.125, 2) == 0.12).
 // strconv's fixed-precision formatting rounds the same way.
 func PyRound(x float64, n int) float64 {
-	r, err := strconv.ParseFloat(strconv.FormatFloat(x, 'f', n, 64), 64)
-	if err != nil {
-		return x
-	}
+	r, _ := strconv.ParseFloat(strconv.FormatFloat(x, 'f', n, 64), 64) // its own output always parses
 	return r
 }
 

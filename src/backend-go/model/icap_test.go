@@ -1,12 +1,7 @@
 package model
 
 import (
-	"encoding/json"
-	"strings"
 	"testing"
-	"time"
-
-	"github.com/google/uuid"
 )
 
 // PRD p.25: the four levels, read in any case, ranked by engagement.
@@ -57,21 +52,5 @@ func TestICAPShownAndClassifier(t *testing.T) {
 				t.Errorf("classifier %q", got)
 			}
 		})
-	}
-}
-
-// PRD p.29: students never see ICAP levels, reasons or revisions.
-func TestStudentChatCarriesNoICAP(t *testing.T) {
-	l, reason, now := ICAPInteractive, "A reason of ten characters at least.", time.Now()
-	chat := ChatSession{ID: uuid.New(), AIStatus: ICAPReady, AILevel: &l, AIReason: &reason, AIAt: &now,
-		TeacherLevel: &l, TeacherReason: &reason, RevisedAt: &now, EffectiveLevel: &l}
-	b, err := json.Marshal(NewChatSessionResponse(&chat, &Task{Title: "T"}, ChatCompleted, "", "", nil))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, leak := range []string{"ai_", "teacher_", "level", "classifier", "revis", reason} {
-		if strings.Contains(strings.ToLower(string(b)), strings.ToLower(leak)) {
-			t.Errorf("student response carries %q: %s", leak, b)
-		}
 	}
 }

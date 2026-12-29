@@ -1,7 +1,6 @@
 package utils
 
 import (
-	"errors"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -43,7 +42,7 @@ func NewJWT(secret string, ttl time.Duration) *JWT {
 // CreateAccessToken issues an HS256 token with the Python backend's
 // claims (sub = user id, role, iat, exp) and a new sign-in ID, sid, which
 // it also returns.
-func (j *JWT) CreateAccessToken(userID, role string) (string, uuid.UUID, error) {
+func (j *JWT) CreateAccessToken(userID, role string) (string, uuid.UUID) {
 	now := time.Now()
 	sid := uuid.New()
 	claims := AccessClaims{
@@ -54,22 +53,22 @@ func (j *JWT) CreateAccessToken(userID, role string) (string, uuid.UUID, error) 
 			ExpiresAt: jwt.NewNumericDate(now.Add(j.ttl)),
 		},
 	}
-	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(j.secret)
-	return token, sid, err
+	// Signing fails only with a key that is not bytes or claims that are not
+	// JSON.
+	token, _ := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(j.secret)
+	return token, sid
 }
 
 // DecodeAccessToken verifies the signature (HS256 only, as pinned in the
 // Python backend) and expiry.
 func (j *JWT) DecodeAccessToken(token string) (*AccessClaims, error) {
 	claims := &AccessClaims{}
-	parsed, err := jwt.ParseWithClaims(token, claims, func(*jwt.Token) (any, error) {
+	// An error is returned whenever the token is not valid.
+	_, err := jwt.ParseWithClaims(token, claims, func(*jwt.Token) (any, error) {
 		return j.secret, nil
 	}, jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}), jwt.WithExpirationRequired())
 	if err != nil {
 		return nil, err
-	}
-	if !parsed.Valid {
-		return nil, errors.New("invalid token")
 	}
 	return claims, nil
 }

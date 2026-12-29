@@ -35,6 +35,7 @@ model/                       entities (the migrated schema) and response bodies
 migrations/                  the schema: goose SQL files embedded in the binary, run by `migrate`
 utils/                       config, DB, JWT, passwords, pydantic-compatible validation and JSON
 utils/guardrail/             keyword banlist
+dbtest/                      tests only: a mocked PostgreSQL (WP-20, see "Tests")
 ```
 
 ## Running it
@@ -181,7 +182,28 @@ settings through Compose's `env_file: .env.be` rather than
 make test                  # unit and service tests, no database
 go test -race ./...
 go vet ./...
+go test -coverprofile=cover.out ./... && go tool cover -func=cover.out | grep -v 100.0%
 ```
+
+Every package's own tests cover all of its statements (WP-20), with no
+service running; the last command prints only what is not covered. CI
+does not check the figure.
+
+The database is mocked by `dbtest`, which compares SQL text and never
+runs it, so 100% here does not say that a query is right: that is for the
+tests on `POSTGRES_TEST_URL`.
+
+| Use | For | How it answers |
+|---|---|---|
+| `dbtest.Open(t, steps...)` | a repository | exactly these statements, in this order; `Faults` gives one failing variant per statement |
+| `dbtest.NewWorld(steps...)`, `Sweep` | a service or a route | each statement by the first step it matches, in any order; `Sweep` runs the call again with each statement failing |
+| `dbtest.Server(t, steps...)` | code that opens its own connection (`utils.InitDB`, `migrate`, `main.go`) | the same, over the PostgreSQL protocol |
+
+`transport/http/handler/routes_test.go` has one line per route in
+`routes.json` (`TestEveryRouteIsCalled` fails without it): its good
+request, its answer without rows, with a bad ID, with a bad body and with
+each statement failing. `main_test.go` starts every command on the fakes
+and stops it with SIGTERM.
 
 The PRD's rules are tested in `service/` against in-memory repositories
 (`service/fakes_test.go`): class names, dates and states, invitation codes,

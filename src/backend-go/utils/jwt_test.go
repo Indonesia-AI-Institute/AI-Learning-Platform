@@ -12,14 +12,8 @@ import (
 // sid existed decodes with none.
 func TestAccessTokenSid(t *testing.T) {
 	j := NewJWT("secret", AccessTokenTTL)
-	first, sid1, err := j.CreateAccessToken(uuid.NewString(), "student")
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, sid2, err := j.CreateAccessToken(uuid.NewString(), "student")
-	if err != nil {
-		t.Fatal(err)
-	}
+	first, sid1 := j.CreateAccessToken(uuid.NewString(), "student")
+	_, sid2 := j.CreateAccessToken(uuid.NewString(), "student")
 	old, err := jwt.NewWithClaims(jwt.SigningMethodHS256, AccessClaims{Role: "student", RegisteredClaims: jwt.RegisteredClaims{
 		Subject: uuid.NewString(), IssuedAt: jwt.NewNumericDate(time.Now()), ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour)),
 	}}).SignedString([]byte("secret"))
@@ -50,4 +44,30 @@ func TestAccessTokenSid(t *testing.T) {
 			t.Fatal("same sid twice")
 		}
 	})
+}
+
+// A token is refused when it is not ours, has expired or never expires.
+func TestDecodeAccessTokenRefuses(t *testing.T) {
+	sign := func(method jwt.SigningMethod, key any, claims jwt.RegisteredClaims) string {
+		s, err := jwt.NewWithClaims(method, AccessClaims{RegisteredClaims: claims}).SignedString(key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	later := jwt.RegisteredClaims{ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour))}
+	for _, c := range []struct{ name, token string }{
+		{"not a token", "x"},
+		{"another secret", sign(jwt.SigningMethodHS256, []byte("other"), later)},
+		{"another algorithm", sign(jwt.SigningMethodHS512, []byte("secret"), later)},
+		{"no signature", sign(jwt.SigningMethodNone, jwt.UnsafeAllowNoneSignatureType, later)},
+		{"expired", sign(jwt.SigningMethodHS256, []byte("secret"), jwt.RegisteredClaims{ExpiresAt: jwt.NewNumericDate(time.Now().Add(-time.Minute))})},
+		{"without an expiry", sign(jwt.SigningMethodHS256, []byte("secret"), jwt.RegisteredClaims{})},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if claims, err := NewJWT("secret", AccessTokenTTL).DecodeAccessToken(c.token); err == nil {
+				t.Fatalf("accepted: %+v", claims)
+			}
+		})
+	}
 }

@@ -111,14 +111,10 @@ func ListModels(ctx context.Context, t Target, o Options) (time.Duration, error)
 	if err != nil {
 		return 0, err
 	}
-	lister, ok := p.vendor.(litellm.ModelLister)
-	if !ok {
-		return 0, &ConfigError{"This connection type cannot be tested."}
-	}
 	ctx, cancel := context.WithTimeout(ctx, p.s.timeout)
 	defer cancel()
 	start := time.Now()
-	_, err = lister.ListModels(ctx)
+	_, err = p.vendor.ListModels(ctx)
 	return time.Since(start), err
 }
 

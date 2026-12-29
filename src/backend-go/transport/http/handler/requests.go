@@ -271,12 +271,8 @@ func (u updateFields) str(name string, v *string, set, nullable bool) {
 	u[name] = *v
 }
 
-func (u updateFields) boolean(name string, v *bool, set, nullable bool) {
-	switch {
-	case !set || (v == nil && !nullable):
-	case v == nil:
-		u[name] = nil
-	default:
+func (u updateFields) boolean(name string, v *bool, set bool) {
+	if set && v != nil {
 		u[name] = *v
 	}
 }
@@ -394,7 +390,7 @@ func parseTaskUpdate(errs *utils.Errors, raw any) map[string]any {
 		}
 	}
 	active, set := errs.Bool(obj, body, "is_active", optional)
-	f.boolean("is_active", active, set, false)
+	f.boolean("is_active", active, set)
 	if agentID, set := errs.UUID(obj, body, "agent_id", optional); set && agentID != nil {
 		f["agent_id"] = *agentID
 	}

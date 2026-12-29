@@ -328,6 +328,17 @@ func SetupRoutes(e *echo.Echo, r *Router, auth *mw.Auth) (*mw.PathMatcher, error
 	return mw.NewPathMatcher(paths), nil
 }
 
+// MustSetup is SetupRoutes for main. The table is embedded in the binary,
+// so an error is a mistake in this build: it panics, and the server does
+// not start.
+func MustSetup(e *echo.Echo, r *Router, auth *mw.Auth) *mw.PathMatcher {
+	m, err := SetupRoutes(e, r, auth)
+	if err != nil {
+		panic(err)
+	}
+	return m
+}
+
 // resolve finds the handler method named "Field.Method" on the router.
 func resolve(r *Router, name string) (echo.HandlerFunc, error) {
 	field, method, ok := strings.Cut(name, ".")

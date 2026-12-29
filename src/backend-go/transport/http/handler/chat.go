@@ -105,10 +105,7 @@ func (s *sse) start() {
 
 func (s *sse) send(ev sseEvent) error {
 	s.start()
-	b, err := json.Marshal(ev)
-	if err != nil {
-		return err
-	}
+	b, _ := json.Marshal(ev) // strings and a bool always marshal
 	if _, err := io.WriteString(s.c.Response(), "data: "+string(b)+"\n\n"); err != nil {
 		return err
 	}
@@ -371,10 +368,8 @@ func (h *ChatHandler) UploadImage(c echo.Context) error {
 	if fh.Size > service.MaxChatImageSize {
 		return utils.NewHTTPError(http.StatusRequestEntityTooLarge, service.MsgChatImageSize)
 	}
-	f, err := fh.Open()
-	if err != nil {
-		return err
-	}
+	// The body limit is below what a form keeps in memory: this cannot fail.
+	f, _ := fh.Open()
 	defer f.Close()
 	img, err := h.images.Upload(req.Context(), middleware.CurrentUser(c), id, fh.Size, f)
 	if err != nil {

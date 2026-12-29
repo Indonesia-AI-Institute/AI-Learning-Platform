@@ -16,13 +16,9 @@ import (
 
 // dummyPasswordHash is checked when the email is unknown, so a login for
 // an unknown address takes as long as one with a wrong password.
-var dummyPasswordHash = func() string {
-	h, err := utils.HashPassword("dummy-password-for-timing-equalization")
-	if err != nil {
-		panic(err)
-	}
-	return h
-}()
+// Hashing fails only without a random source, where no password can be set
+// either; the empty hash then matches nothing.
+var dummyPasswordHash, _ = utils.HashPassword("dummy-password-for-timing-equalization")
 
 type RegisterInput struct {
 	FullName string
@@ -154,10 +150,7 @@ func (s *AuthService) Login(ctx context.Context, email, password string) (string
 		s.loginFailed(ctx, u, loginStatusReason[u.Status])
 		return "", nil, &AccountStatusError{Status: u.Status}
 	}
-	token, sid, err := s.jwt.CreateAccessToken(u.ID.String(), u.Role.APIValue())
-	if err != nil {
-		return "", nil, err
-	}
+	token, sid := s.jwt.CreateAccessToken(u.ID.String(), u.Role.APIValue())
 	s.Emit(ctx, events.Event{Name: events.UserLoggedIn, UserID: events.ID(u.ID), Role: u.Role.APIValue(),
 		SessionID: &sid, Properties: events.Props{"role": u.Role.APIValue()}})
 	return token, u, nil

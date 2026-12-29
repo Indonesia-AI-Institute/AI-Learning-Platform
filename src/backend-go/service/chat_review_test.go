@@ -146,15 +146,27 @@ func TestReviseClassification(t *testing.T) {
 	}
 }
 
-// Editing a revision keeps every save in the history.
-func TestReviseTwiceKeepsHistory(t *testing.T) {
-	f := newReviewFixture(model.ICAPReady)
-	for _, l := range []string{"Active", "Interactive"} {
-		if _, err := f.svc.Revise(context.Background(), f.owner, f.chatID, l, "Because I said so."); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if len(f.repo.revisions) != 2 || *f.repo.review.Chat.TeacherLevel != model.ICAPInteractive {
-		t.Fatalf("revisions %d, level %v", len(f.repo.revisions), *f.repo.review.Chat.TeacherLevel)
+// Every save of a revision is kept in the history; the last one counts.
+func TestRevisionsKeepHistory(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		levels []string
+		want   model.ICAPLevel
+	}{
+		{"one save", []string{"Active"}, model.ICAPActive},
+		{"edited once", []string{"Active", "Interactive"}, model.ICAPInteractive},
+		{"back to the first level", []string{"Active", "Interactive", "Active"}, model.ICAPActive},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newReviewFixture(model.ICAPReady)
+			for _, l := range c.levels {
+				if _, err := f.svc.Revise(context.Background(), f.owner, f.chatID, l, "Because I said so."); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if len(f.repo.revisions) != len(c.levels) || *f.repo.review.Chat.TeacherLevel != c.want {
+				t.Fatalf("revisions %d, level %v", len(f.repo.revisions), *f.repo.review.Chat.TeacherLevel)
+			}
+		})
 	}
 }

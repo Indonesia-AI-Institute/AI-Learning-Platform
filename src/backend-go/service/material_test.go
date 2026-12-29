@@ -226,6 +226,8 @@ func TestCleanFileNameKeepsUTF8(t *testing.T) {
 	}{
 		{"two-byte characters", strings.Repeat("é", 150) + ".pdf", "é", ".pdf"},
 		{"three-byte characters", strings.Repeat("中", 100) + ".docx", "中", ".docx"},
+		{"the cut falls inside a character", "a" + strings.Repeat("中", 100) + ".docx", "a中", "中.docx"},
+		{"an ending too long to be an extension", strings.Repeat("a", 190) + "." + strings.Repeat("b", 30), "aaa", ".bbbbbbbbb"},
 		{"short name kept", "notes.txt", "notes", ".txt"},
 	}
 	for _, c := range cases {

@@ -211,3 +211,75 @@ func TestLoadConfigQueue(t *testing.T) {
 		})
 	}
 }
+
+func TestLoadConfigInvalid(t *testing.T) {
+	for _, c := range []struct{ name, key, value, want string }{
+		{"no database", "DATABASE_URL", "-", "DATABASE_URL is required"},
+		{"a toggle that is neither", "ENABLE_BANLIST_FILTER", "maybe", `ENABLE_BANLIST_FILTER: invalid boolean "maybe"`},
+		{"a list that is not JSON", "BANNED_KEYWORDS", "illegal, exploit", "BANNED_KEYWORDS: must be a JSON array of strings"},
+		{"a temperature that is no number", "DEFAULT_TEMPERATURE", "warm", "DEFAULT_TEMPERATURE: "},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			baseEnv(t, map[string]string{c.key: c.value})
+			if _, err := LoadConfig(); err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Fatalf("error = %v, want %q", err, c.want)
+			}
+		})
+	}
+}
+
+func TestLoadConfigEnvironment(t *testing.T) {
+	for _, c := range []struct {
+		name       string
+		env        map[string]string
+		production bool
+		origins    int
+	}{
+		{"development by default, a null list is empty", map[string]string{"CORS_ORIGINS": "null"}, false, 0},
+		{"production", map[string]string{"ENVIRONMENT": "production"}, true, 1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			baseEnv(t, c.env)
+			cfg, err := LoadConfig()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cfg.IsProduction() != c.production || cfg.CORSOrigins == nil || len(cfg.CORSOrigins) != c.origins {
+				t.Fatalf("production %v, origins %v", cfg.IsProduction(), cfg.CORSOrigins)
+			}
+		})
+	}
+}
+
+// migrate needs only DATABASE_URL.
+func TestLoadDatabaseURL(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		dir  func(t *testing.T)
+		url  string
+		want string
+	}{
+		{"set", func(*testing.T) {}, " postgresql://x ", "postgresql://x"},
+		{"not set", func(*testing.T) {}, "-", ""},
+		{"set, in a folder that is gone", func(t *testing.T) {
+			gone, err := os.MkdirTemp("", "gone")
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Chdir(gone)
+			t.Setenv("PWD", "")
+			if err := os.Remove(gone); err != nil {
+				t.Fatal(err)
+			}
+		}, "postgresql://x", "postgresql://x"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			baseEnv(t, map[string]string{"DATABASE_URL": c.url})
+			c.dir(t)
+			got, err := LoadDatabaseURL()
+			if got != c.want || (err == nil) != (c.want != "") {
+				t.Fatalf("got %q, %v", got, err)
+			}
+		})
+	}
+}

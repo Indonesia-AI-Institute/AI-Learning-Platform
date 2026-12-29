@@ -99,35 +99,21 @@ func Files() fs.FS { return files }
 
 // Latest is the newest embedded migration's version: the version the
 // models in this binary were written against.
-func Latest() (int64, error) {
-	names, err := fs.Glob(files, "*.sql")
-	if err != nil {
-		return 0, err
-	}
+// TestFiles checks every embedded file's name.
+func Latest() int64 {
 	var latest int64
+	names, _ := fs.Glob(files, "*.sql")
 	for _, name := range names {
-		v, err := versionOf(name)
-		if err != nil {
-			return 0, err
-		}
-		latest = max(latest, v)
+		latest = max(latest, versionOf(name))
 	}
-	if latest == 0 {
-		return 0, errors.New("no migrations embedded")
-	}
-	return latest, nil
+	return latest
 }
 
-func versionOf(name string) (int64, error) {
-	prefix, _, ok := strings.Cut(path.Base(name), "_")
-	if !ok {
-		return 0, fmt.Errorf("migration %q: name is not NNNNN_<what>.sql", name)
-	}
-	v, err := strconv.ParseInt(prefix, 10, 64)
-	if err != nil || v <= 0 {
-		return 0, fmt.Errorf("migration %q: name is not NNNNN_<what>.sql", name)
-	}
-	return v, nil
+// versionOf is NNNNN in NNNNN_<what>.sql, or 0 for any other name.
+func versionOf(name string) int64 {
+	prefix, _, _ := strings.Cut(path.Base(name), "_")
+	v, _ := strconv.ParseInt(prefix, 10, 64)
+	return v
 }
 
 // Open connects for Run with every server NOTICE handed to onNotice. A plain
@@ -183,11 +169,8 @@ func Run(ctx context.Context, db *sql.DB) (Result, error) {
 		res.Stamped = true
 	}
 
-	provider, err := goose.NewProvider(goose.DialectPostgres, db, files,
-		goose.WithDisableGlobalRegistry(true))
-	if err != nil {
-		return res, err
-	}
+	// Fails only on a bad set of files, which TestFiles rules out.
+	provider, _ := goose.NewProvider(goose.DialectPostgres, db, files, goose.WithDisableGlobalRegistry(true))
 	results, err := provider.Up(ctx)
 	for _, r := range results {
 		if r.Error == nil {

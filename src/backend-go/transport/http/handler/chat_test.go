@@ -112,16 +112,36 @@ func TestSSEEvents(t *testing.T) {
 	}
 }
 
-// A client that went away is not sent an error event.
-func TestSSECanceledAborts(t *testing.T) {
-	rec := httptest.NewRecorder()
-	ctx := echo.New().NewContext(httptest.NewRequest(http.MethodPost, "/", nil), rec)
-	out := &sse{c: ctx}
-	_ = out.token("a")
-	defer func() {
-		if r := recover(); r != http.ErrAbortHandler {
-			t.Fatalf("recovered %v", r)
-		}
-	}()
-	_ = out.finish(context.Canceled)
+// A client that went away is not sent an error event: the request is
+// aborted, or, when nothing was sent yet, ends with the error itself.
+func TestSSECanceled(t *testing.T) {
+	cases := []struct {
+		name   string
+		tokens []string
+		aborts bool
+		want   string
+	}{
+		{"after a token", []string{"a"}, true, "data: {\"t\":\"a\"}\n\n"},
+		{"before any token", nil, false, ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			out := &sse{c: echo.New().NewContext(httptest.NewRequest(http.MethodPost, "/", nil), rec)}
+			for _, tok := range c.tokens {
+				if err := out.token(tok); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var err error
+			aborted := func() (aborted bool) {
+				defer func() { aborted = recover() == http.ErrAbortHandler }()
+				err = out.finish(context.Canceled)
+				return false
+			}()
+			if aborted != c.aborts || (!aborted && !errors.Is(err, context.Canceled)) || rec.Body.String() != c.want {
+				t.Fatalf("aborted %v, err %v, body %q", aborted, err, rec.Body.String())
+			}
+		})
+	}
 }

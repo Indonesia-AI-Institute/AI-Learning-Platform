@@ -177,10 +177,8 @@ func isTimeout(err error) bool {
 var textTypes = map[string]bool{"text/html": true, "application/xhtml+xml": true, "text/plain": true}
 
 func direct(ctx context.Context, hc *http.Client, u *url.URL, max int64) (*Page, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
-	if err != nil {
-		return nil, err
-	}
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "", nil) // fails only on a bad URL
+	req.URL = u
 	req.Header.Set("User-Agent", UserAgent)
 	req.Header.Set("Accept", "text/html, text/plain;q=0.9")
 	resp, err := hc.Do(req)

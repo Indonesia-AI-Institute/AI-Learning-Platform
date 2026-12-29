@@ -12,12 +12,8 @@ type DirectTutor struct {
 	llm *llm.Service
 }
 
-func NewDirectTutor(svc *llm.Service) (*DirectTutor, error) {
-	cfg, err := loadConfig("direct_tutor")
-	if err != nil {
-		return nil, err
-	}
-	return &DirectTutor{cfg: cfg, llm: svc}, nil
+func NewDirectTutor(svc *llm.Service) *DirectTutor {
+	return &DirectTutor{cfg: loadConfig(promptFiles, "direct_tutor"), llm: svc}
 }
 
 func (a *DirectTutor) Generate(ctx context.Context, msgs []llm.Message) (*llm.Response, error) {

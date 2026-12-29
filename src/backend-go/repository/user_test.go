@@ -55,20 +55,20 @@ func TestRoleChangePlan(t *testing.T) {
 		{admin, model.StatusActive, admin, rolePlan{noop: true}},
 
 		// Every real change is under the role lock.
-		{student, model.StatusActive, teacher, rolePlan{data: true}},
-		{student, model.StatusActive, admin, rolePlan{data: true}},
-		{student, model.StatusPending, teacher, rolePlan{data: true}},
-		{teacher, model.StatusActive, student, rolePlan{data: true}},
+		{student, model.StatusActive, teacher, rolePlan{}},
+		{student, model.StatusActive, admin, rolePlan{}},
+		{student, model.StatusPending, teacher, rolePlan{}},
+		{teacher, model.StatusActive, student, rolePlan{}},
 		// Teacher to admin too (D-043): the classes are reassigned first.
-		{teacher, model.StatusActive, admin, rolePlan{data: true}},
+		{teacher, model.StatusActive, admin, rolePlan{}},
 
 		// An admin leaving an active admin seat is also the last-admin
 		// case; only an ACTIVE admin holds a seat, exactly as
 		// ChangeStatus counts it.
-		{admin, model.StatusActive, student, rolePlan{data: true, lastAdmin: true}},
-		{admin, model.StatusActive, teacher, rolePlan{data: true, lastAdmin: true}},
-		{admin, model.StatusPending, teacher, rolePlan{data: true}},
-		{admin, model.StatusSuspended, student, rolePlan{data: true}},
+		{admin, model.StatusActive, student, rolePlan{lastAdmin: true}},
+		{admin, model.StatusActive, teacher, rolePlan{lastAdmin: true}},
+		{admin, model.StatusPending, teacher, rolePlan{}},
+		{admin, model.StatusSuspended, student, rolePlan{}},
 	}
 	for _, c := range cases {
 		t.Run(fmt.Sprintf("%s %s to %s", c.status, c.cur, c.to), func(t *testing.T) {

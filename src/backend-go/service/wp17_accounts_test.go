@@ -177,6 +177,7 @@ func TestCreateTakenFields(t *testing.T) {
 	}{{"admin create", admin}, {"self-registration", register}} {
 		for _, c := range cases {
 			t.Run(route.name+": "+c.name, func(t *testing.T) {
+				t.Parallel() // hashing is slow
 				budi := account("Budi", "budi@x.id", "B-1")
 				users := &editUsers{byID: map[uuid.UUID]*model.User{budi.ID: budi}, race: c.race}
 				err := route.call(users, RegisterInput{FullName: "New One", Email: c.email, Password: "secret123",

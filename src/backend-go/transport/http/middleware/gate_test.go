@@ -3,6 +3,7 @@ package middleware
 import (
 	"context"
 	"errors"
+	"net/http"
 	"testing"
 
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/model"
@@ -20,6 +21,10 @@ func (g gateFunc) Gated(_ context.Context, u *model.User) (bool, error) { return
 func outcome(err error) (int, string) {
 	if err == nil {
 		return 0, ""
+	}
+	var ve *utils.ValidationError
+	if errors.As(err, &ve) {
+		return http.StatusUnprocessableEntity, ve.Error()
 	}
 	var he *utils.HTTPError
 	if !errors.As(err, &he) {

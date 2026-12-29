@@ -211,6 +211,14 @@ per scenario; a multi-step flow is a table of steps over a fresh fixture
 each. Helpers for tables live in `service/fakes_test.go` (`valueIs`,
 `noErr`, `addUser`). Tests against a real Redis or MinIO
 (`REDIS_TEST_URL`, `S3_TEST_ENDPOINT`) may stay scenario-style.
+`go test ./...` covers every statement with no service running (WP-20):
+keep it so. New SQL gets a case with its exact statements
+(`dbtest.Open`, `runRepo`), a service method a `sweep` and a `refuse` row
+(`service/db_test.go`), a route its line in `calls`
+(`handler/routes_test.go`). A branch that cannot be reached is not
+written: ignore the error with a comment that says why it cannot happen.
+`dbtest` compares SQL text only, so a query that must be right also needs
+a test on `POSTGRES_TEST_URL`.
 
 **14. AI providers come from Admin Settings, read on every call (D-027).**
 A connection's key is sealed with `ENCRYPTION_KEY` (`utils.SecretBox`,

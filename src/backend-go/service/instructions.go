@@ -93,10 +93,7 @@ func imageID(n *html.Node, src *regexp.Regexp) (uuid.UUID, bool) {
 // order. Instructions with no text and no image are refused, as are more
 // than MaxTaskImages images.
 func CleanInstructions(raw string, allowed func(uuid.UUID) bool) (string, []uuid.UUID, error) {
-	r, err := cleanRich(raw, instructionsPolicy, imageSrc, allowed)
-	if err != nil {
-		return "", nil, err
-	}
+	r := cleanRich(raw, instructionsPolicy, imageSrc, allowed)
 	if !r.hasText && len(r.ids) == 0 {
 		return "", nil, valueErr(MsgNoInstructions)
 	}
@@ -119,7 +116,7 @@ type richClean struct {
 // cleanRich runs policy over raw, then drops each image whose src (by the
 // src pattern) allowed refuses, and any figure left without an image or a
 // table.
-func cleanRich(raw string, policy *bluemonday.Policy, src *regexp.Regexp, allowed func(uuid.UUID) bool) (richClean, error) {
+func cleanRich(raw string, policy *bluemonday.Policy, src *regexp.Regexp, allowed func(uuid.UUID) bool) richClean {
 	nodes := parseFragment(policy.Sanitize(raw))
 	var ids []uuid.UUID
 	hasText, noAlt := false, false
@@ -159,11 +156,10 @@ func cleanRich(raw string, policy *bluemonday.Policy, src *regexp.Regexp, allowe
 	walk(root)
 	var b strings.Builder
 	for c := root.FirstChild; c != nil; c = c.NextSibling {
-		if err := html.Render(&b, c); err != nil {
-			return richClean{}, err
-		}
+		// A parsed tree always renders, and a strings.Builder takes it all.
+		_ = html.Render(&b, c)
 	}
-	return richClean{html: b.String(), ids: ids, hasText: hasText, noAlt: noAlt}, nil
+	return richClean{html: b.String(), ids: ids, hasText: hasText, noAlt: noAlt}
 }
 
 func attr(n *html.Node, key string) string {

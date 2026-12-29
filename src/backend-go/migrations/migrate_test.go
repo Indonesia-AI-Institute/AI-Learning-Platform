@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"net/url"
 	"os"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -48,6 +49,8 @@ func TestDecide(t *testing.T) {
 	}
 }
 
+var fileName = regexp.MustCompile(`^\d{5}_[a-z0-9_]+\.sql$`)
+
 // TestFiles keeps the embedded files in the shape goose and Latest expect:
 // numbered from 1 without gaps, each with an Up and a Down.
 func TestFiles(t *testing.T) {
@@ -55,15 +58,15 @@ func TestFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	latest, err := migrations.Latest()
-	if err != nil {
-		t.Fatal(err)
-	}
+	latest := migrations.Latest()
 	if int(latest) != len(names) {
 		t.Fatalf("Latest() = %d with %d files: numbers must run 1..n without gaps", latest, len(names))
 	}
 	for _, name := range names {
 		t.Run(name, func(t *testing.T) {
+			if !fileName.MatchString(name) {
+				t.Fatalf("%s is not NNNNN_<what>.sql", name)
+			}
 			b, err := fs.ReadFile(migrations.Files(), name)
 			if err != nil {
 				t.Fatal(err)
@@ -259,36 +262,42 @@ func TestRun(t *testing.T) {
 	}
 }
 
-// TestRunTwoAtOnce: the advisory lock makes the second run wait and then
+// TestRunAtOnce: the advisory lock makes every other run wait and then
 // find nothing to do.
-func TestRunTwoAtOnce(t *testing.T) {
-	db := testDB(t)
-	var wg sync.WaitGroup
-	results := make([]migrations.Result, 2)
-	errs := make([]error, 2)
-	for i := range 2 {
-		wg.Go(func() { results[i], errs[i] = migrations.Run(context.Background(), db) })
-	}
-	wg.Wait()
-	total := 0
-	for i := range 2 {
-		if errs[i] != nil {
-			t.Fatalf("run %d: %v", i, errs[i])
-		}
-		total += len(results[i].Applied)
-	}
-	if total != latest(t) {
-		t.Fatalf("the two runs applied %d files together, want %d", total, latest(t))
+func TestRunAtOnce(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		runs int
+	}{
+		{"two runs", 2},
+		{"four runs", 4},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			db := testDB(t)
+			var wg sync.WaitGroup
+			results := make([]migrations.Result, c.runs)
+			errs := make([]error, c.runs)
+			for i := range c.runs {
+				wg.Go(func() { results[i], errs[i] = migrations.Run(context.Background(), db) })
+			}
+			wg.Wait()
+			total := 0
+			for i := range c.runs {
+				if errs[i] != nil {
+					t.Fatalf("run %d: %v", i, errs[i])
+				}
+				total += len(results[i].Applied)
+			}
+			if total != latest(t) {
+				t.Fatalf("the runs applied %d files together, want %d", total, latest(t))
+			}
+		})
 	}
 }
 
 func latest(t *testing.T) int {
 	t.Helper()
-	v, err := migrations.Latest()
-	if err != nil {
-		t.Fatal(err)
-	}
-	return int(v)
+	return int(migrations.Latest())
 }
 
 // counts lists every public table with its row count, version tables

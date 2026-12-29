@@ -235,26 +235,35 @@ func TestSendWithImages(t *testing.T) {
 // A chat with images, once the Chat model no longer takes them, sends the
 // images as "[Image]" in the text.
 func TestImagesAsTextForTextOnlyModel(t *testing.T) {
-	w := newMediaWorld(t, &scriptProvider{tokens: []string{"ok"}})
-	ids := []uuid.UUID{w.upload(t, pngBytes)}
-	s, err := w.conv.StartSessionStream(context.Background(), w.student, w.chat.ID, "Look", ids)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := run(s); err != nil {
-		t.Fatal(err)
-	}
-	w.multimodal = false
-	s, err = w.conv.StartSessionStream(context.Background(), w.student, w.chat.ID, "And now?", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := run(s); err != nil {
-		t.Fatal(err)
-	}
-	first := w.prov.got[1][1]
-	if first.Content != "Look\n[Image]" || len(first.Images) != 0 {
-		t.Fatalf("text-only model got %q with %d images", first.Content, len(first.Images))
+	for _, c := range []struct {
+		name       string
+		multimodal bool
+		want       string
+		images     int
+	}{
+		{"a model that takes images", true, "Look", 1},
+		{"a text-only model", false, "Look\n[Image]", 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := newMediaWorld(t, &scriptProvider{tokens: []string{"ok"}})
+			ids := []uuid.UUID{w.upload(t, pngBytes)}
+			for _, send := range []struct {
+				text   string
+				images []uuid.UUID
+			}{{"Look", ids}, {"And now?", nil}} {
+				s, err := w.conv.StartSessionStream(context.Background(), w.student, w.chat.ID, send.text, send.images)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := run(s); err != nil {
+					t.Fatal(err)
+				}
+				w.multimodal = c.multimodal
+			}
+			if first := w.prov.got[1][1]; first.Content != c.want || len(first.Images) != c.images {
+				t.Fatalf("the model got %q with %d images", first.Content, len(first.Images))
+			}
+		})
 	}
 }
 
@@ -331,16 +340,22 @@ func TestContextSummary(t *testing.T) {
 // A task's delete removes its chats' image objects too (the rows go with
 // the cascade).
 func TestTaskDeleteRemovesOtherFiles(t *testing.T) {
-	w := newChatWorld()
-	owner := &model.User{ID: w.class.OwnerID, Role: model.RoleTeacher}
-	task := w.task("Forces", "")
-	files := &recordFiles{keys: []string{"chat-images/a"}}
-	w.taskSvc.AddTaskFiles(files)
-	if err := w.taskSvc.Delete(context.Background(), owner, task.ID); err != nil {
-		t.Fatal(err)
-	}
-	if len(files.removed) != 1 || files.removed[0] != "chat-images/a" {
-		t.Fatalf("removed %v", files.removed)
+	for _, c := range []struct {
+		name string
+		keys []string
+	}{{"images in its chats", []string{"chat-images/a", "chat-images/b"}}, {"none", nil}} {
+		t.Run(c.name, func(t *testing.T) {
+			w := newChatWorld()
+			owner := &model.User{ID: w.class.OwnerID, Role: model.RoleTeacher}
+			files := &recordFiles{keys: c.keys}
+			w.taskSvc.AddTaskFiles(files)
+			if err := w.taskSvc.Delete(context.Background(), owner, w.task("Forces", "").ID); err != nil {
+				t.Fatal(err)
+			}
+			if !equal(files.removed, c.keys) {
+				t.Fatalf("removed %v", files.removed)
+			}
+		})
 	}
 }
 

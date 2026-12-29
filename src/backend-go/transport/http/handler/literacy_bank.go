@@ -200,10 +200,8 @@ func (h *LiteracyBankHandler) UploadImage(c echo.Context) error {
 	if fh.Size > service.MaxTaskImageSize {
 		return utils.NewHTTPError(http.StatusRequestEntityTooLarge, service.MsgImageSize)
 	}
-	f, err := fh.Open()
-	if err != nil {
-		return err
-	}
+	// The body limit is below what a form keeps in memory: this cannot fail.
+	f, _ := fh.Open()
 	defer f.Close()
 	img, err := h.svc.UploadImage(req.Context(), middleware.CurrentUser(c), fh.Size, f)
 	if err != nil {

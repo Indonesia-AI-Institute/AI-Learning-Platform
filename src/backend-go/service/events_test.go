@@ -101,11 +101,7 @@ func (noBlacklist) IsBlacklisted(context.Context, string) (bool, error) { return
 func (noBlacklist) Add(context.Context, string) error                   { return nil }
 
 func newAuthEvents(t *testing.T, status model.UserStatus, mustChange bool) (*AuthService, *recorder, *model.User) {
-	hash, err := utils.HashPassword("right-password-1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	u := &model.User{ID: uuid.New(), Email: "rani@school.id", HashedPassword: hash, Role: model.RoleStudent,
+	u := &model.User{ID: uuid.New(), Email: "rani@school.id", HashedPassword: rightHash(), Role: model.RoleStudent,
 		Status: status, MustChangePassword: mustChange}
 	s := NewAuthService(&authUsers{byEmail: map[string]*model.User{u.Email: u}}, noBlacklist{},
 		utils.NewJWT("secret", utils.AccessTokenTTL))
@@ -195,6 +191,7 @@ func TestAuthEvents(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel() // hashing is slow
 			s, r, u := newAuthEvents(t, c.status, c.must)
 			if err := c.act(s, u); err != nil {
 				t.Fatal(err)

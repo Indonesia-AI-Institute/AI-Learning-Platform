@@ -40,6 +40,8 @@ func TestTextArray(t *testing.T) {
 		{"null column", nil, nil, false},
 		{"not an array", "a.com", nil, true},
 		{"unterminated", `{"a`, nil, true},
+		{"an element that does not end", `{"a}`, nil, true},
+		{"a number", 5, nil, true},
 	}
 	for _, c := range scans {
 		t.Run("scan "+c.name, func(t *testing.T) {

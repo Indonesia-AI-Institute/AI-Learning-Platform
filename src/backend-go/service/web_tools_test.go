@@ -27,6 +27,9 @@ func (f *fakeWeb) Search(_ context.Context, _ web.SearchConfig, q string) ([]web
 	if q == "fail" {
 		return nil, errors.New("Tavily answered 401: bad key")
 	}
+	if q == "nothing" {
+		return nil, nil
+	}
 	n := f.results
 	if n == 0 {
 		n = 2
@@ -42,6 +45,9 @@ func (f *fakeWeb) Fetch(_ context.Context, _ web.FetchConfig, raw string, _ *web
 	f.fetches = append(f.fetches, raw)
 	if strings.Contains(raw, "10.0.0.1") {
 		return nil, &web.BlockedError{Msg: web.MsgBlockedPrivate}
+	}
+	if strings.Contains(raw, "down.org") {
+		return nil, errors.New("The page answered 503.")
 	}
 	return &web.Page{URL: raw, Title: "Page " + raw, Text: "page text"}, nil
 }
@@ -156,6 +162,20 @@ func TestToolLoop(t *testing.T) {
 		{name: "bad arguments", tools: bothTools(),
 			script:     []roundReply{calls(llm.ToolCall{ID: "a", Name: ToolWebSearch, Arguments: `{"query":`}), {text: "ok"}},
 			wantRounds: 2, answer: "ok", toolMsgs: []string{"not valid JSON"}},
+		{name: "a search without results and a page that is down", tools: bothTools(),
+			script:     []roundReply{calls(search("a", "nothing"), fetch("b", "https://down.org/")), {text: "ok"}},
+			wantRounds: 2, answer: "ok", searches: []string{"nothing"}, fetches: []string{"https://down.org/"},
+			toolMsgs: []string{"No results.", "Error: The page answered 503."}},
+		{name: "text before a tool call is kept", tools: bothTools(),
+			script:     []roundReply{{text: "Let me check.", calls: []llm.ToolCall{search("a", "x")}}, {text: "ok"}},
+			wantRounds: 2, answer: "ok", searches: []string{"x"}, sources: []string{"https://x.org/0", "https://x.org/1"}},
+		{name: "an empty answer is asked again without tools", tools: bothTools(), script: []roundReply{{}}, wantRounds: 1},
+		{name: "a banned model ends the tools", tools: bothTools(),
+			script:     []roundReply{calls(search("a", "x")), {err: &llm.BannedError{}}},
+			wantRounds: 2, searches: []string{"x"}},
+		{name: "a round that fails later keeps what was found", tools: bothTools(),
+			script:     []roundReply{calls(search("a", "x")), {err: errors.New("connection reset")}},
+			wantRounds: 2, searches: []string{"x"}, sources: []string{"https://x.org/0", "https://x.org/1"}, note: []string{`Search "x":`}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -241,6 +261,9 @@ func TestToolSources(t *testing.T) {
 			return out
 		}()}, []string{"https://a.org/0", "https://a.org/1", "https://a.org/2", "https://a.org/3", "https://a.org/4",
 			"https://a.org/5", "https://a.org/6", "https://a.org/7"}},
+		{"an address that cannot be parsed is its own key", toolLog{
+			found: []model.Source{src("search", "http://[bad"), src("search", "http://[bad"), src("search", "http://[bad/")},
+		}, []string{"http://[bad", "http://[bad/"}},
 		{"none", toolLog{}, nil},
 	}
 	for _, c := range cases {
@@ -262,19 +285,21 @@ func TestToolsFor(t *testing.T) {
 	cases := []struct {
 		name         string
 		settings     *WebTools
+		err          error
 		sw           webSwitch
 		search, fetc bool
 	}{
-		{"agent off", bothTools(), webSwitch{}, false, false},
-		{"settings off, agent on", &WebTools{}, webSwitch{true, true}, false, false},
-		{"search on both sides", bothTools(), webSwitch{search: true}, true, false},
-		{"fetch on both sides", bothTools(), webSwitch{fetch: true}, false, true},
-		{"search off in settings", &WebTools{Fetch: &web.FetchConfig{}}, webSwitch{true, true}, false, true},
+		{"agent off", bothTools(), nil, webSwitch{}, false, false},
+		{"settings off, agent on", &WebTools{}, nil, webSwitch{true, true}, false, false},
+		{"search on both sides", bothTools(), nil, webSwitch{search: true}, true, false},
+		{"fetch on both sides", bothTools(), nil, webSwitch{fetch: true}, false, true},
+		{"search off in settings", &WebTools{Fetch: &web.FetchConfig{}}, nil, webSwitch{true, true}, false, true},
+		{"settings cannot be read", nil, errDB, webSwitch{true, true}, false, false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			conv := &ConversationService{}
-			conv.SetWebTools(func(context.Context) (*WebTools, error) { return c.settings, nil }, &fakeWeb{})
+			conv.SetWebTools(func(context.Context) (*WebTools, error) { return c.settings, c.err }, &fakeWeb{})
 			got := conv.toolsFor(context.Background(), c.sw)
 			if (got != nil && got.Search != nil) != c.search || (got != nil && got.Fetch != nil) != c.fetc {
 				t.Fatalf("got %+v", got)
@@ -338,10 +363,7 @@ func TestReplyWithWebTools(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			prov := &toolProvider{rounds: c.rounds, tokens: []string{"streamed"}}
 			w := newChatWorld()
-			reg, err := agent.NewRegistry(llm.NewServiceWithProvider(false, nil, prov))
-			if err != nil {
-				t.Fatal(err)
-			}
+			reg := agent.NewRegistry(llm.NewServiceWithProvider(false, nil, prov))
 			h := &memHistory{}
 			conv := NewConversationService(w.sessionSvc, h, reg, nil, nil)
 			conv.timeout = time.Second

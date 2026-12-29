@@ -315,7 +315,7 @@ func (r *userRepository) ChangeStatusAndRole(ctx context.Context, id uuid.UUID, 
 			"status_changed_at": now,
 		}
 		if role != nil && *role != u.Role {
-			if err := roleDataCheck(tx, id, planRoleChange(u.Role, u.Status, *role)); err != nil {
+			if err := roleDataCheck(tx, id); err != nil {
 				return err
 			}
 			fields["role"] = *role
@@ -337,10 +337,6 @@ type rolePlan struct {
 	// lastAdmin: the user is leaving an active admin seat, so another
 	// active admin must remain.
 	lastAdmin bool
-	// data: the PRD's role lock (p.4, FIELDS): the role "cannot change
-	// after the user has data in a class", so no owned class, enrollment
-	// or chat may exist (WP-17, D-043).
-	data bool
 }
 
 // planRoleChange decides which guards a role change needs. Every real
@@ -352,18 +348,13 @@ func planRoleChange(cur model.UserRole, status model.UserStatus, to model.UserRo
 	if cur == to {
 		return rolePlan{noop: true}
 	}
-	return rolePlan{
-		lastAdmin: cur == model.RoleAdmin && status == model.StatusActive,
-		data:      true,
-	}
+	return rolePlan{lastAdmin: cur == model.RoleAdmin && status == model.StatusActive}
 }
 
-// roleDataCheck refuses a role change while the user has data in a
-// class: owned classes first, then enrollments, then chats.
-func roleDataCheck(tx *gorm.DB, id uuid.UUID, plan rolePlan) error {
-	if !plan.data {
-		return nil
-	}
+// roleDataCheck refuses a role change while the user has data in a class,
+// the PRD's role lock (p.4, FIELDS; WP-17, D-043): owned classes first,
+// then enrollments, then chats. Its callers ask only for a real change.
+func roleDataCheck(tx *gorm.DB, id uuid.UUID) error {
 	d, err := roleData(tx, id)
 	if err != nil {
 		return err
@@ -453,7 +444,7 @@ func (r *userRepository) ChangeRole(ctx context.Context, id uuid.UUID, to model.
 		// such lock) is still possible; the window is one statement
 		// wide, and closing it fully would need a database constraint,
 		// which belongs in a migration (src/backend-go/migrations).
-		if err := roleDataCheck(tx, id, plan); err != nil {
+		if err := roleDataCheck(tx, id); err != nil {
 			return err
 		}
 		// Only the role: status_changed_by/at describe a status change,

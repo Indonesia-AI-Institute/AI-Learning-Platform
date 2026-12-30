@@ -1,6 +1,49 @@
 # CHANGELOG
 
 
+## v4.2.2 (2026-12-30)
+
+### Bug Fixes
+
+- Keep a CSV import going when an email or ID is taken while it runs
+  ([`59f7dfa`](https://github.com/Indonesia-AI-Institute/AI-Learning-Platform/commit/59f7dfab6866659dd556df50210440a1442a1f7c))
+
+When another account took a row's email or ID number while an import was running, the import treated
+  the refusal as a database failure: it stopped there, and the good rows after it were not created.
+  Only that row is skipped now, with the preview's words, so the admin sees why.
+
+A regression of WP-17 (v4.1.0): the refusal became a FieldErrors, and the import still knew only the
+  older ValueError. The old test faked the older error, so it stayed green; TestImport now refuses
+  rows the way the repository does and checks each row's exact words.
+
+A failure of the database still stops the import.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+
+### Documentation
+
+- Mark the backend test coverage plan as in review
+  ([`f6140bb`](https://github.com/Indonesia-AI-Institute/AI-Learning-Platform/commit/f6140bbd4b1424a4444398e60b571d4377032301))
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+
+### Testing
+
+- Cover every backend statement with table-driven tests
+  ([`fd16820`](https://github.com/Indonesia-AI-Institute/AI-Learning-Platform/commit/fd16820bb08ea2d0ee9effeb035f8eb80a5bd6ea))
+
+go test ./... now covers all 10,429 statements of the 19 backend packages with no service running
+  (55.7% before, main.go not counted).
+
+- dbtest (tests only): a mocked PostgreSQL that checks the SQL text a call sends and can fail any
+  statement of it. - All 130 routes are called over HTTP; every command is started on fakes and
+  stopped with SIGTERM. - Tests without a table are converted; the 4 on a real Redis or MinIO stay
+  scenarios. - Branches that could not run are removed from the code; no behaviour change. The plan
+  lists each one, and the bugs found but not fixed.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+
+
 ## v4.2.1 (2026-12-28)
 
 ### Bug Fixes

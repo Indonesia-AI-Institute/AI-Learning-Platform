@@ -341,10 +341,12 @@ column, over the cap) is a `400`; anything else is one row's `problem`
 and leaves the other rows importable. Each created account is active with
 a generated password it must change at first sign-in, exactly as
 `POST /admin/users` makes one; those passwords are in the import response
-and nowhere else — no route re-serves them. Nothing is rolled back: if an
-insert fails partway, the accounts already created stand, the import
-stops there, and every row says what became of it (`created + skipped` is
-always the number of rows).
+and nowhere else — no route re-serves them. An email or ID number that
+another account takes while the import runs is that row's `problem` too,
+in the preview's words. Nothing is rolled back: if the database fails
+partway, the accounts already created stand, the import stops there, and
+every row says what became of it (`created + skipped` is always the number
+of rows).
 
 A role change runs under the same advisory lock as a status change and is
 refused with a `409` when it would demote the caller themselves, take the
@@ -358,8 +360,9 @@ answers `200`.
 An email or ID number is used once across every account, deleted ones
 included: register, setup, Add user, the import and the edit compare the
 email exactly and the ID ignoring case, and answer `422` located at the
-field (`service.FieldErrors`). Migration `00003` made the ID unique
-(`uq_users_id_number` on `lower(id_number)`), suffixing older duplicates.
+field (`service.FieldErrors`; the import names it on the row instead).
+Migration `00003` made the ID unique (`uq_users_id_number` on
+`lower(id_number)`), suffixing older duplicates.
 Suspending a teacher who owns classes is refused with the class names (up
 to five, then "and N more").
 

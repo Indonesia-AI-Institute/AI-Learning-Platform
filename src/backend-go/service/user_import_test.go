@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/model"
 	"github.com/indonesia-ai-institute/ai-learning-platform/backend-go/repository"
@@ -203,10 +204,15 @@ type importUsers struct {
 	repository.UserRepository
 	takenEmails []string
 	takenIDs    []string
+	// late is an account somebody else adds while the import runs: Taken,
+	// asked before the first row, does not see it. With lateAtInsert the
+	// check before the insert misses it too, and only the unique index
+	// refuses the row.
+	late         *model.User
+	lateAtInsert bool
 	// failOn makes Create fail for one email, as a lost connection
 	// halfway through an import would.
-	failOn  string
-	failErr error
+	failOn string
 	// An import creates several rows at once, so the fake is locked
 	// where the real repository has a database behind it.
 	mu      sync.Mutex
@@ -250,10 +256,22 @@ func (u *importUsers) Create(_ context.Context, m *model.User) error {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	if u.failOn != "" && m.Email == u.failOn {
-		return u.failErr
+		return errors.New("connection reset")
+	}
+	if emailTaken, idTaken := u.heldByLate(m.Email, *m.IDNumber); emailTaken || idTaken {
+		u.lateAtInsert = false // asked again, the table shows it
+		return gorm.ErrDuplicatedKey
 	}
 	u.created = append(u.created, *m)
 	return nil
+}
+
+// heldByLate reports which of email and id the late account holds.
+func (u *importUsers) heldByLate(email, id string) (emailTaken, idTaken bool) {
+	if u.late == nil {
+		return false, false
+	}
+	return u.late.Email == email, strings.EqualFold(*u.late.IDNumber, id)
 }
 
 // The dry run adds what the file cannot know: the rows that would
@@ -287,25 +305,39 @@ func TestImportValidateMarksRowsThatAlreadyExist(t *testing.T) {
 
 // An import creates the rows that pass and nothing else, each account
 // active with a one-time password it must replace and the row's ID
-// number. The counts add up to the rows. A failure partway keeps what was
-// created (its passwords are in this response only), stops, and marks the
-// failed row and the rows after it without leaking the internal error.
+// number. The counts add up to the rows. A row whose email or ID number is
+// taken while the import runs is that row's problem, in the preview's words,
+// and the rows after it are created (PRD R-6). A failure of the database
+// partway keeps what was created (its passwords are in this response only),
+// stops, and marks the failed row and the rows after it without leaking the
+// internal error.
 func TestImport(t *testing.T) {
+	three := []string{
+		"Budi,budi@school.sch.id,2024-A,student",
+		"Sari,sari@school.sch.id,2024-B,teacher",
+		"Dewi,dewi@school.sch.id,2024-C,student",
+	}
+	late := func(email, id string) *model.User { return &model.User{Email: email, IDNumber: &id} }
+	const (
+		emailTaken = "An account with this email already exists."
+		idTaken    = "An account with this ID number already exists."
+	)
 	cases := []struct {
 		name         string
 		rows         []string
 		taken        []string
+		late         *model.User
+		lateAtInsert bool
 		failOn       string
-		failErr      error // a lost connection when nil
-		workers      int   // 0 keeps the default
+		workers      int // 0 keeps the default
 		wantCreated  []string
-		wantProblems []bool // true where a row must carry a problem
+		wantProblems []string // one per row, "" where it was created
 	}{
 		{
 			name:         "one account with its ID number",
 			rows:         []string{"Budi,budi@school.sch.id,2024-1,student"},
 			wantCreated:  []string{"budi@school.sch.id"},
-			wantProblems: []bool{false},
+			wantProblems: []string{""},
 		},
 		{
 			name: "only the passing rows",
@@ -315,42 +347,61 @@ func TestImport(t *testing.T) {
 				"Taken Email,taken@school.sch.id,2024-3,student",
 				"Wants Admin,admin@school.sch.id,2024-4,admin",
 			},
-			taken:        []string{"taken@school.sch.id"},
-			wantCreated:  []string{"budi@school.sch.id", "sari@school.sch.id"},
-			wantProblems: []bool{false, false, true, true},
+			taken:       []string{"taken@school.sch.id"},
+			wantCreated: []string{"budi@school.sch.id", "sari@school.sch.id"},
+			wantProblems: []string{"", "", emailTaken,
+				"Admin accounts cannot be created by import. Create them one at a time."},
 		},
 		{
 			name:         "a nameless row skipped",
 			rows:         []string{"Budi,budi@school.sch.id,2024-1,student", ",nameless@school.sch.id,2024-2,student"},
 			wantCreated:  []string{"budi@school.sch.id"},
-			wantProblems: []bool{false, true},
+			wantProblems: []string{"", "Full name is required."},
 		},
 		{
-			name: "a failure keeps what was created and stops",
-			rows: []string{
-				"Budi,budi@school.sch.id,2024-1,student",
-				"Sari,sari@school.sch.id,2024-2,teacher",
-				"Dewi,dewi@school.sch.id,2024-3,student",
-			},
+			name:   "a failure keeps what was created and stops",
+			rows:   three,
 			failOn: "sari@school.sch.id",
 			// One row at a time, so "the row after the failure" is
 			// unambiguous: a row already in flight is created.
-			workers:      1,
-			wantCreated:  []string{"budi@school.sch.id"},
-			wantProblems: []bool{false, true, true},
+			workers:     1,
+			wantCreated: []string{"budi@school.sch.id"},
+			wantProblems: []string{"",
+				"Could not be created. The import stopped at this row; the rows before it were created.",
+				"Not imported: the import stopped at an earlier row."},
 		},
 		{
-			name: "a refusal of one row leaves the others",
-			rows: []string{
-				"Budi,budi@school.sch.id,2024-1,student",
-				"Sari,sari@school.sch.id,2024-2,teacher",
-				"Dewi,dewi@school.sch.id,2024-3,student",
-			},
-			failOn:       "sari@school.sch.id",
-			failErr:      valueErr("This row was refused."),
+			name:         "an email taken while it runs skips that row only",
+			rows:         three,
+			late:         late("sari@school.sch.id", "X-1"),
 			workers:      1,
 			wantCreated:  []string{"budi@school.sch.id", "dewi@school.sch.id"},
-			wantProblems: []bool{false, true, false},
+			wantProblems: []string{"", emailTaken, ""},
+		},
+		{
+			name:         "an ID number taken while it runs, in another case",
+			rows:         three,
+			late:         late("other@school.sch.id", "2024-b"),
+			workers:      1,
+			wantCreated:  []string{"budi@school.sch.id", "dewi@school.sch.id"},
+			wantProblems: []string{"", idTaken, ""},
+		},
+		{
+			name:         "both taken while it runs: the email is named, as in the preview",
+			rows:         three,
+			late:         late("sari@school.sch.id", "2024-B"),
+			workers:      1,
+			wantCreated:  []string{"budi@school.sch.id", "dewi@school.sch.id"},
+			wantProblems: []string{"", emailTaken, ""},
+		},
+		{
+			name:         "an ID number only the unique index refuses",
+			rows:         three,
+			late:         late("other@school.sch.id", "2024-B"),
+			lateAtInsert: true,
+			workers:      1,
+			wantCreated:  []string{"budi@school.sch.id", "dewi@school.sch.id"},
+			wantProblems: []string{"", idTaken, ""},
 		},
 	}
 	for _, c := range cases {
@@ -359,10 +410,7 @@ func TestImport(t *testing.T) {
 				defer func(n int) { importWorkers = n }(importWorkers)
 				importWorkers = c.workers
 			}
-			if c.failErr == nil {
-				c.failErr = errors.New("connection reset")
-			}
-			repo := &importUsers{takenEmails: c.taken, failOn: c.failOn, failErr: c.failErr}
+			repo := &importUsers{takenEmails: c.taken, late: c.late, lateAtInsert: c.lateAtInsert, failOn: c.failOn}
 			out, err := NewUserAdminService(repo, nil, nil, nil).Import(context.Background(), importHeader+strings.Join(c.rows, "\n")+"\n")
 			if err != nil {
 				t.Fatalf("a failed row must be reported, not returned: %v", err)
@@ -371,8 +419,8 @@ func TestImport(t *testing.T) {
 				t.Fatalf("created %d skipped %d of %d rows", out.Created, out.Skipped, len(out.Rows))
 			}
 			for i, r := range out.Rows {
-				if (r.Problem != "") != c.wantProblems[i] || strings.Contains(r.Problem, "connection reset") {
-					t.Errorf("line %d: problem %q", r.Line, r.Problem)
+				if r.Problem != c.wantProblems[i] {
+					t.Errorf("line %d: problem %q, want %q", r.Line, r.Problem, c.wantProblems[i])
 				}
 			}
 			var created, passwords []string
@@ -404,6 +452,10 @@ func (u *importUsers) AccountTaken(_ context.Context, email, id string, _ uuid.U
 	for i := range u.created {
 		emailTaken = emailTaken || u.created[i].Email == email
 		idTaken = idTaken || (id != "" && u.created[i].IDNumber != nil && strings.EqualFold(*u.created[i].IDNumber, id))
+	}
+	if !u.lateAtInsert {
+		lateEmail, lateID := u.heldByLate(email, id)
+		emailTaken, idTaken = emailTaken || lateEmail, idTaken || lateID
 	}
 	return emailTaken, idTaken, nil
 }

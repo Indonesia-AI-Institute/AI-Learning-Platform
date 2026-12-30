@@ -287,9 +287,9 @@ func (s *UserAdminService) markTaken(ctx context.Context, rows []ImportRow) erro
 		switch {
 		case rows[i].Problem != "":
 		case taken.Emails[rows[i].Email]:
-			rows[i].Problem = "An account with this email already exists."
+			rows[i].Problem = importEmailTaken
 		case taken.IDNumbers[strings.ToLower(rows[i].IDNumber)]:
-			rows[i].Problem = "An account with this ID number already exists."
+			rows[i].Problem = importIDTaken
 		}
 	}
 	return nil
@@ -316,10 +316,13 @@ type ImportOutcome struct {
 	Passwords []ImportPassword
 }
 
-// Problems for a row the file was happy with but the database was not.
+// Problems for a row the file was happy with but the database was not. The
+// preview and the import say a taken email or ID number in the same words.
 const (
-	importFailed  = "Could not be created. The import stopped at this row; the rows before it were created."
-	importStopped = "Not imported: the import stopped at an earlier row."
+	importEmailTaken = "An account with this email already exists."
+	importIDTaken    = "An account with this ID number already exists."
+	importFailed     = "Could not be created. The import stopped at this row; the rows before it were created."
+	importStopped    = "Not imported: the import stopped at an earlier row."
 )
 
 // importWorkers is how many rows are created at once. Hashing one
@@ -366,14 +369,15 @@ func (s *UserAdminService) Import(ctx context.Context, text string) (*ImportOutc
 				id := rows[i].IDNumber
 				_, password, err := s.create(ctx, RegisterInput{FullName: rows[i].FullName,
 					Email: rows[i].Email, Role: rows[i].Role, IDNumber: &id, Password: rows[i].Password}, events.SourceCSV)
+				taken, isTaken := IsFieldErrors(err)
 				switch {
 				case err == nil:
 					passwords[i] = password
-				case isImportRowError(err):
-					// The row itself cannot be created — the address was
-					// taken between the preview and now, say. The rest of
-					// the file is unaffected.
-					rows[i].Problem = err.Error()
+				case isTaken:
+					// Somebody else took the row's email or ID number while
+					// the import ran. That is about this row only, so the
+					// rest of the file is unaffected.
+					rows[i].Problem = importTakenProblem(taken)
 				default:
 					// Something is wrong with the database rather than
 					// with this row, so the remaining rows are not thrown
@@ -409,9 +413,11 @@ func (s *UserAdminService) Import(ctx context.Context, text string) (*ImportOutc
 	return out, nil
 }
 
-// isImportRowError reports whether a failed insert is about that row
-// (its address is taken) rather than about the database.
-func isImportRowError(err error) bool {
-	_, ok := IsValueError(err)
-	return ok
+// importTakenProblem says which value of a row another account has: the
+// email when both are taken, as markTaken does.
+func importTakenProblem(taken FieldErrors) string {
+	if taken[0].Field == "email" {
+		return importEmailTaken
+	}
+	return importIDTaken
 }
